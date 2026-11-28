@@ -78,7 +78,7 @@ public final class UxmJourneyTest {
         if(v.isClickable())return "button";
         return "group";
     }
-    private static JSONArray rect(View v,float d,int left,int top){int[] p=new int[2];v.getLocationOnScreen(p);return new JSONArray().put((p[0]-left)/d).put((p[1]-top)/d).put(v.getWidth()/d).put(v.getHeight()/d);}
+    private static JSONArray rect(View v,float d,int left,int top)throws org.json.JSONException{int[] p=new int[2];v.getLocationOnScreen(p);return new JSONArray().put((p[0]-left)/d).put((p[1]-top)/d).put(v.getWidth()/d).put(v.getHeight()/d);}
     private static JSONObject observe(View v,String id,float d,int left,int top)throws Exception{
         String label=v.getContentDescription()!=null?v.getContentDescription().toString():v instanceof TextView?((TextView)v).getText().toString():"";
         JSONObject state=new JSONObject();

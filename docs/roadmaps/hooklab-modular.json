@@ -416,7 +416,7 @@
     },
     {
       "acceptance": "PENDING",
-      "blocker": "Hosted UI/CI24 and native acceptance pending; no golden approved.",
+      "blocker": "PR #41 run 46151176335 failed Android instrumentation compilation; fresh exact-head Android/CI24 and native evidence required. No golden approved.",
       "counted": true,
       "dependencies": [
         "MOD-04"
@@ -426,6 +426,19 @@
       "kind": "OVERLAY",
       "name": "Binding Design and CI Infrastructure",
       "parent_id": null
+    },
+    {
+      "acceptance": "PENDING",
+      "blocker": "Fresh hosted run and native evidence pending.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00"
+      ],
+      "id": "UX-M00-F01",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Checked JSON Geometry and Hotfix Qualification Repair",
+      "parent_id": "UX-M00"
     },
     {
       "acceptance": "PENDING",
@@ -616,5 +629,5 @@
   ],
   "repository": "Mikeyphw/MikeysHookLab",
   "scope": "19 combined UX + modular overlays only; noncounted historical references retained; project-wide denominator unknown",
-  "version": "2.1-UX-M00"
+  "version": "2.1-UX-M00-F01"
 }

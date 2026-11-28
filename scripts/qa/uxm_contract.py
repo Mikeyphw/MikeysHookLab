@@ -83,7 +83,19 @@ def transition_guard(root,before,after,changes,intents):
   for k,v in old['goldens'].items():require(a['goldens'][k]==v,'golden replacement requires reviewed successor protocol')
  final=any(f'config/qualification-intents/{x}.json' in after for x in ('UX-M06','UX-R05'))
  if final:require(a['admitted']==list(OWNERS) and set(a['goldens'])==set(a['native_cases']),'final acceptance requires all routes and reviewed goldens')
- if any(x.startswith('UX-M') and x!='UX-M00' for x in intents):require(any(x in OWNERS for x in intents) or final,'unknown UX-M transition')
+ # A hotfix inherits its already declared parent; it cannot use its intent to
+ # admit new cases, approve goldens, or revise reviewed platform deltas.
+ hotfixes=[x for x in intents if x.startswith('UX-M') and '-F' in x]
+ for hotfix in hotfixes:
+  parent=hotfix.split('-F',1)[0]
+  parent_path=f'config/qualification-intents/{parent}.json'
+  require(parent in ('UX-M00',*OWNERS) and (parent_path in before or (parent in intents and parent_path in after)),'UX-M hotfix parent not established')
+ if hotfixes and not any(x in OWNERS for x in intents):
+  if anchor in before:
+   require(before[REL+'activation.json']==after[REL+'activation.json'] and before[REL+'platform-deltas.json']==after[REL+'platform-deltas.json'],'UX-M hotfix cannot change native admissions or calibration')
+  else:
+   require('UX-M00' in intents and not a['admitted'] and not a['native_cases'] and not a['goldens'] and not a['extension_admissions'] and not data['raster'] and not data['deltas'],'combined foundation hotfix cannot admit native routes or calibration')
+ if any(x.startswith('UX-M') and x!='UX-M00' and x not in hotfixes for x in intents):require(any(x in OWNERS for x in intents) or final,'unknown UX-M transition')
 def verify_browser_case(contract,data):
  key=data['case'];expected=contract['semantics'][key];require(data['overflow'] is False and data['viewport']==expected['viewport'] and data['theme']==expected['theme'],'browser fixture mismatch '+key)
  require(data['journey_steps']==len(next(c['steps'] for c in contract['cases'] if c['id']==key)),'browser journey incomplete '+key)
