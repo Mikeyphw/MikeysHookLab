@@ -441,8 +441,8 @@
       "parent_id": "UX-M00"
     },
     {
-      "acceptance": "PENDING",
-      "blocker": "Fresh hosted calibration acquisition and independent human review pending. No migration, threshold or golden approved.",
+      "acceptance": "FAILED",
+      "blocker": "PR #42 exact head a4626051b2dee5d7b1b7a78ee90c789d24449024 run 46204507441 attempt 1: native realActivityPerformance instrumentation terminal failed; final visual qualification refused. Android, source, design, Go, terminal, 10 adaptive and 24 CI24 jobs passed. No approval.",
       "counted": false,
       "dependencies": [
         "UX-M00",
@@ -452,6 +452,20 @@
       "implementation": "SOURCE_COMPLETE",
       "kind": "HOTFIX",
       "name": "Independent Platform Calibration Acquisition",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "PENDING",
+      "blocker": "Exact successor hosted calibration acquisition and review pending. No migration, threshold or golden approved.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00",
+        "UX-M00-F02"
+      ],
+      "id": "UX-M00-F03",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Calibration Catalog Fixture Isolation and Failure Evidence",
       "parent_id": "UX-M00"
     },
     {
@@ -637,11 +651,11 @@
       "id": "UX-R01-F01",
       "implementation": "SOURCE_COMPLETE",
       "kind": "HOTFIX",
-      "name": "UX-R01-F01 + HL-DIAG-R06-F01 \u2014 hosted compile, persistent login and white terminal icon",
+      "name": "UX-R01-F01 + HL-DIAG-R06-F01 — hosted compile, persistent login and white terminal icon",
       "parent_id": "UX-R01"
     }
   ],
   "repository": "Mikeyphw/MikeysHookLab",
   "scope": "19 combined UX + modular overlays only; noncounted historical references retained; project-wide denominator unknown",
-  "version": "2.2-UX-M00-F02"
+  "version": "2.3-UX-M00-F03"
 }

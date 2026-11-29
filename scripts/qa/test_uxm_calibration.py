@@ -61,4 +61,29 @@ class CalibrationTests(unittest.TestCase):
     def test_existing_reference_unchanged(self):
         data=c.u.validate();self.assertFalse(data['activation']['admitted']);self.assertFalse(data['raster']);self.assertFalse(data['deltas']);self.assertEqual(len(data['extensions']),33)
 
+class InstrumentationFailureTests(unittest.TestCase):
+    def test_strict_failure_and_redacted_evidence(self):
+        from unittest.mock import patch
+        import subprocess
+        import native_smoke as n
+        from contextlib import redirect_stderr
+        import io
+        identity={'source_sha':'a'*40,'source_tree':'b'*40,'run_id':'1','run_attempt':'1'}
+        secret='private raw instrumentation UI message'
+        result=subprocess.CompletedProcess([],0,'INSTRUMENTATION_STATUS_CODE: -2\n'+secret+'\nINSTRUMENTATION_CODE: -1\n','')
+        cause={'schema':'hooklab.qa.failure.v1','source':'a'*40,'test':'realActivityPerformance','phase':'PERF_1_GROUP_OPEN_ACTION','exception_classes':['java.lang.AssertionError'],'accessibility_checks':[],'source_frames':[]}
+        with tempfile.TemporaryDirectory() as folder, patch.object(n,'clear_failure_checkpoint') as clear, patch.object(n,'failure_checkpoint',return_value=cause) as query, patch.object(c.subprocess,'run',return_value=result), redirect_stderr(io.StringIO()) as log:
+            with self.assertRaisesRegex(ValueError,'TEST_FAILED realActivityPerformance'):c.instrument('realActivityPerformance',Path(folder),identity,'c'*64,'d'*64)
+            row=c.obj(Path(folder)/'failure.json');self.assertEqual(row['status'],'FAILED_NOT_APPROVAL');self.assertEqual(row['cause_checkpoint'],cause);self.assertEqual(row['status_codes'],[['STATUS_CODE',-2],['CODE',-1]]);self.assertNotIn(secret,str(row));self.assertNotIn(secret,log.getvalue());clear.assert_called_once();query.assert_called_once_with('a'*40,c.TEST+'realActivityPerformance',c.PERFORMANCE_PHASES)
+    def test_success_keeps_exact_terminal_and_no_failure_artifact(self):
+        from unittest.mock import patch
+        import subprocess
+        import native_smoke as n
+        klass=c.TEST[:-1];method='pairedSwatches';output=f'INSTRUMENTATION_STATUS: class={klass}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class={klass}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: 0\nOK (1 test)\nINSTRUMENTATION_CODE: -1\n'
+        with tempfile.TemporaryDirectory() as folder, patch.object(n,'clear_failure_checkpoint'), patch.object(n,'failure_checkpoint') as query, patch.object(c.subprocess,'run',return_value=subprocess.CompletedProcess([],0,output,'')):
+            c.instrument(method,Path(folder),{'source_sha':'a'*40},'c'*64,'d'*64);self.assertEqual(list(Path(folder).iterdir()),[]);query.assert_not_called()
+    def test_phase_roster(self):
+        self.assertEqual(len(c.PERFORMANCE_PHASES),92);self.assertEqual(len(c.SWATCH_PHASES),9)
+        self.assertIn('PERF_3_GROUP_BACK_FRAME',c.PERFORMANCE_PHASES)
+
 if __name__=='__main__':unittest.main()

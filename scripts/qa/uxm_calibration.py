@@ -11,6 +11,7 @@ import math
 import re
 import statistics
 import subprocess
+import sys
 from pathlib import Path
 from qualification import canonical, require, strict_json, git
 import uxm_contract as u
@@ -128,10 +129,34 @@ def browser_pair(out, executable=None):
     print('UXM_CALIBRATION_BROWSER_PASS',len(records),flush=True)
 
 
-def instrument(method):
+SWATCH_PHASES = frozenset(('SETUP', *(f'SWATCH_{theme.upper()}_{w}' for theme in THEMES for w in WIDTHS)))
+PERFORMANCE_PHASES = frozenset(('SETUP','WRITE_PERFORMANCE', *(f'PERF_{i}_{op.replace("-","_").upper()}_{step}' for i in range(1,4) for op in OPS for step in ('ACTION','READY','FRAME'))))
+
+
+def instrument(method, out, ident, app_hash, test_hash):
     import native_smoke as n
-    name=TEST+method;result=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',name,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=300)
-    require(result.returncode==0,'Calibration instrumentation transport failed: '+method);n.parse_instrumentation(result.stdout,name)
+    phases={'pairedSwatches':SWATCH_PHASES,'realActivityPerformance':PERFORMANCE_PHASES}
+    require(method in phases,'Unknown calibration instrumentation test')
+    name=TEST+method;output='';rc=None;reason='CHECKPOINT_CLEAR_FAILED'
+    try:
+        n.clear_failure_checkpoint();reason='TRANSPORT_FAILED'
+        result=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',name,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=300)
+        rc=result.returncode;output=result.stdout
+        require(rc==0,'Calibration instrumentation transport failed');reason='TEST_FAILED'
+        n.parse_instrumentation(output,name)
+    except (ValueError,OSError,subprocess.SubprocessError) as failure:
+        if isinstance(failure,subprocess.TimeoutExpired):reason='TIMEOUT';output=failure.stdout or ''
+        elif isinstance(failure,OSError):reason='SPAWN_FAILED'
+        if isinstance(output,bytes):output=output.decode('utf-8','replace')
+        codes=[]
+        for line in (output or '').splitlines():
+            match=re.fullmatch(r'INSTRUMENTATION_(STATUS_CODE|CODE): (-?\d{1,3})',line.strip())
+            if match and len(codes)<32:codes.append([match[1],int(match[2])])
+        cause=None if reason=='CHECKPOINT_CLEAR_FAILED' else n.failure_checkpoint(ident['source_sha'],name,phases[method])
+        report={**ident,'schema':'hooklab.uxm.calibration-failure.v1','status':'FAILED_NOT_APPROVAL','test':name,'app_apk_sha256':app_hash,'android_test_apk_sha256':test_hash,'reason':reason,'transport_exit':rc,'status_codes':codes,'cause_checkpoint':cause}
+        write(out/'failure.json',report)
+        print('UXM_CALIBRATION_INSTRUMENTATION_FAILURE '+canonical(report).decode(),file=sys.stderr,flush=True)
+        raise ValueError('Calibration instrumentation '+reason+' '+method) from None
 
 
 def native_capture(out):
@@ -141,9 +166,11 @@ def native_capture(out):
     n.installed_digest(n.PKG,ah);n.installed_digest(n.PKG+'.test',th)
     names=[k+suffix for k in CAL for suffix in ('.json','.png')]+['performance.json'];base='files/uxm-calibration/'
     for name in names:n.adb('shell','run-as',n.PKG,'rm','-f',base+name)
-    instrument('pairedSwatches');instrument('realActivityPerformance')
-    for name in names:
+    instrument('pairedSwatches',out,ident,ah,th)
+    for name in names[:-1]:
         (out/name).write_bytes(n.raw('exec-out','run-as',n.PKG,'cat',base+name));read(out/name)
+    instrument('realActivityPerformance',out,ident,ah,th)
+    name=names[-1];(out/name).write_bytes(n.raw('exec-out','run-as',n.PKG,'cat',base+name));read(out/name)
     n.installed_digest(n.PKG,ah);n.installed_digest(n.PKG+'.test',th)
     records,performance=native_records(out,ident,env)
     write(out/'binding.json',{'identity':ident,'environment':env,'apk_sha256':ah,'test_apk_sha256':th,'records':records,'performance_sha256':sha(out/'performance.json'),'performance_summary':performance})
