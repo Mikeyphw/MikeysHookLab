@@ -814,7 +814,7 @@ public final class MainActivity extends AppCompatActivity {
     }
     private void diagnosticsTimelinePage(){
         body.addView(text(getString(R.string.dx01_import_only),14));
-        LinearLayout actions=actionGroup();MaterialButton imp=new MaterialButton(this);imp.setText(R.string.dx01_import);FlatUi.button(imp);imp.setOnClickListener(v->showImportSheet());addAction(actions,imp);
+        LinearLayout actions=actionGroup();MaterialButton imp=new MaterialButton(this);imp.setId(R.id.hooklab_diagnostics_import);imp.setText(R.string.dx01_import);FlatUi.button(imp);imp.setOnClickListener(v->showImportSheet());addAction(actions,imp);
         MaterialButton filter=new MaterialButton(this);filter.setText(getString(R.string.r01_filter_count,diagnosticState.filter.activeCount()));FlatUi.button(filter);filter.setOnClickListener(v->showDiagnosticFilters());addAction(actions,filter);body.addView(actions);
         LinearLayout exports=actionGroup();MaterialButton copy=new MaterialButton(this);copy.setText(R.string.r01_copy);FlatUi.button(copy);copy.setOnClickListener(v->previewDiagnosticSelection(diagnosticsStore().select(diagnosticState.filter),false));addAction(exports,copy);
         MaterialButton save=new MaterialButton(this);save.setText(R.string.r01_export);FlatUi.button(save);save.setOnClickListener(v->previewDiagnosticSelection(diagnosticsStore().select(diagnosticState.filter),true));addAction(exports,save);body.addView(exports);

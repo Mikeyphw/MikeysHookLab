@@ -1,0 +1,186 @@
+package com.mikeyphw.hooklab.qa;
+
+import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.os.Build;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.navigation.NavigationBarView;
+import android.view.View;
+import android.widget.FrameLayout;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
+import androidx.test.uiautomator.UiDevice;
+import com.mikeyphw.hooklab.HookLabApp;
+import com.mikeyphw.hooklab.R;
+import com.mikeyphw.hooklab.ui.MainActivity;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import static androidx.test.espresso.Espresso.onView;
+import static androidx.test.espresso.Espresso.pressBack;
+import static androidx.test.espresso.Espresso.closeSoftKeyboard;
+import static androidx.test.espresso.action.ViewActions.click;
+import static androidx.test.espresso.action.ViewActions.scrollTo;
+import static androidx.test.espresso.action.ViewActions.replaceText;
+import static androidx.test.espresso.matcher.ViewMatchers.withId;
+import static androidx.test.espresso.matcher.ViewMatchers.withTagValue;
+import static androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA;
+import static androidx.test.espresso.matcher.RootMatchers.withDecorView;
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.is;
+import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
+import static androidx.test.espresso.assertion.ViewAssertions.matches;
+import static org.junit.Assert.*;
+
+/** Independent calibration swatches, never a replacement production route or golden. */
+@RunWith(AndroidJUnit4.class)
+@androidx.test.filters.SdkSuppress(minSdkVersion=36,maxSdkVersion=36)
+public final class UxmPlatformCalibrationTest {
+    private static final int[] WIDTHS={280,320,360,390};
+    private static final int HEIGHT=384;
+    private static final String[] THEMES={"dark","light"};
+    private String phase="SETUP";
+    private static Context app(){return InstrumentationRegistry.getInstrumentation().getTargetContext();}
+    private static File folder(){return new File(app().getFilesDir(),"uxm-calibration");}
+    private static void guard(){
+        assertEquals(36,Build.VERSION.SDK_INT);
+        assertTrue(Build.HARDWARE.contains("ranchu")||Build.HARDWARE.contains("goldfish"));
+        assertTrue((app().getApplicationInfo().flags&ApplicationInfo.FLAG_DEBUGGABLE)!=0);
+        assertNull(((HookLabApp)app().getApplicationContext()).currentService());
+        assertTrue(folder().isDirectory()||folder().mkdirs());
+    }
+    private static void json(String name,JSONObject o)throws Exception{
+        try(FileOutputStream f=new FileOutputStream(new File(folder(),name))){f.write(o.toString().getBytes(StandardCharsets.UTF_8));}
+    }
+    private static void png(String name,Bitmap b)throws Exception{
+        try(FileOutputStream f=new FileOutputStream(new File(folder(),name))){assertTrue(b.compress(Bitmap.CompressFormat.PNG,100,f));}
+    }
+    private static final class Swatch extends View {
+        final int w; final float density; final int[] c; final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        Swatch(Context a,int width,String theme){super(a);w=width;density=getResources().getDisplayMetrics().density;
+            String[] colors=theme.equals("dark")?new String[]{"#111318","#191c23","#232730","#343943","#e8eaf0","#a7afbf","#bed0ff","#172b52","#9bd7b0","#f4ca87","#ffb4ab"}:new String[]{"#f7f8fc","#ffffff","#e9edf5","#d7dce6","#1b2331","#536073","#315b9c","#ffffff","#256b42","#805100","#9c302c"};
+            c=new int[colors.length];for(int i=0;i<c.length;i++)c[i]=Color.parseColor(colors[i]);
+        }
+        void box(Canvas a,float l,float t,float r,float b,float radius,int col){p.setColor(c[col]);a.drawRoundRect(l,t,r,b,radius,radius,p);}
+        void label(Canvas a,String text,float l,float b,float size,int col,boolean bold){p.setColor(c[col]);p.setTextSize(size);p.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));a.drawText(text,l,b,p);}
+        @Override protected void onDraw(Canvas a){super.onDraw(a);assertTrue(a.isHardwareAccelerated());a.save();a.scale(density,density);
+            box(a,0,0,w,HEIGHT,0,0);box(a,12,12,w-12,132,16,1);label(a,"HookLab Aa 0123",24,48,26,4,true);label(a,"Independent renderer",24,77,15,5,false);label(a,"Regular 13 / sample",24,105,13,4,false);
+            box(a,12,144,w-12,208,16,2);label(a,"Settings",24,169,20,4,true);label(a,"Not a native UI golden",24,193,13,5,false);box(a,w-76,157,w-24,193,18,6);box(a,w-55,161,w-27,189,14,7);
+            box(a,12,220,w-12,221,0,3);label(a,"Confirmed",16,247,15,8,false);label(a,"Pending",16,273,15,9,false);label(a,"Failed",16,299,15,10,false);box(a,12,320,w-12,372,16,6);label(a,"Review changes",24,352,15,7,true);a.restore();}
+    }
+    private interface Ready { boolean check(View root); }
+    private static <T extends View> T find(View v,Class<T> type){
+        if(type.isInstance(v))return type.cast(v);
+        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){T found=find(g.getChildAt(i),type);if(found!=null)return found;}}
+        return null;
+    }
+    /** Observe real focused Activity and two consecutive stable samples, without repairing its state. */
+    private static View ready(ActivityScenario<MainActivity> s,Ready predicate){
+        var ins=InstrumentationRegistry.getInstrumentation();View previous=null;
+        for(int i=0;i<50;i++){
+            ins.waitForIdleSync();final View[] observed={null};s.onActivity(a->{View root=a.getWindow().getDecorView();
+                if(root.isAttachedToWindow()&&root.hasWindowFocus()&&root.isHardwareAccelerated()&&root.getWidth()>0&&root.getHeight()>0&&predicate.check(root))observed[0]=root;});
+            if(observed[0]!=null&&observed[0]==previous)return observed[0];previous=observed[0];SystemClock.sleep(observed[0]==null?200:16);
+        }
+        throw new AssertionError("Focused hardware Activity or destination not ready");
+    }
+    private static boolean route(View root,int menu,int title){
+        NavigationBarView nav=root.findViewById(R.id.hooklab_primary_navigation);MaterialToolbar toolbar=find(root,MaterialToolbar.class);
+        return nav!=null&&nav.getSelectedItemId()==menu&&toolbar!=null&&root.getContext().getString(title).contentEquals(toolbar.getTitle()==null?"":toolbar.getTitle());
+    }
+    private static boolean catalog(View root,String query,boolean keyboard,boolean focused){
+        EditText field=root.findViewById(R.id.hooklab_catalog_search);NavigationBarView nav=root.findViewById(R.id.hooklab_primary_navigation);
+        WindowInsetsCompat insets=ViewCompat.getRootWindowInsets(root);Rect bounds=new Rect();
+        return route(root,202,R.string.ui_hooks)&&field!=null&&field.isAttachedToWindow()&&field.isShown()&&field.isEnabled()&&field.getWidth()>0
+            &&field.getHeight()>=Math.round(48*root.getResources().getDisplayMetrics().density)&&(!focused||field.getGlobalVisibleRect(bounds))&&query.contentEquals(field.getText())&&(!focused||field.hasFocus())
+            &&insets!=null&&insets.isVisible(WindowInsetsCompat.Type.ime())==keyboard&&nav.isShown()==(nav instanceof com.google.android.material.navigationrail.NavigationRailView||!keyboard);
+    }
+    private static void nav(ActivityScenario<MainActivity> s,int id){
+        View root=ready(s,r->{NavigationBarView bar=r.findViewById(R.id.hooklab_primary_navigation);View item=bar==null?null:bar.findViewById(id);Rect b=new Rect();int min=Math.round(48*r.getResources().getDisplayMetrics().density);
+            return item!=null&&item.isAttachedToWindow()&&item.isShown()&&item.isClickable()&&item.isEnabled()&&item.getGlobalVisibleRect(b)&&b.width()>=min&&b.height()>=min;});
+        onView(allOf(withId(id),isDescendantOfA(withId(R.id.hooklab_primary_navigation)),isDisplayed())).inRoot(withDecorView(is(root))).perform(click());
+    }
+    private static void frame(ActivityScenario<MainActivity> s)throws Exception{
+        View observed=ready(s,r->true);CountDownLatch latch=new CountDownLatch(1);
+        s.onActivity(a->{View root=a.getWindow().getDecorView();assertSame("Activity changed before frame request",observed,root);
+            assertTrue(root.isHardwareAccelerated());android.view.ViewTreeObserver observer=root.getViewTreeObserver();assertTrue(observer.isAlive());
+            observer.registerFrameCommitCallback(latch::countDown);root.invalidate();root.postInvalidateOnAnimation();});
+        assertTrue("Frame commit missing",latch.await(10,TimeUnit.SECONDS));
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+    }
+    @Test public void pairedSwatches()throws Exception{
+        phase="SETUP";
+        try{guard();captureSwatches();}catch(Exception|AssertionError failure){QaFailureEvidence.record(app(),"pairedSwatches",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
+    }
+    private void captureSwatches()throws Exception{
+        var ins=InstrumentationRegistry.getInstrumentation();
+        try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+            for(String theme:THEMES)for(int w:WIDTHS){
+                phase="SWATCH_"+theme.toUpperCase(java.util.Locale.ROOT)+"_"+w;
+                final Swatch[] v={null};s.onActivity(a->{Swatch x=new Swatch(a,w,theme);v[0]=x;assertEquals(2f,x.density,0f);FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w*2,HEIGHT*2,Gravity.CENTER);a.addContentView(x,lp);x.bringToFront();});
+                frame(s);UiDevice.getInstance(ins).waitForIdle(1000);final Rect bounds=new Rect();s.onActivity(a->{int[] pos=new int[2];v[0].getLocationOnScreen(pos);bounds.set(pos[0],pos[1],pos[0]+v[0].getWidth(),pos[1]+v[0].getHeight());assertEquals(w*2,bounds.width());assertEquals(HEIGHT*2,bounds.height());assertTrue(v[0].isHardwareAccelerated());Rect visible=new Rect();assertTrue(v[0].getGlobalVisibleRect(visible));assertEquals(bounds.width(),visible.width());assertEquals(bounds.height(),visible.height());});
+                String key=theme+"-"+w;Bitmap b=ins.getUiAutomation().takeScreenshot();assertNotNull(b);try{assertTrue(bounds.left>=0&&bounds.top>=0&&bounds.right<=b.getWidth()&&bounds.bottom<=b.getHeight());png(key+".png",b);json(key+".json",new JSONObject().put("source",app().getString(R.string.hooklab_build_source)).put("fixture","independent-platform-swatch-v1").put("theme",theme).put("width_dp",w).put("height_dp",HEIGHT).put("density",2).put("hardware_accelerated",true).put("bounds_px",new JSONArray().put(bounds.left).put(bounds.top).put(bounds.right).put(bounds.bottom)).put("screen_px",new JSONArray().put(b.getWidth()).put(b.getHeight())));}finally{b.recycle();}
+                s.onActivity(a->((android.view.ViewGroup)v[0].getParent()).removeView(v[0]));
+            }
+        }
+    }
+    private interface Action{void run()throws Exception;}
+    private void timed(Map<String,JSONArray> data,int sample,String name,ActivityScenario<MainActivity> s,Action a,Ready destination)throws Exception{
+        String key="PERF_"+sample+"_"+name.replace('-','_').toUpperCase(java.util.Locale.ROOT);
+        phase=key+"_ACTION";long start=SystemClock.elapsedRealtimeNanos();a.run();
+        phase=key+"_READY";ready(s,destination);
+        phase=key+"_FRAME";frame(s);long elapsed=SystemClock.elapsedRealtimeNanos()-start;
+        assertTrue(elapsed>0);data.computeIfAbsent(name,k->new JSONArray()).put(elapsed);
+    }
+    @Test public void realActivityPerformance()throws Exception{
+        phase="SETUP";
+        try{guard();measurePerformance();}catch(Exception|AssertionError failure){QaFailureEvidence.record(app(),"realActivityPerformance",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
+    }
+    private void measurePerformance()throws Exception{
+        Map<String,JSONArray> data=new LinkedHashMap<>();
+        for(int i=1;i<=3;i++){
+            // Legacy native baseline intentionally visits By app and persists it.
+            // Isolate only the catalog fixture, outside all measured intervals.
+            phase="SETUP";assertTrue(app().getSharedPreferences("appearance",Context.MODE_PRIVATE).edit()
+                .remove("catalog.view").remove("catalog.search").remove("catalog.scroll")
+                .remove("catalog.expanded.group").remove("catalog.expanded.app").remove("catalog.search.collapsed").commit());
+            phase="PERF_"+i+"_LAUNCH_ACTION";
+            long start=SystemClock.elapsedRealtimeNanos();try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+                phase="PERF_"+i+"_LAUNCH_READY";ready(s,r->route(r,201,R.string.app_name));phase="PERF_"+i+"_LAUNCH_FRAME";frame(s);
+                long elapsed=SystemClock.elapsedRealtimeNanos()-start;assertTrue(elapsed>0);data.computeIfAbsent("launch",k->new JSONArray()).put(elapsed);
+                timed(data,i,"catalog-open",s,()->nav(s,202),r->catalog(r,"",false,false));
+                timed(data,i,"search-edit",s,()->{View root=ready(s,r->catalog(r,"",false,false));onView(withId(R.id.hooklab_catalog_search)).inRoot(withDecorView(is(root))).perform(scrollTo(),click());
+                    ready(s,r->catalog(r,"",true,true));onView(withId(R.id.hooklab_catalog_search)).perform(replaceText("ObtainX"));},r->catalog(r,"ObtainX",true,true));
+                timed(data,i,"search-clear",s,()->{onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(""));closeSoftKeyboard();},r->catalog(r,"",false,true));
+                timed(data,i,"catalog-recreate",s,s::recreate,r->catalog(r,"",false,true));
+                timed(data,i,"diagnostics-open",s,()->nav(s,203),r->route(r,203,R.string.diagnostics));
+                timed(data,i,"home-return",s,()->nav(s,201),r->route(r,201,R.string.app_name));
+                timed(data,i,"catalog-reopen",s,()->nav(s,202),r->catalog(r,"",false,false));
+                timed(data,i,"group-open",s,()->onView(withTagValue(is((Object)"r02:open:group.obtainx"))).perform(scrollTo(),click()),r->route(r,202,R.string.r02_group_details));
+                timed(data,i,"group-back",s,()->pressBack(),r->catalog(r,"",false,false));
+            }
+        }
+        phase="WRITE_PERFORMANCE";JSONObject samples=new JSONObject();for(Map.Entry<String,JSONArray> e:data.entrySet())samples.put(e.getKey(),e.getValue());json("performance.json",new JSONObject().put("source",app().getString(R.string.hooklab_build_source)).put("unit","nanoseconds").put("real_activity",true).put("samples",samples));
+    }
+}

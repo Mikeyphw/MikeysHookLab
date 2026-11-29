@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Independent platform calibration</title><style>
+*{box-sizing:border-box}html,body{margin:0;overflow:hidden}canvas{display:block}
+</style><canvas id="cal" aria-label="Platform calibration swatches"></canvas><script>
+const C=document.querySelector('#cal'); const p=window.calibrationInput || {};const w=p.w, h=384, theme=p.theme;
+if(![280,320,360,390].includes(w)||!['light','dark'].includes(theme))throw Error('fixture');
+C.width=w;C.height=h;const x=C.getContext('2d');const dark=theme==='dark';
+const colors=dark?['#111318','#191c23','#232730','#343943','#e8eaf0','#a7afbf','#bed0ff','#172b52','#9bd7b0','#f4ca87','#ffb4ab']:['#f7f8fc','#ffffff','#e9edf5','#d7dce6','#1b2331','#536073','#315b9c','#ffffff','#256b42','#805100','#9c302c'];
+function box(l,t,r,b,rad,col){x.fillStyle=col;x.beginPath();x.roundRect(l,t,r-l,b-t,rad);x.fill()}
+function text(t,l,b,size,col,bold=false){x.fillStyle=col;x.font=`${bold?'700':'400'} ${size}px Roboto, sans-serif`;x.textBaseline='alphabetic';x.fillText(t,l,b)}
+box(0,0,w,h,0,colors[0]);box(12,12,w-12,132,16,colors[1]);text('HookLab Aa 0123',24,48,26,colors[4],true);text('Independent renderer',24,77,15,colors[5]);text('Regular 13 / sample',24,105,13,colors[4]);
+box(12,144,w-12,208,16,colors[2]);text('Settings',24,169,20,colors[4],true);text('Not a native UI golden',24,193,13,colors[5]);box(w-76,157,w-24,193,18,colors[6]);box(w-55,161,w-27,189,14,colors[7]);
+box(12,220,w-12,221,0,colors[3]);text('Confirmed',16,247,15,colors[8]);text('Pending',16,273,15,colors[9]);text('Failed',16,299,15,colors[10]);
+box(12,320,w-12,372,16,colors[6]);text('Review changes',24,352,15,colors[7],true);
+window.calibration={w,h,theme,fixture:'independent-platform-swatch-v1'};
+</script></html>

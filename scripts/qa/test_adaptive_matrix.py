@@ -155,10 +155,38 @@ class AdaptiveMatrixTests(unittest.TestCase):
   self.assertIn('"LSPOSED_MODULE","LSPOSED_FRAMEWORK","ANDROID_LOGCAT_IMPORT"',sheet);self.assertIn('diagnosticState.pickerPending()',sheet);self.assertIn('launchDiagnosticImport(type,null)',sheet)
   self.assertLess(sheet.index('STATE_EXPANDED'),sheet.index('sheet.show()'));self.assertIn('button(panel,android.R.string.cancel,v->sheet.dismiss()).setId(R.id.hooklab_import_cancel)',sheet)
   journey=source.split('phase("IMPORT_OPEN")',1)[1].split('phase("OPEN_SETTINGS")',1)[0]
-  for marker in ('awaitFocusedActivityRoot(s)','RootMatchers.withDecorView','R.string.dx01_choose_source','RootMatchers.isDialog()','withId(R.id.hooklab_import_cancel)','withText(android.R.string.cancel)','perform(scrollTo(),click())','assertEquals(0,app.diagnostics().size())'):
+  for marker in ('awaitDiagnosticsImportRoot(s)','R.id.hooklab_diagnostics_import','RootMatchers.withDecorView','R.string.dx01_choose_source','RootMatchers.isDialog()','withId(R.id.hooklab_import_cancel)','withText(android.R.string.cancel)','perform(scrollTo(),click())','assertEquals(0,app.diagnostics().size())'):
    self.assertIn(marker,journey)
   self.assertEqual(journey.count('perform(scrollTo(),click())'),2);self.assertNotIn('.dismiss(',journey)
-  self.assertEqual(journey.count('awaitFocusedActivityRoot(s)'),2)
+  self.assertEqual(journey.count('awaitDiagnosticsImportRoot(s)'),2)
+  navigation=source.split('phase("OPEN_DIAGNOSTICS")',1)[1].split('phase("IMPORT_OPEN")',1)[0]
+  for marker in ('awaitPrimaryNavTarget(s,203)','isDescendantOfA(withId(R.id.hooklab_primary_navigation))','GeneralClickAction','visibleTouchCenter','awaitDiagnosticsImportRoot(s);capture(s,"diagnostics",records)'):self.assertIn(marker,navigation)
+  gate=source.split('private View awaitDiagnosticsImportRoot(',1)[1].split('private View awaitHelpReturn(',1)[0]
+  for marker in ('nav.getSelectedItemId()==203','R.string.diagnostics','R.id.hooklab_diagnostics_import','root.hasWindowFocus()','action.isAttachedToWindow()','action.isClickable()','++stable>=2','i<50','import-readiness.json'):self.assertIn(marker,gate)
+  for prohibited in ('.perform(','.performClick(','.requestFocus(','.setSelectedItemId(','.setText(','.setRotation('):self.assertNotIn(prohibited,gate)
+  self.assertIn('imp.setId(R.id.hooklab_diagnostics_import)',activity)
+ def test_import_readiness_bound_to_exact_source_phase_and_real_stability(self):
+  from unittest.mock import patch
+  row={'schema':'hooklab.uxr04.import-readiness.v1','source':'a'*40,'test':'adaptiveJourney','phase':'IMPORT_OPEN','stable_samples':2,'window_focused':True,'diagnostics_selected':True,'diagnostics_title':True,'import_attached':True,'import_ready':True}
+  with patch.object(a.n,'raw',side_effect=lambda *args:json.dumps(row).encode()):
+   self.assertEqual(a.import_readiness('a'*40,a.JOURNEY,'IMPORT_OPEN'),row)
+   self.assertIsNone(a.import_readiness('b'*40,a.JOURNEY,'IMPORT_OPEN'))
+   self.assertIsNone(a.import_readiness('a'*40,a.PERF,'IMPORT_OPEN'))
+   self.assertIsNone(a.import_readiness('a'*40,a.JOURNEY,'IMPORT_DISMISSED'))
+   for key,value in [('stable_samples',True),('stable_samples',3),('import_ready',False),('import_attached','private'),('extra','private')]:
+    with self.subTest(key=key,value=value):
+     original=row.copy();row[key]=value;self.assertIsNone(a.import_readiness('a'*40,a.JOURNEY,'IMPORT_OPEN'));row.clear();row.update(original)
+   row['stable_samples']=0;row['import_ready']=False;self.assertEqual(a.import_readiness('a'*40,a.JOURNEY,'IMPORT_OPEN'),row)
+ def test_import_failure_projection_keeps_bound_readiness_and_original_failure(self):
+  from unittest.mock import patch
+  import subprocess
+  row={'schema':'hooklab.uxr04.import-readiness.v1','source':'a'*40,'test':'adaptiveJourney','phase':'IMPORT_OPEN','stable_samples':0,'window_focused':True,'diagnostics_selected':False,'diagnostics_title':False,'import_attached':False,'import_ready':False}
+  cls,method=a.JOURNEY.split('#');raw=f'INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_CODE: -1\n'
+  with tempfile.TemporaryDirectory() as tmp,patch.object(a,'lock_matrix_rotation'),patch.object(a.n,'clear_failure_checkpoint'),patch.object(a.n,'adb') as adb,patch.object(a,'checkpoint_phase',return_value='IMPORT_OPEN'),patch.object(a.n,'failure_checkpoint',return_value=None),patch.object(a,'run_instrumentation',return_value=subprocess.CompletedProcess([],0,raw,'')) as run,patch.object(a.n,'raw',return_value=json.dumps(row).encode()):
+   out=Path(tmp)
+   with self.assertRaisesRegex(ValueError,'instrumentation failed'):a.instrument(a.JOURNEY,a.config('api36-landscape'),'a'*40,out)
+   failure=json.loads((out/'failure.json').read_text());self.assertEqual(failure['reason'],'TEST_FAILED');self.assertEqual(failure['import_readiness'],row);run.assert_called_once()
+   self.assertTrue(any('files/uxr04-adaptive/import-readiness.json' in call.args for call in adb.call_args_list))
  def test_instrument_missing_terminal_timeout_and_spawn_fail_closed(self):
   from unittest.mock import patch
   import subprocess

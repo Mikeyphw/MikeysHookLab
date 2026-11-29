@@ -441,6 +441,76 @@
       "parent_id": "UX-M00"
     },
     {
+      "acceptance": "FAILED",
+      "blocker": "PR #42 exact head a4626051b2dee5d7b1b7a78ee90c789d24449024 run 46204507441 attempt 1: native realActivityPerformance instrumentation terminal failed; final visual qualification refused. Android, source, design, Go, terminal, 10 adaptive and 24 CI24 jobs passed. No approval.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00",
+        "UX-M00-F01"
+      ],
+      "id": "UX-M00-F02",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Independent Platform Calibration Acquisition",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "FAILED",
+      "blocker": "PR #42 exact head 02e18e225377cabcfab97904b7e01c097f957293 run 46212040512 attempt 1: Android instrumentation Java compilation failed (Espresso void keyboard API); CI24 readiness missing and final gate refused. Native calibration not executed.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00",
+        "UX-M00-F02"
+      ],
+      "id": "UX-M00-F03",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Calibration Catalog Fixture Isolation and Failure Evidence",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "FAILED",
+      "blocker": "Historical reference only: F04 local native dispatch interrupted before verified transaction registration (DT-20261129-01); no hosted correction or native recovery acceptance. F04 payload and RUN retained; prior v1.82/v1.85 Ordenator recovery mechanism retired by explicit user instruction; native reconciliation remains required before a new dispatch.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00",
+        "UX-M00-F03"
+      ],
+      "id": "UX-M00-F04",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Calibration Espresso Keyboard API Compilation Repair",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "PARTIALLY_VERIFIED",
+      "blocker": "PR #42 head fb15d8847d0db72aeed43be4adcdbcee7c464b55 run 46302922385 attempt 1: Android compilation, native visual candidate, 9/10 adaptive and 24/24 CI24 passed; API36 landscape IMPORT_OPEN NoMatchingViewException failed; aggregate and targeted qualification refused. F06 repairs route/action readiness; fresh hosted acceptance pending.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00",
+        "UX-M00-F03"
+      ],
+      "id": "UX-M00-F05",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Calibration Espresso Keyboard API Compilation Repair \u2014 Native Launcher",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "PENDING",
+      "blocker": "Fresh exact-head hosted Android, full adaptive, visual calibration, CI24 and independent review required. No device, visual approval or release acceptance.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00",
+        "UX-M00-F05"
+      ],
+      "id": "UX-M00-F06",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Diagnostics Timeline Route and Import Action Readiness",
+      "parent_id": "UX-M00"
+    },
+    {
       "acceptance": "PENDING",
       "blocker": "Not implemented; required reference extensions and native admission remain pending.",
       "counted": true,
@@ -629,5 +699,5 @@
   ],
   "repository": "Mikeyphw/MikeysHookLab",
   "scope": "19 combined UX + modular overlays only; noncounted historical references retained; project-wide denominator unknown",
-  "version": "2.1-UX-M00-F01"
+  "version": "2.5-UX-M00-F06"
 }

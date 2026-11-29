@@ -1,0 +1,20 @@
+{
+  "budgets": null,
+  "measurement": "elapsedRealtimeNanos: action through Espresso and main thread idle plus committed frame",
+  "operations": [
+    "launch",
+    "catalog-open",
+    "search-edit",
+    "search-clear",
+    "catalog-recreate",
+    "diagnostics-open",
+    "home-return",
+    "catalog-reopen",
+    "group-open",
+    "group-back"
+  ],
+  "samples_per_operation": 3,
+  "schema": "hooklab.uxm.performance-observation.v1",
+  "status": "MEASURE_ONLY_PENDING_REVIEW",
+  "unit": "nanoseconds"
+}

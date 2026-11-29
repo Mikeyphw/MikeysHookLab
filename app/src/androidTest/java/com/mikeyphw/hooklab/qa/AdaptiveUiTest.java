@@ -197,12 +197,15 @@ public final class AdaptiveUiTest {
         fail("actual matrix viewport did not settle");
     }
     private View awaitPrimaryNavTarget(ActivityScenario<MainActivity> scenario) {
+        return awaitPrimaryNavTarget(scenario,202);
+    }
+    private View awaitPrimaryNavTarget(ActivityScenario<MainActivity> scenario,int destination) {
         final View[] previous={null,null};final Rect previousBounds=new Rect();int stable=0;
         for(int i=0;i<50;i++){
             ins.waitForIdleSync();final View[] observed={null,null};final Rect bounds=new Rect();
             scenario.onActivity(a->{
                 View root=a.getWindow().getDecorView();NavigationBarView nav=root.findViewById(R.id.hooklab_primary_navigation);
-                View item=nav==null?null:nav.findViewById(202);int min=Math.round(48*a.getResources().getDisplayMetrics().density);
+                View item=nav==null?null:nav.findViewById(destination);int min=Math.round(48*a.getResources().getDisplayMetrics().density);
                 if(root.hasWindowFocus()&&item!=null&&item.isAttachedToWindow()&&item.isShown()&&item.isEnabled()&&item.isClickable()
                     &&item.getGlobalVisibleRect(bounds)&&bounds.width()>=min&&bounds.height()>=min){observed[0]=root;observed[1]=item;}
             });
@@ -312,6 +315,42 @@ public final class AdaptiveUiTest {
             if(observed[0]!=null)return observed[0];SystemClock.sleep(200);
         }
         throw new AssertionError("Activity window focus not restored");
+    }
+    private View awaitDiagnosticsImportRoot(ActivityScenario<MainActivity> scenario)throws Exception {
+        // A focused window does not prove that the real Timeline route opened.
+        // The import action may be below the fold: scroll it only after readiness.
+        final String[] flags={"window_focused","diagnostics_selected","diagnostics_title","import_attached","import_ready"};
+        final boolean[] sample=new boolean[flags.length];final View[] previous={null,null};int stable=0;
+        for(int i=0;i<50;i++){
+            ins.waitForIdleSync();final View[] observed={null,null};
+            scenario.onActivity(a->{
+                View root=a.getWindow().getDecorView();NavigationBarView nav=root.findViewById(R.id.hooklab_primary_navigation);
+                MaterialToolbar toolbar=find(root,MaterialToolbar.class);View action=root.findViewById(R.id.hooklab_diagnostics_import);
+                sample[0]=root.isAttachedToWindow()&&root.hasWindowFocus();
+                sample[1]=nav!=null&&nav.getSelectedItemId()==203;
+                sample[2]=toolbar!=null&&a.getString(R.string.diagnostics).contentEquals(toolbar.getTitle()==null?"":toolbar.getTitle());
+                sample[3]=action instanceof com.google.android.material.button.MaterialButton&&action.isAttachedToWindow()&&action.isShown();
+                int min=Math.round(48*a.getResources().getDisplayMetrics().density);
+                sample[4]=sample[3]&&action.isEnabled()&&action.isClickable()&&action.getWidth()>=min&&action.getHeight()>=min;
+                for(boolean ready:sample)if(!ready)return;
+                observed[0]=root;observed[1]=action;
+            });
+            if(observed[0]!=null&&observed[0]==previous[0]&&observed[1]==previous[1]){if(++stable>=2){
+                writeImportReadiness(flags,sample,stable);return observed[0];
+            }}else stable=0;
+            previous[0]=observed[0];previous[1]=observed[1];SystemClock.sleep(200);
+        }
+        writeImportReadiness(flags,sample,stable);
+        throw new AssertionError("Diagnostics Timeline import action not stably ready");
+    }
+    private void writeImportReadiness(String[] flags,boolean[] sample,int stable)throws Exception {
+        JSONObject evidence=new JSONObject().put("schema","hooklab.uxr04.import-readiness.v1")
+            .put("source",InstrumentationRegistry.getArguments().getString("uxr04_source", ""))
+            .put("test",activeTest).put("phase",phase).put("stable_samples",stable);
+        for(int i=0;i<flags.length;i++)evidence.put(flags[i],sample[i]);
+        File temp=new File(folder,"import-readiness.tmp");
+        Files.write(temp.toPath(),evidence.toString().getBytes(StandardCharsets.UTF_8));
+        Files.move(temp.toPath(),new File(folder,"import-readiness.json").toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     }
     private View awaitHelpReturn(ActivityScenario<MainActivity> scenario)throws Exception {
         final String[] flags={"window_focused","help_title","mcc_action_attached","mcc_action_ready"};
@@ -436,12 +475,19 @@ public final class AdaptiveUiTest {
             phase("OPEN_GROUP");onView(withTagValue(org.hamcrest.Matchers.is((Object)"r02:open:group.obtainx"))).perform(scrollTo(),click());capture(s,"group",records);
             phase("OPEN_HOOK");String hook=com.mikeyphw.hooklab.core.TweakCatalog.entries().stream().filter(e->"neostore.obtainx.manual".equals(e.spec.id)).findFirst().orElseThrow(IllegalStateException::new).title;
             onView(withText(hook)).perform(scrollTo(),click());capture(s,"hook",records);back();back();
-            phase("OPEN_DIAGNOSTICS");onView(withId(203)).perform(click());capture(s,"diagnostics",records);
-            phase("IMPORT_OPEN");View diagnosticsRoot=awaitFocusedActivityRoot(s);
-            onView(withText(R.string.dx01_import)).inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(diagnosticsRoot))).perform(scrollTo(),click());
+            phase("OPEN_DIAGNOSTICS");View diagnosticsNavRoot=awaitPrimaryNavTarget(s,203);
+            onView(org.hamcrest.Matchers.allOf(withId(203),isDescendantOfA(withId(R.id.hooklab_primary_navigation)),isDisplayed()))
+                .inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(diagnosticsNavRoot)))
+                .perform(new androidx.test.espresso.action.GeneralClickAction(androidx.test.espresso.action.Tap.SINGLE,AdaptiveUiTest::visibleTouchCenter,androidx.test.espresso.action.Press.FINGER));
+            awaitDiagnosticsImportRoot(s);capture(s,"diagnostics",records);
+            phase("IMPORT_OPEN");View diagnosticsRoot=awaitDiagnosticsImportRoot(s);
+            onView(org.hamcrest.Matchers.allOf(withId(R.id.hooklab_diagnostics_import),withText(R.string.dx01_import),isEnabled(),isClickable()))
+                .inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(diagnosticsRoot))).perform(scrollTo(),click());
             phase("IMPORT_DIALOG_READY");onView(withText(R.string.dx01_choose_source)).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).check(matches(isDisplayed()));
             phase("IMPORT_CANCEL");onView(withId(R.id.hooklab_import_cancel)).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).check(matches(withText(android.R.string.cancel))).perform(scrollTo(),click());
-            phase("IMPORT_DISMISSED");awaitFocusedActivityRoot(s);onView(withText(R.string.dx01_import)).check(matches(isDisplayed()));assertEquals(0,app.diagnostics().size());
+            phase("IMPORT_DISMISSED");View returnedDiagnosticsRoot=awaitDiagnosticsImportRoot(s);
+            onView(org.hamcrest.Matchers.allOf(withId(R.id.hooklab_diagnostics_import),withText(R.string.dx01_import)))
+                .inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(returnedDiagnosticsRoot))).perform(scrollTo()).check(matches(isDisplayed()));assertEquals(0,app.diagnostics().size());
             phase("OPEN_SETTINGS");onView(withId(100)).perform(click());capture(s,"settings",records);
             if(Build.VERSION.SDK_INT==29)onView(withText(R.string.r04_dynamic_unavailable)).perform(scrollTo()).check(matches(isDisplayed()));
             phase("THEME_CANCEL");tap(R.string.r03_theme);onView(withText(android.R.string.cancel)).perform(click());
