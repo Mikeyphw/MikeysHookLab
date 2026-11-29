@@ -82,6 +82,14 @@ class InstrumentationFailureTests(unittest.TestCase):
         klass=c.TEST[:-1];method='pairedSwatches';output=f'INSTRUMENTATION_STATUS: class={klass}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS: class={klass}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: 0\nOK (1 test)\nINSTRUMENTATION_CODE: -1\n'
         with tempfile.TemporaryDirectory() as folder, patch.object(n,'clear_failure_checkpoint'), patch.object(n,'failure_checkpoint') as query, patch.object(c.subprocess,'run',return_value=subprocess.CompletedProcess([],0,output,'')):
             c.instrument(method,Path(folder),{'source_sha':'a'*40},'c'*64,'d'*64);self.assertEqual(list(Path(folder).iterdir()),[]);query.assert_not_called()
+    def test_espresso_keyboard_api_boundary(self):
+        # Espresso.closeSoftKeyboard() returns void, not a ViewAction.
+        java=(c.ROOT/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/UxmPlatformCalibrationTest.java').read_text()
+        self.assertIn('import static androidx.test.espresso.Espresso.closeSoftKeyboard;',java)
+        self.assertIn('.perform(replaceText(""));closeSoftKeyboard();',java)
+        self.assertNotIn('.perform(replaceText(""),closeSoftKeyboard())',java)
+        self.assertIn('r->catalog(r,"",false,true)',java)
+
     def test_phase_roster(self):
         self.assertEqual(len(c.PERFORMANCE_PHASES),92);self.assertEqual(len(c.SWATCH_PHASES),9)
         self.assertIn('PERF_3_GROUP_BACK_FRAME',c.PERFORMANCE_PHASES)

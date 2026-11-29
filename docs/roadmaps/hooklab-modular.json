@@ -455,8 +455,8 @@
       "parent_id": "UX-M00"
     },
     {
-      "acceptance": "PENDING",
-      "blocker": "Exact successor hosted calibration acquisition and review pending. No migration, threshold or golden approved.",
+      "acceptance": "FAILED",
+      "blocker": "PR #42 exact head 02e18e225377cabcfab97904b7e01c097f957293 run 46212040512 attempt 1: Android instrumentation Java compilation failed (Espresso void keyboard API); CI24 readiness missing and final gate refused. Native calibration not executed.",
       "counted": false,
       "dependencies": [
         "UX-M00",
@@ -466,6 +466,34 @@
       "implementation": "SOURCE_COMPLETE",
       "kind": "HOTFIX",
       "name": "Calibration Catalog Fixture Isolation and Failure Evidence",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "FAILED",
+      "blocker": "Historical reference only: F04 local native dispatch interrupted before verified transaction registration (DT-20261129-01); no hosted correction or native recovery acceptance. F04 payload and RUN retained; prior v1.82/v1.85 Ordenator recovery mechanism retired by explicit user instruction; native reconciliation remains required before a new dispatch.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00",
+        "UX-M00-F03"
+      ],
+      "id": "UX-M00-F04",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Calibration Espresso Keyboard API Compilation Repair",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "PENDING",
+      "blocker": "Exact F04 Java/test correction retained; native launcher v3.2.1 delivery requires verified absence of prior live native effects; fresh exact-head Android compilation, calibration acquisition and independent review pending. No migration, threshold or golden approved.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00",
+        "UX-M00-F03"
+      ],
+      "id": "UX-M00-F05",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Calibration Espresso Keyboard API Compilation Repair — Native Launcher",
       "parent_id": "UX-M00"
     },
     {
@@ -657,5 +685,5 @@
   ],
   "repository": "Mikeyphw/MikeysHookLab",
   "scope": "19 combined UX + modular overlays only; noncounted historical references retained; project-wide denominator unknown",
-  "version": "2.3-UX-M00-F03"
+  "version": "2.4-UX-M00-F05"
 }

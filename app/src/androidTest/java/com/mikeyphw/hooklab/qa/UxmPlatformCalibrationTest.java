@@ -172,7 +172,7 @@ public final class UxmPlatformCalibrationTest {
                 timed(data,i,"catalog-open",s,()->nav(s,202),r->catalog(r,"",false,false));
                 timed(data,i,"search-edit",s,()->{View root=ready(s,r->catalog(r,"",false,false));onView(withId(R.id.hooklab_catalog_search)).inRoot(withDecorView(is(root))).perform(scrollTo(),click());
                     ready(s,r->catalog(r,"",true,true));onView(withId(R.id.hooklab_catalog_search)).perform(replaceText("ObtainX"));},r->catalog(r,"ObtainX",true,true));
-                timed(data,i,"search-clear",s,()->{onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(""),closeSoftKeyboard());},r->catalog(r,"",false,true));
+                timed(data,i,"search-clear",s,()->{onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(""));closeSoftKeyboard();},r->catalog(r,"",false,true));
                 timed(data,i,"catalog-recreate",s,s::recreate,r->catalog(r,"",false,true));
                 timed(data,i,"diagnostics-open",s,()->nav(s,203),r->route(r,203,R.string.diagnostics));
                 timed(data,i,"home-return",s,()->nav(s,201),r->route(r,201,R.string.app_name));
