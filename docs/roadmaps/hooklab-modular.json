@@ -483,8 +483,8 @@
       "parent_id": "UX-M00"
     },
     {
-      "acceptance": "PENDING",
-      "blocker": "Exact F04 Java/test correction retained; native launcher v3.2.1 delivery requires verified absence of prior live native effects; fresh exact-head Android compilation, calibration acquisition and independent review pending. No migration, threshold or golden approved.",
+      "acceptance": "PARTIALLY_VERIFIED",
+      "blocker": "PR #42 head fb15d8847d0db72aeed43be4adcdbcee7c464b55 run 46302922385 attempt 1: Android compilation, native visual candidate, 9/10 adaptive and 24/24 CI24 passed; API36 landscape IMPORT_OPEN NoMatchingViewException failed; aggregate and targeted qualification refused. F06 repairs route/action readiness; fresh hosted acceptance pending.",
       "counted": false,
       "dependencies": [
         "UX-M00",
@@ -493,7 +493,21 @@
       "id": "UX-M00-F05",
       "implementation": "SOURCE_COMPLETE",
       "kind": "HOTFIX",
-      "name": "Calibration Espresso Keyboard API Compilation Repair — Native Launcher",
+      "name": "Calibration Espresso Keyboard API Compilation Repair \u2014 Native Launcher",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "PENDING",
+      "blocker": "Fresh exact-head hosted Android, full adaptive, visual calibration, CI24 and independent review required. No device, visual approval or release acceptance.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00",
+        "UX-M00-F05"
+      ],
+      "id": "UX-M00-F06",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Diagnostics Timeline Route and Import Action Readiness",
       "parent_id": "UX-M00"
     },
     {
@@ -679,11 +693,11 @@
       "id": "UX-R01-F01",
       "implementation": "SOURCE_COMPLETE",
       "kind": "HOTFIX",
-      "name": "UX-R01-F01 + HL-DIAG-R06-F01 — hosted compile, persistent login and white terminal icon",
+      "name": "UX-R01-F01 + HL-DIAG-R06-F01 \u2014 hosted compile, persistent login and white terminal icon",
       "parent_id": "UX-R01"
     }
   ],
   "repository": "Mikeyphw/MikeysHookLab",
   "scope": "19 combined UX + modular overlays only; noncounted historical references retained; project-wide denominator unknown",
-  "version": "2.4-UX-M00-F05"
+  "version": "2.5-UX-M00-F06"
 }

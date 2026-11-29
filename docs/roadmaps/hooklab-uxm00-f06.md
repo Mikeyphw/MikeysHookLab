@@ -1,0 +1,7 @@
+# UX-M00-F06 — Diagnostics Timeline Route and Import Action Readiness
+
+PR #42 exact head `fb15d8847d0db72aeed43be4adcdbcee7c464b55`, run `46302922385` attempt 1: Android build/unit/lint, native visual candidate, nine adaptive cases and all 24 CI24 shards passed. API36 landscape `adaptiveJourney` failed at `IMPORT_OPEN` with `NoMatchingViewException` (line 441), after both rotation requests completed. Aggregate and targeted qualification correctly refused. The retained sanitized failure does not identify which view/root was absent.
+
+The previous click used a generic `withId(203)` and subsequent gate checked only window focus. F06 uses the real primary navigation action, a stable bound root and real Timeline import button identity, text and enabled/clickable state. Scroll and click remain real Espresso actions; the existing sheet, three SAF choices, cancellation and empty-diagnostics assertions remain mandatory. Observe the actual action both before open and after dismissal. No scripted route selection, focus injection, retries of instrumentation, case exclusions or threshold changes.
+
+Add bounded, source/phase-bound, boolean-only readiness evidence and strict host-side validation, including negative evidence controls. Preserve the F05 correction and all ten adaptive cases, visual calibration and independent CI24. Native launcher delivery only; no Ordenator or local Gradle. The source change addresses the observed failure boundary, not a proven emulator root cause. Fresh hosted evidence is required before acceptance.
