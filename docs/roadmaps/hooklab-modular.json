@@ -442,6 +442,20 @@
     },
     {
       "acceptance": "PENDING",
+      "blocker": "Fresh hosted calibration acquisition and independent human review pending. No migration, threshold or golden approved.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00",
+        "UX-M00-F01"
+      ],
+      "id": "UX-M00-F02",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Independent Platform Calibration Acquisition",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "PENDING",
       "blocker": "Not implemented; required reference extensions and native admission remain pending.",
       "counted": true,
       "dependencies": [
@@ -629,5 +643,5 @@
   ],
   "repository": "Mikeyphw/MikeysHookLab",
   "scope": "19 combined UX + modular overlays only; noncounted historical references retained; project-wide denominator unknown",
-  "version": "2.1-UX-M00-F01"
+  "version": "2.2-UX-M00-F02"
 }

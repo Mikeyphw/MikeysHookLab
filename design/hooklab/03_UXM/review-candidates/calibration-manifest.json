@@ -1,0 +1,50 @@
+{
+  "approval": "PENDING_REVIEW",
+  "extension_manifest_sha256": "c8b63ae336cb04dbc3af922c98604b445d6630d06a9df34170c125d861982a17",
+  "height": 384,
+  "performance_spec_sha256": "0c1b21d7c6394977b917580f14aa0a89712643725e7614cd95bd21a8190c5c2b",
+  "reference_sha256": "0420d87d56f15432769c03a0325c5cea0bd621d8c953fece31e2c64b6e768be5",
+  "regions": {
+    "action": [
+      12,
+      320,
+      "width-12",
+      372
+    ],
+    "controls": [
+      12,
+      144,
+      "width-12",
+      208
+    ],
+    "full": [
+      0,
+      0,
+      "width",
+      384
+    ],
+    "status": [
+      12,
+      220,
+      "width-12",
+      310
+    ],
+    "typography": [
+      12,
+      12,
+      "width-12",
+      132
+    ]
+  },
+  "schema": "hooklab.uxm.calibration-spec.v1",
+  "themes": [
+    "dark",
+    "light"
+  ],
+  "widths": [
+    280,
+    320,
+    360,
+    390
+  ]
+}

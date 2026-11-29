@@ -1,0 +1,79 @@
+{
+  "approval": "PENDING_REVIEW",
+  "cases": [
+    {
+      "id": "configuration-conflict",
+      "negative": "Draft retained",
+      "owner": "UX-M03",
+      "review": "Latest values shown; draft retained",
+      "sha256": "3a65b5bf09b983d9e380ccf5d46c521be2940e0d4bc549ac5d559e54c50b5a70",
+      "title": "Configuration changed elsewhere",
+      "viewport": [
+        390,
+        700
+      ]
+    },
+    {
+      "id": "failed-save",
+      "negative": "Draft retained",
+      "owner": "UX-M03",
+      "review": "Readback requested; still unconfirmed",
+      "sha256": "1e1bfbfefe52b3841180347b47251aa3414f44553d86113140ea77ff7634f873",
+      "title": "Save not confirmed",
+      "viewport": [
+        390,
+        700
+      ]
+    },
+    {
+      "id": "loading-unknown",
+      "negative": "Returned; state unknown",
+      "owner": "UX-M03",
+      "review": "Refresh requested; state unknown",
+      "sha256": "089bad62f66208a4f5607bc3cced09bb22d71aac50b1dab56f9866ad59c67dc2",
+      "title": "Configuration unavailable",
+      "viewport": [
+        390,
+        700
+      ]
+    },
+    {
+      "id": "import-export-reset-undo",
+      "negative": "No change",
+      "owner": "UX-M03",
+      "review": "Reset review; undo requires confirmed save",
+      "sha256": "ae0b7e8a0af368f5dafaf9d82b964150c75ff7e44d627b20bc7e81171da62eba",
+      "title": "Review configuration transfer",
+      "viewport": [
+        390,
+        700
+      ]
+    },
+    {
+      "id": "custom-ui-consent",
+      "negative": "Access denied",
+      "owner": "UX-M03",
+      "review": "Permissions displayed; access not granted",
+      "sha256": "c8018049278ccbd566b02903ea226949cafb55dc326ae77050d12163e2b0c5e5",
+      "title": "Custom module UI",
+      "viewport": [
+        390,
+        700
+      ]
+    },
+    {
+      "id": "process-death",
+      "negative": "Draft retained",
+      "owner": "UX-M03",
+      "review": "Changes ready for review; not saved",
+      "sha256": "6b4d60f59cd09154292bc6464da0288abf04e8f2582a9f6898eab7cdb66716da",
+      "title": "Recovered unsaved draft",
+      "viewport": [
+        390,
+        700
+      ]
+    }
+  ],
+  "native_admission": false,
+  "schema": "hooklab.uxm.extension-review-candidates.v1"
+}

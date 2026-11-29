@@ -191,6 +191,7 @@ jobs:
           python3 -B scripts/qa/reference.py verify
           python3 -B scripts/qa/visual.py contract
           python3 -B scripts/qa/uxm_contract.py
+          python3 -B scripts/qa/uxm_calibration.py contract
           python3 -B scripts/qa/uxm_image_checks.py
           python3 -B -m unittest discover -s scripts/qa -p 'test_*.py' -v
           python3 -B scripts/qa/ci24.py inventory > "$RUNNER_TEMP/jvm-inventory.json"
@@ -329,6 +330,11 @@ jobs:
         with:
           name: hooklab-mod03-visual-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/uxm-independent/module
+      - uses: actions/download-artifact@v8
+        if: needs.visual.result == 'success'
+        with:
+          name: hooklab-uxm-calibration-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/uxm-independent/calibration
       - name: Independently recompute UX-M gate from original evidence
         if: needs.visual.result == 'success'
         run: |
@@ -336,6 +342,8 @@ jobs:
           root="$RUNNER_TEMP/uxm-independent"
           python3 -B scripts/qa/uxm_visual.py verify --first "$root/uxm/browser/first" --second "$root/uxm/browser/second" --native "$root/native" --module "$root/module" --uxm "$root/uxm/native" --out "$root/uxm/report"
           cp "$root/uxm/report/receipt.json" "$RUNNER_TEMP/qualification/uxm-receipt.json"
+          python3 -B scripts/qa/uxm_calibration.py verify --browser "$root/calibration/browser" --native "$root/calibration/native" --baseline "$root/native" --report "$root/calibration/report.json"
+          cp "$root/calibration/report.json" "$RUNNER_TEMP/qualification/uxm-calibration-receipt.json"
       - name: Recompute impact and verify every required or excluded gate
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
