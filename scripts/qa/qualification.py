@@ -19,7 +19,29 @@ FULL = set(GATES) - {'go', 'functional'}  # visual includes all functional fixtu
 CASES = {'api29-compact':29, 'api29-standard':29, 'api36-compact':36, 'api36-360':36,
          'api36-390':36, 'api36-393':36, 'api36-600':36, 'api36-840':36,
          'api36-landscape':36, 'api36-tablet-landscape':36}
+# The prior failing landscape and compact configurations are always first
+# when selected. Classification remains the sole authority for coverage.
+PRIORITY_CASES = frozenset(('api36-landscape','api36-compact'))
 FUNCTIONS = ('diagnostics', 'framework', 'termux')
+
+def split_adaptive_cases(cases):
+    require(isinstance(cases,list) and len(cases)==len(set(cases)) and set(cases)<=set(CASES),'invalid adaptive partition')
+    return [c for c in cases if c in PRIORITY_CASES], [c for c in cases if c not in PRIORITY_CASES]
+
+def matrix_json(cases):
+    return json.dumps([{'case':c,'api':CASES[c]} for c in cases],separators=(',',':'))
+
+def adaptive_outputs(expected, execute):
+    selected=expected['adaptive_cases']
+    priority,remaining=split_adaptive_cases(selected if execute else [])
+    return dict(adaptive_cases=matrix_json(selected),adaptive_priority_cases=matrix_json(priority),
+                adaptive_remaining_cases=matrix_json(remaining),adaptive_priority=str(bool(priority)).lower())
+
+def verify_priority_result(expected, result, reuse=None):
+    execute=expected['gates']['adaptive']['required'] and not (reuse and 'adaptive' in reuse['gates'])
+    outputs=adaptive_outputs(expected,execute)
+    require(result==('success' if outputs['adaptive_priority']=='true' else 'skipped'),'priority adaptive gate result mismatch')
+
 HEX = re.compile(r'[a-f0-9]{40}\Z')
 DIGITS = re.compile(r'[1-9][0-9]*\Z')
 ID = re.compile(r'(?:MOD-0[0-5]|UX-R0[0-5]|UX-M0[0-6])(?:-F[0-9]{2})?\Z')
@@ -199,7 +221,7 @@ def aggregate(expected, observed, jobs, reuse=None):
     return receipt
 
 def cli():
-    p=argparse.ArgumentParser();p.add_argument('mode',choices=['plan','aggregate','verify']);p.add_argument('--root',type=Path,default=Path.cwd());p.add_argument('--head',required=True);p.add_argument('--base',default='');p.add_argument('--event',required=True);p.add_argument('--run-id',required=True);p.add_argument('--attempt',required=True);p.add_argument('--plan',type=Path,required=True);p.add_argument('--receipt',type=Path);p.add_argument('--jobs');p.add_argument('--github-output',type=Path);p.add_argument('--reuse',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('mode',choices=['plan','aggregate','verify']);p.add_argument('--root',type=Path,default=Path.cwd());p.add_argument('--head',required=True);p.add_argument('--base',default='');p.add_argument('--event',required=True);p.add_argument('--run-id',required=True);p.add_argument('--attempt',required=True);p.add_argument('--plan',type=Path,required=True);p.add_argument('--receipt',type=Path);p.add_argument('--jobs');p.add_argument('--github-output',type=Path);p.add_argument('--reuse',type=Path);p.add_argument('--priority-result',choices=('success','skipped','failure','cancelled'));a=p.parse_args()
     try:
         expected=plan(a.root,a.head,a.base,a.event,a.run_id,a.attempt)
         if a.mode=='plan':
@@ -215,7 +237,7 @@ def cli():
                 values={k:str(v['required']).lower() for k,v in expected['gates'].items()}
                 if reuse:
                     for g in reuse['gates']:values[g]='false'
-                values.update(adaptive_cases=json.dumps([{'case':c,'api':CASES[c]} for c in expected['adaptive_cases']],separators=(',',':')),functional_tests=','.join(expected['functional_tests']))
+                values.update(adaptive_outputs(expected,values['adaptive']=='true'),functional_tests=','.join(expected['functional_tests']))
                 with a.github_output.open('a') as f:
                     for k,v in values.items():f.write(k+'='+v+'\n')
             print('QUALIFICATION_PLAN',expected['plan_sha256'])
@@ -228,6 +250,7 @@ def cli():
                 import tree_reuse
                 reuse=tree_reuse.admit(a.root,expected,tree_reuse.Api(os.environ.get('GH_TOKEN')),int(a.run_id))
                 require(strict_json(a.reuse.read_bytes())==reuse,'reuse evidence changed since impact planning')
+            if a.priority_result is not None:verify_priority_result(expected,a.priority_result,reuse)
             result=aggregate(expected,strict_json(a.plan.read_bytes()),strict_json(a.jobs),reuse)
             if a.mode=='verify':require(a.receipt.is_file() and not a.receipt.is_symlink() and strict_json(a.receipt.read_bytes())==result,'aggregate receipt differs')
             else:a.receipt.write_bytes(canonical(result)+b'\n')

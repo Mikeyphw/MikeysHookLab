@@ -1,0 +1,35 @@
+name: Prepare verified immutable SDK packages
+inputs:
+  group:
+    description: build, api29 or api36 package group
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Resolve current SDK catalogue and cache identity
+      id: sdk_key
+      if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+      shell: bash
+      env:
+        SDK_GROUP: ${{ inputs.group }}
+      run: python3 -B scripts/qa/sdk_cache.py key --group "$SDK_GROUP"
+    - name: Restore exact SDK package snapshot (optional)
+      if: steps.sdk_key.outcome == 'success' && steps.sdk_key.outputs.key != ''
+      uses: actions/cache/restore@v5
+      continue-on-error: true
+      with:
+        path: ${{ runner.temp }}/hooklab-sdk-${{ inputs.group }}
+        key: ${{ steps.sdk_key.outputs.key }}
+    - name: Verify and install SDK packages or use SDK Manager
+      id: sdk_prepare
+      shell: bash
+      env:
+        SDK_GROUP: ${{ inputs.group }}
+      run: python3 -B scripts/qa/sdk_cache.py prepare --group "$SDK_GROUP"
+    - name: Save exact verified SDK package snapshot (optional)
+      if: steps.sdk_key.outcome == 'success' && steps.sdk_key.outputs.key != '' && steps.sdk_prepare.outputs.save == 'true'
+      uses: actions/cache/save@v5
+      continue-on-error: true
+      with:
+        path: ${{ runner.temp }}/hooklab-sdk-${{ inputs.group }}
+        key: ${{ steps.sdk_key.outputs.key }}

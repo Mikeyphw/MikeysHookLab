@@ -100,6 +100,35 @@ class GitPlanTests(unittest.TestCase):
 class GateTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
+    def test_priority_partition_preserves_all_ten_cases_and_exact_results(self):
+        cases=list(q.CASES);priority,remaining=q.split_adaptive_cases(cases)
+        self.assertEqual(set(priority),{'api36-landscape','api36-compact'});self.assertEqual(len(remaining),8)
+        self.assertEqual(set(priority)|set(remaining),set(cases));self.assertFalse(set(priority)&set(remaining))
+        p={'adaptive_cases':cases,'gates':{'adaptive':{'required':True}}}
+        outputs=q.adaptive_outputs(p,True);self.assertEqual(outputs['adaptive_priority'],'true')
+        self.assertEqual(a.selected_matrix(outputs['adaptive_priority_cases']),priority);self.assertEqual(a.selected_matrix(outputs['adaptive_remaining_cases']),remaining)
+        q.verify_priority_result(p,'success');q.verify_priority_result(p,'skipped',{'gates':['adaptive']})
+        for result in ('failure','cancelled','skipped'):
+            with self.assertRaises(ValueError):q.verify_priority_result(p,result)
+        for case in ('api29-compact','api36-390'):
+            p['adaptive_cases']=[case];q.verify_priority_result(p,'skipped')
+            with self.assertRaises(ValueError):q.verify_priority_result(p,'success')
+    def test_priority_stage_requires_exact_roster_and_no_failed_stage(self):
+        cases=list(q.CASES);priority,remaining=q.split_adaptive_cases(cases)
+        for chosen,matrix,phase,result in ((priority,priority,'priority','success'),(cases,remaining,'remaining','success'),(priority,[],'remaining','skipped'),(cases,cases,'full','success')):
+            a.verify_partition(chosen,matrix,phase,result)
+        for chosen,matrix,phase,result in ((cases,priority,'priority','success'),(priority,priority,'priority','failure'),(cases,remaining,'remaining','failure'),(cases,remaining,'remaining','skipped'),(cases,priority,'remaining','success'),(priority,[],'remaining','success'),(priority,priority,'full','cancelled')):
+            with self.assertRaises(ValueError):a.verify_partition(chosen,matrix,phase,result)
+        for invalid in (['api36-compact','api36-compact'],['bogus']):
+            with self.assertRaises(ValueError):q.split_adaptive_cases(invalid)
+    def test_workflow_priority_is_before_expensive_fanout(self):
+        w=(ROOT/'.github/workflows/android.yml').read_text()
+        for job in ('ci24','design','visual','functional','adaptive'):
+            block=w.split('  '+job+':\n',1)[1].split('\n    uses:',1)[0]
+            self.assertIn('adaptive_priority]',block);self.assertIn("needs.adaptive_priority.result == 'success'",block);self.assertIn("needs.adaptive_priority.result == 'skipped'",block)
+        ext=(ROOT/'.github/workflows/hooklab-ui-extended.yml').read_text()
+        self.assertIn('inputs.matrix_cases',ext);self.assertIn('--matrix-phase',ext);self.assertIn('hooklab-priority-summary',ext)
+        self.assertEqual(w.count('publish-apks --out'),1)
     def test_selected_adaptive_exact_roster(self):
         (self.root/'api36-390').mkdir();
         with patch.object(a,'validate',return_value={'performance_summary':{}}) as check:
@@ -136,7 +165,7 @@ class GateTests(unittest.TestCase):
     def test_coordinator_wiring(self):
         w=(ROOT/'.github/workflows/android.yml').read_text()
         self.assertIn('name: HookLab / targeted qualification',w)
-        self.assertIn('needs: [impact, source, android, ci24, terminal, design, visual, functional, adaptive, go]',w)
+        self.assertIn('needs: [impact, source, android, ci24, terminal, design, visual, functional, adaptive, go, adaptive_priority]',w)
         self.assertIn('if: always()',w);self.assertIn('toJSON(needs)',w);self.assertIn('qualification.py aggregate',w)
         for gate in q.GATES:self.assertIn(f"needs.impact.outputs.{gate} == 'true'",w)
         for file in ('hooklab-design-contract.yml','hooklab-native-ui.yml','hooklab-ui-extended.yml','hooklab-ci24.yml'):

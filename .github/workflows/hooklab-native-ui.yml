@@ -29,7 +29,12 @@ jobs:
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools'
-      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'system-images;android-36;google_apis;x86_64'
+      - uses: ./.github/actions/hooklab-sdk-cache
+        with:
+          group: build
+      - uses: ./.github/actions/hooklab-sdk-cache
+        with:
+          group: api36
       - name: Require KVM, space and exact source
         run: |
           set -Eeuo pipefail

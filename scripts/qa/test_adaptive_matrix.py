@@ -9,7 +9,7 @@ class AdaptiveMatrixTests(unittest.TestCase):
   from qualification import CASES as selected_cases
   import re
   root=Path(__file__).resolve().parents[2];workflow=(root/'.github/workflows/hooklab-ui-extended.yml').read_text();self.assertIn('needs: [build, adaptive]',workflow);self.assertIn('needs: build',workflow);self.assertEqual(workflow.count(':app:assembleDebugAndroidTest'),1);self.assertIn('publish-apks',workflow);self.assertIn('if: always()',workflow)
-  matrix=json.loads(re.search(r"fromJSON\(inputs.cases \|\| '([^']+)'\)",workflow).group(1));self.assertEqual(matrix,[{'case':k,'api':v[0]} for k,v in a.CASES.items()]);self.assertEqual(selected_cases,{k:v[0] for k,v in a.CASES.items()})
+  matrix=json.loads(re.search(r"fromJSON\(inputs.matrix_cases \|\| inputs.cases \|\| '([^']+)'\)",workflow).group(1));self.assertEqual(matrix,[{'case':k,'api':v[0]} for k,v in a.CASES.items()]);self.assertEqual(selected_cases,{k:v[0] for k,v in a.CASES.items()})
   self.assertIn('workflow_call:',(root/'.github/workflows/hooklab-ci24.yml').read_text())
   coordinator=(root/'.github/workflows/android.yml').read_text();self.assertIn('needs.impact.outputs.ci24',coordinator);self.assertIn('uses: ./.github/workflows/hooklab-ci24.yml',coordinator);self.assertIn('--selected-json',workflow)
  @staticmethod
@@ -36,7 +36,7 @@ class AdaptiveMatrixTests(unittest.TestCase):
    self.assertIsNone(a.help_readiness('b'*40,a.JOURNEY,'HELP_RETURN_SETTLE'))
    self.assertIsNone(a.help_readiness('a'*40,a.PERF,'HELP_RETURN_SETTLE'))
    self.assertIsNone(a.help_readiness('a'*40,a.JOURNEY,'MCC_CANCEL'))
-   for field,value in [('stable_samples',2),('stable_samples',True),('help_title','private'),('phase','MCC_CANCEL'),('extra','private')]:
+   for field,value in [('stable_samples',2),('stable_samples',True),('help_title','private'),('phase','MCC_CANCEL'),('extra','private'),('status','DISPATCH_INVALID'),('up_event_ms',1500),('up_source',0),('down_finger',False),('dispatch_duration_ms',500),('cleanup_accepted',True),('order_valid',False),('target',None)]:
     original=row.copy();row[field]=value
     self.assertIsNone(a.help_readiness('a'*40,a.JOURNEY,'HELP_RETURN_SETTLE'));row.clear();row.update(original)
  def test_help_back_requires_real_stable_route_and_owned_action(self):
@@ -125,22 +125,23 @@ class AdaptiveMatrixTests(unittest.TestCase):
   for check in ('root.hasWindowFocus()','item.isAttachedToWindow()','item.isClickable()','bounds.equals(previousBounds)','++stable>=2','i<50','RootMatchers.withDecorView','new PrimaryNavigationTap','a.getWindow().getDecorView()==root'):self.assertIn(check,navigation)
   for prohibited in ('.performClick(','.setSelectedItemId(','.requestFocus('):self.assertNotIn(prohibited,navigation)
   tap=(root/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/PrimaryNavigationTap.java').read_text()
-  for marker in ('readiness.observe(sample(nav,minimum),minimum)','nav.findViewById(destination)','item.getRootView()!=root','item.getGlobalVisibleRect(visible)','item.getLocalVisibleRect(local)','item.getLocationOnScreen(location)','mandatorySystemGestures()','bound.same(sample(nav,minimum))','isDisplayingAtLeast(90)','Tap.SINGLE.sendTap','InputDevice.SOURCE_TOUCHSCREEN','status!=Tapper.Status.SUCCESS','super.dispatchTouchEvent(event)','window.setCallback(original)','down!=1||up!=1||cancel!=0'):
+  for marker in ('readiness.observe(sample(nav,minimum),minimum)','nav.findViewById(destination)','item.getRootView()!=root','item.getGlobalVisibleRect(visible)','item.getLocalVisibleRect(local)','item.getLocationOnScreen(location)','mandatorySystemGestures()','bound.same(sample(nav,minimum))','isDisplayingAtLeast(90)','ui.injectMotionEventSequence','InputDevice.SOURCE_TOUCHSCREEN','touch.valid(InputDevice.SOURCE_TOUCHSCREEN,longPressTimeout,TAP_DURATION_MS)','super.dispatchTouchEvent(event)','window.setCallback(original)'):
    self.assertIn(marker,tap)
-  self.assertEqual(tap.count('Tap.SINGLE.sendTap'),1)
+  self.assertEqual(tap.count('ui.injectMotionEventSequence'),1)
   for prohibited in ('.performClick(','.setSelectedItemId(','.requestFocus(','.setText(','.setRotation('):self.assertNotIn(prohibited,tap)
-  self.assertLess(tap.index('bound.same(sample(nav,minimum))'),tap.index('Tap.SINGLE.sendTap'))
+  self.assertLess(tap.index('bound.same(sample(nav,minimum))'),tap.index('ui.injectMotionEventSequence'))
   journey=source.split('phase("OPEN_HOOKS")',1)[1].split('phase("SEARCH_TYPE")',1)[0]
   self.assertEqual(journey.count('tapPrimaryNavigation(s,202)'),1);self.assertIn('awaitCatalogRoot(s);capture(s,"hooks",records)',journey);self.assertIn('RootMatchers.withDecorView',journey);self.assertIn('.perform(scrollTo(),click())',journey);self.assertIn('awaitSearch(s,true,"")',journey)
  def test_navigation_touch_failure_evidence_is_strict_and_source_bound(self):
   from unittest.mock import patch
-  row={'schema':'hooklab.uxr04.navigation-touch.v1','source':'a'*40,'test':'adaptiveJourney','phase':'OPEN_HOOKS','destination':202,'before_selected':201,'after_selected':201,'stable_samples':3,'attempted':True,'returned':True,'down':1,'up':1,'cancel':0,'down_inside':True,'up_inside':True,'down_handled':True,'up_handled':True}
+  row={'schema':'hooklab.uxr04.navigation-touch.v2','source':'a'*40,'test':'adaptiveJourney','phase':'OPEN_HOOKS','destination':202,'before_selected':201,'after_selected':201,'stable_samples':3,'attempted':True,'returned':True,'down':1,'up':1,'cancel':0,'down_inside':True,'up_inside':True,'down_handled':True,'up_handled':True,'other':0,'status':'SUCCESS','cleanup_attempted':False,'cleanup_accepted':False,'long_press_timeout_ms':500,'scheduled_duration_ms':24,'event_duration_ms':24,'dispatch_duration_ms':24,'down_event_ms':1000,'up_event_ms':1024,'down_time_ms':1000,'up_down_time_ms':1000,'down_dispatch_ms':1001,'up_dispatch_ms':1025,'down_source':4098,'up_source':4098,'down_device':0,'up_device':0,'down_pointer':0,'up_pointer':0,'down_finger':True,'up_finger':True,'order_valid':True,'target':{'x':100,'y':50,'left':70,'top':20,'right':130,'bottom':80}}
   with patch.object(a.n,'raw',side_effect=lambda *args:json.dumps(row).encode()):
    self.assertEqual(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'),row)
    self.assertIsNone(a.navigation_touch('b'*40,a.JOURNEY,'OPEN_HOOKS'));self.assertIsNone(a.navigation_touch('a'*40,a.PERF,'OPEN_HOOKS'));self.assertIsNone(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_DIAGNOSTICS'))
-   for key,value in [('destination',203),('before_selected',202),('stable_samples',2),('down',True),('up',101),('cancel',-1),('up_inside','private'),('attempted',False),('extra','private')]:
+   for key,value in [('destination',203),('before_selected',202),('stable_samples',2),('down',True),('up',101),('cancel',-1),('up_inside','private'),('attempted',False),('extra','private'),('status','DISPATCH_INVALID'),('up_event_ms',1500),('up_source',0),('down_finger',False),('dispatch_duration_ms',500),('cleanup_accepted',True),('order_valid',False),('target',None)]:
     old=row.copy();row[key]=value;self.assertIsNone(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'));row.clear();row.update(old)
-   row.update(down=0,up=0,down_inside=False,up_inside=False,down_handled=False,up_handled=False,returned=False)
+   row.update(down=0,up=0,down_inside=False,up_inside=False,down_handled=False,up_handled=False,returned=False,status='SEQUENCE_REFUSED',down_finger=False,up_finger=False)
+   for key in ('down_event_ms','up_event_ms','down_time_ms','up_down_time_ms','down_dispatch_ms','up_dispatch_ms','event_duration_ms','dispatch_duration_ms','down_source','up_source','down_device','up_device','down_pointer','up_pointer'):row[key]=-1
    self.assertEqual(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'),row)
    row['down_inside']=True;self.assertIsNone(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'))
   row['down_inside']=False
@@ -149,7 +150,7 @@ class AdaptiveMatrixTests(unittest.TestCase):
  def test_navigation_touch_does_not_convert_failed_instrumentation_into_pass(self):
   from unittest.mock import patch
   from types import SimpleNamespace
-  source='a'*40;witness={'schema':'hooklab.uxr04.navigation-touch.v1','source':source,'test':'adaptiveJourney','phase':'OPEN_HOOKS','destination':202,'before_selected':201,'after_selected':201,'stable_samples':3,'attempted':True,'returned':True,'down':1,'up':1,'cancel':0,'down_inside':True,'up_inside':True,'down_handled':True,'up_handled':True}
+  source='a'*40;witness={'schema':'hooklab.uxr04.navigation-touch.v2','source':source,'test':'adaptiveJourney','phase':'OPEN_HOOKS','destination':202,'before_selected':201,'after_selected':201,'stable_samples':3,'attempted':True,'returned':True,'down':1,'up':1,'cancel':0,'down_inside':True,'up_inside':True,'down_handled':True,'up_handled':True,'other':0,'status':'SUCCESS','cleanup_attempted':False,'cleanup_accepted':False,'long_press_timeout_ms':500,'scheduled_duration_ms':24,'event_duration_ms':24,'dispatch_duration_ms':24,'down_event_ms':1000,'up_event_ms':1024,'down_time_ms':1000,'up_down_time_ms':1000,'down_dispatch_ms':1001,'up_dispatch_ms':1025,'down_source':4098,'up_source':4098,'down_device':0,'up_device':0,'down_pointer':0,'up_pointer':0,'down_finger':True,'up_finger':True,'order_valid':True,'target':{'x':100,'y':50,'left':70,'top':20,'right':130,'bottom':80}}
   result=SimpleNamespace(returncode=0,stdout='INSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_CODE: -1')
   with tempfile.TemporaryDirectory() as tmp,patch.object(a,'lock_matrix_rotation'),patch.object(a.n,'clear_failure_checkpoint'),patch.object(a.n,'adb') as adb,patch.object(a,'checkpoint_phase',return_value='OPEN_HOOKS'),patch.object(a.n,'failure_checkpoint',return_value=None),patch.object(a,'catalog_readiness',return_value=None),patch.object(a,'run_instrumentation',return_value=result) as run,patch.object(a,'navigation_touch',return_value=witness) as observe:
    out=Path(tmp)
@@ -203,7 +204,7 @@ class AdaptiveMatrixTests(unittest.TestCase):
    self.assertIsNone(a.import_readiness('b'*40,a.JOURNEY,'IMPORT_OPEN'))
    self.assertIsNone(a.import_readiness('a'*40,a.PERF,'IMPORT_OPEN'))
    self.assertIsNone(a.import_readiness('a'*40,a.JOURNEY,'IMPORT_DISMISSED'))
-   for key,value in [('stable_samples',True),('stable_samples',3),('import_ready',False),('import_attached','private'),('extra','private')]:
+   for key,value in [('stable_samples',True),('stable_samples',3),('import_ready',False),('import_attached','private'),('extra','private'),('status','DISPATCH_INVALID'),('up_event_ms',1500),('up_source',0),('down_finger',False),('dispatch_duration_ms',500),('cleanup_accepted',True),('order_valid',False),('target',None)]:
     with self.subTest(key=key,value=value):
      original=row.copy();row[key]=value;self.assertIsNone(a.import_readiness('a'*40,a.JOURNEY,'IMPORT_OPEN'));row.clear();row.update(original)
    row['stable_samples']=0;row['import_ready']=False;self.assertEqual(a.import_readiness('a'*40,a.JOURNEY,'IMPORT_OPEN'),row)

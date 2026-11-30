@@ -1,6 +1,7 @@
 package com.mikeyphw.hooklab.qa;
 
 import android.graphics.Rect;
+import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.InputDevice;
 import android.view.ViewConfiguration;
@@ -13,8 +14,9 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.test.espresso.UiController;
 import androidx.test.espresso.ViewAction;
 import androidx.test.espresso.action.Press;
-import androidx.test.espresso.action.Tap;
-import androidx.test.espresso.action.Tapper;
+import androidx.test.espresso.InjectEventSecurityException;
+import androidx.test.espresso.action.MotionEvents;
+import java.util.Arrays;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.google.android.material.navigation.NavigationBarView;
 import org.hamcrest.Matcher;
@@ -35,8 +37,14 @@ final class PrimaryNavigationTap implements ViewAction {
     private final String phase;
     private final PrimaryNavigationReadiness readiness=new PrimaryNavigationReadiness();
     private PrimaryNavigationReadiness.Sample armed;
-    private int before,after,down,up,cancel;
-    private boolean downInside,upInside,downHandled,upHandled,attempted,returned;
+    private int before,after;
+    private boolean attempted,returned,cleanupAttempted,cleanupAccepted;
+    private String status="NOT_ATTEMPTED";
+    private PrimaryNavigationReadiness.TouchWitness touch;
+    private final int longPressTimeout=ViewConfiguration.getLongPressTimeout();
+    private static final int TAP_DURATION_MS=24;
+    private long duration(){return touch==null?-1:touch.eventDuration();}
+    private long dispatchDuration(){return touch==null?-1:touch.dispatchDuration();}
 
     PrimaryNavigationTap(Window window,View root,int destination,File folder,String phase) {
         this.window=window;this.root=root;this.destination=destination;this.folder=folder;this.phase=phase;
@@ -72,13 +80,28 @@ final class PrimaryNavigationTap implements ViewAction {
     private int selected(NavigationBarView nav){int value=nav.getSelectedItemId();return value>=201&&value<=203?value:0;}
     private void record(){
         try {
-            JSONObject json=new JSONObject().put("schema","hooklab.uxr04.navigation-touch.v1")
+            JSONObject json=new JSONObject().put("schema","hooklab.uxr04.navigation-touch.v2")
                 .put("source",InstrumentationRegistry.getArguments().getString("uxr04_source",""))
                 .put("test","adaptiveJourney").put("phase",phase).put("destination",destination)
                 .put("before_selected",before).put("after_selected",after)
                 .put("stable_samples",readiness.consecutive()).put("attempted",attempted).put("returned",returned)
-                .put("down",down).put("up",up).put("cancel",cancel).put("down_inside",downInside)
-                .put("up_inside",upInside).put("down_handled",downHandled).put("up_handled",upHandled);
+                .put("down",touch==null?0:touch.down).put("up",touch==null?0:touch.up)
+                .put("cancel",touch==null?0:touch.cancel).put("other",touch==null?0:touch.other)
+                .put("down_inside",touch!=null&&touch.downInside).put("up_inside",touch!=null&&touch.upInside)
+                .put("down_handled",touch!=null&&touch.downHandled).put("up_handled",touch!=null&&touch.upHandled)
+                .put("status",status).put("cleanup_attempted",cleanupAttempted).put("cleanup_accepted",cleanupAccepted)
+                .put("long_press_timeout_ms",longPressTimeout).put("scheduled_duration_ms",TAP_DURATION_MS)
+                .put("event_duration_ms",duration()).put("dispatch_duration_ms",dispatchDuration())
+                .put("down_event_ms",touch==null?-1:touch.downEvent).put("up_event_ms",touch==null?-1:touch.upEvent)
+                .put("down_time_ms",touch==null?-1:touch.downTime).put("up_down_time_ms",touch==null?-1:touch.upDownTime)
+                .put("down_dispatch_ms",touch==null?-1:touch.downDispatch).put("up_dispatch_ms",touch==null?-1:touch.upDispatch)
+                .put("down_source",touch==null?-1:touch.downSource).put("up_source",touch==null?-1:touch.upSource)
+                .put("down_device",touch==null?-1:touch.downDevice).put("up_device",touch==null?-1:touch.upDevice)
+                .put("down_pointer",touch==null?-1:touch.downPointer).put("up_pointer",touch==null?-1:touch.upPointer)
+                .put("down_finger",touch!=null&&touch.downFinger).put("up_finger",touch!=null&&touch.upFinger)
+                .put("order_valid",touch!=null&&touch.orderValid)
+                .put("target",armed==null?JSONObject.NULL:new JSONObject().put("x",armed.x).put("y",armed.y)
+                    .put("left",armed.safeLeft).put("top",armed.safeTop).put("right",armed.safeRight).put("bottom",armed.safeBottom));
             File tmp=new File(folder,"navigation-touch.tmp"),target=new File(folder,"navigation-touch.json");
             Files.write(tmp.toPath(),json.toString().getBytes(StandardCharsets.UTF_8));
             Files.move(tmp.toPath(),target.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
@@ -105,14 +128,16 @@ final class PrimaryNavigationTap implements ViewAction {
             if(original==null)throw new AssertionError("navigation window callback missing");
             WindowCallbackWrapper witness=new WindowCallbackWrapper(original){
                 @Override public boolean dispatchTouchEvent(MotionEvent event){
+                    long received=SystemClock.uptimeMillis();
                     int action=event.getActionMasked();
-                    boolean inside=armed!=null&&armed.contains(event.getRawX(),event.getRawY());
+                    boolean inside=armed!=null&&armed.contains(event.getRawX(),event.getRawY())&&
+                        Math.abs(event.getRawX()-armed.x)<=1&&Math.abs(event.getRawY()-armed.y)<=1;
+                    boolean finger=event.getPointerCount()==1&&event.getToolType(0)==MotionEvent.TOOL_TYPE_FINGER;
+                    int pointer=event.getPointerCount()==1?event.getPointerId(0):-1;
+                    long eventTime=event.getEventTime(),downTime=event.getDownTime();
+                    int source=event.getSource(),device=event.getDeviceId();
                     boolean handled=super.dispatchTouchEvent(event);
-                    if(attempted){
-                        if(action==MotionEvent.ACTION_DOWN){down=Math.min(100,down+1);downInside=inside;downHandled=handled;}
-                        else if(action==MotionEvent.ACTION_UP){up=Math.min(100,up+1);upInside=inside;upHandled=handled;}
-                        else if(action==MotionEvent.ACTION_CANCEL){cancel=Math.min(100,cancel+1);}
-                    }
+                    if(attempted)touch.observe(action,inside,handled,finger,source,device,pointer,eventTime,downTime,received);
                     return handled;
                 }
             };
@@ -125,24 +150,52 @@ final class PrimaryNavigationTap implements ViewAction {
                     throw new AssertionError("navigation item changed before touch");
                 View item=(View)bound.item;
                 if(!isDisplayingAtLeast(90).matches(item))throw new AssertionError("navigation tap constraint failed");
-                armed=bound;attempted=true;
-                Tapper.Status status=Tap.SINGLE.sendTap(ui,new float[]{bound.x,bound.y},
-                    Press.FINGER.describePrecision(),InputDevice.SOURCE_TOUCHSCREEN,0);
-                if(status!=Tapper.Status.SUCCESS)throw new AssertionError("single navigation tap injection refused");
-                int delay=ViewConfiguration.getPressedStateDuration();
-                if(delay>0)ui.loopMainThreadForAtLeast(delay);
-                ui.loopMainThreadUntilIdle();returned=true;
+                if(TAP_DURATION_MS>=longPressTimeout)throw new AssertionError("invalid platform tap timeout");
+                armed=bound;touch=new PrimaryNavigationReadiness.TouchWitness();
+                float[] point={bound.x,bound.y};
+                // Espresso 3.6.1's sequence implementation queues DOWN asynchronously,
+                // waits for the scheduled UP off the main thread, and synchronizes after
+                // the pair. In contrast Tap.SINGLE synchronizes and idles between events.
+                // There is exactly one pair, with no retry or programmatic click.
+                MotionEvent downEvent=MotionEvents.obtainDownEvent(point,Press.FINGER.describePrecision(),InputDevice.SOURCE_TOUCHSCREEN,0);
+                MotionEvent upEvent=null;
+                try {
+                    upEvent=MotionEvents.obtainUpEvent(downEvent,downEvent.getEventTime()+TAP_DURATION_MS,point);
+                    attempted=true;status="IN_PROGRESS";
+                    if(!ui.injectMotionEventSequence(Arrays.asList(downEvent,upEvent))){
+                        status="SEQUENCE_REFUSED";throw new AssertionError("single navigation input sequence refused");
+                    }
+                    int delay=ViewConfiguration.getPressedStateDuration();
+                    if(delay>0)ui.loopMainThreadForAtLeast(delay);
+                    ui.loopMainThreadUntilIdle();
+                    if(!touch.valid(InputDevice.SOURCE_TOUCHSCREEN,longPressTimeout,TAP_DURATION_MS)){
+                        status="DISPATCH_INVALID";throw new AssertionError("single physical navigation touch not witnessed");
+                    }
+                    status="SUCCESS";returned=true;
+                } catch(InjectEventSecurityException e){
+                    status="SECURITY_REFUSED";throw new IllegalStateException("navigation sequence security refusal",e);
+                } finally {
+                    // If transport failed before UP, cancel the unfinished gesture once.
+                    // Never inject another DOWN/UP pair, even when route state is stale.
+                    if(attempted&&!returned&&touch.up==0&&touch.cancel==0){
+                        cleanupAttempted=true;
+                        MotionEvent cancelEvent=MotionEvents.obtainUpEvent(downEvent,SystemClock.uptimeMillis(),point);
+                        cancelEvent.setAction(MotionEvent.ACTION_CANCEL);
+                        try{cleanupAccepted=ui.injectMotionEvent(cancelEvent);}
+                        catch(InjectEventSecurityException|RuntimeException ignored){cleanupAccepted=false;}
+                        finally{cancelEvent.recycle();}
+                    }
+                    if(upEvent!=null)upEvent.recycle();downEvent.recycle();
+                }
             } finally {
                 // Restore only our own wrapper; never overwrite an unrelated callback.
                 if(window.getCallback()==witness)window.setCallback(original);
             }
-            // A repeated or cancelled touch is not a successful one-tap journey.
-            // The actual route/readiness checks remain mandatory at the caller.
-            if(down!=1||up!=1||cancel!=0||!downInside||!upInside||!downHandled||!upHandled)
-                throw new AssertionError("single physical navigation touch not witnessed");
-        } catch(RuntimeException|Error failure){primary=failure;throw failure;}
+            // The real destination readiness check remains mandatory at the caller.
+            // It resolves the current Activity rather than promoting window consumption.
+        } catch(RuntimeException|Error failure){if("IN_PROGRESS".equals(status))status="EXCEPTION";primary=failure;throw failure;}
         finally {
-            after=selected(nav);
+            after=window.getDecorView()==root&&nav.isAttachedToWindow()&&nav.getRootView()==root?selected(nav):0;
             try{record();}catch(RuntimeException evidenceFailure){
                 if(primary!=null)primary.addSuppressed(evidenceFailure);else throw evidenceFailure;
             }
