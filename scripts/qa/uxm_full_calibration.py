@@ -4,11 +4,10 @@ Geometry comes from a real window and display screenshot. Restore the exact prio
 emulator size override even when an acquisition fails. No local Android build.
 """
 from __future__ import annotations
-import argparse,hashlib,os,re,subprocess
+import argparse,hashlib,os,re,subprocess,sys
 from pathlib import Path
 from qualification import canonical,require,strict_json
 from uxm_admission import target_screen,viewport
-from uxm_visual import image
 from uxm_f07 import FOLDER,REVIEW,RASTER_ARGS
 
 CASES={'dark-320':(320,720,'dark'),'dark-360':(360,800,'dark'),'dark-390':(390,844,'dark'),'light-390':(390,844,'light'),'dark-rail':(1024,844,'dark')}
@@ -20,6 +19,7 @@ def write(p,x):p.write_bytes(canonical(x)+b'\n')
 def regions(w,h):return {'full':[0,0,w,h],'header':[88 if w>=600 else 0,0,w,146],'controls':[88 if w>=600 else 0,146,w,214],'rows':[88 if w>=600 else 0,214,w,534],'status-action':[88 if w>=600 else 0,534,w,660],'navigation':[0,0,88,h] if w>=600 else [0,h-56,w,h]}
 def browser(out,executable=None):
     from playwright.sync_api import sync_playwright
+    from uxm_visual import image
     out.mkdir(parents=True,exist_ok=False)
     with sync_playwright() as p:
         b=p.chromium.launch(executable_path=executable,headless=True,args=list(RASTER_ARGS))
@@ -31,46 +31,85 @@ def browser(out,executable=None):
     records=browser_records(out);ident=None if executable else __import__('native_smoke').expected_identity();write(out/'binding.json',{'identity':ident,'engine':'LOCAL_BROWSER_OVERRIDE' if executable else 'PINNED_PLAYWRIGHT','source_sha256':sha(FOLDER/'composition.html'),'records':records,'approval':REVIEW})
     print('UXM_FULL_BROWSER_REPEAT_PASS',len(records),flush=True)
 def browser_records(out):
+    from uxm_visual import image
     records={}
     for key,(w,h,t) in CASES.items():
         for repeat in ('first','second'):
             d=out/repeat;require({x.name for x in d.iterdir()}=={k+s for k in CASES for s in ('.json','.png')},'Full browser roster drift');require(read(d/(key+'.json'))=={'fixture':'neutral-full-composition-v1','theme':t,'viewport':[w,h]},'Full browser fixture drift');image(d/(key+'.png'),[w,h])
         r={s:sha(out/'first'/(key+'.'+s)) for s in ('png','json')};require(r=={s:sha(out/'second'/(key+'.'+s)) for s in ('png','json')},'Full browser repeat drift');records[key]=r
     return records
-def instrument(method):
+PHASES={
+    'fullViewportWitness':frozenset('FULL_VIEWPORT_'+x for x in ('GUARD','LAUNCH','FRAME','CAPTURE','WRITE')),
+    'fullComposition':frozenset('FULL_COMPOSITION_'+x for x in ('GUARD','SPEC','LAUNCH','INITIAL_FRAME','ATTACH','LAYOUT','FRAME','CAPTURE','GEOMETRY','WRITE')),
+}
+def instrument(method,out,ident,app_hash,test_hash,case,repeat=None,restoring=False):
     import native_smoke as n
-    name=TEST+method;run=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',name,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=240);require(run.returncode==0,'Full calibration transport failed '+method);n.parse_instrumentation(run.stdout,name)
+    require(method in PHASES,'Unknown full calibration instrumentation method')
+    require(case in CASES or case in ('initial','restore'),'Unknown full calibration case')
+    require(repeat in (None,'first','second'),'Unknown full calibration repeat')
+    name=TEST+method;output='';rc=None;reason='CHECKPOINT_CLEAR_FAILED'
+    try:
+        n.clear_failure_checkpoint();reason='TRANSPORT_FAILED'
+        run=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',name,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=240)
+        rc=run.returncode;output=run.stdout;require(rc==0,'Full calibration transport failed '+method);reason='TEST_FAILED';n.parse_instrumentation(output,name)
+    except (ValueError,OSError,subprocess.SubprocessError) as failure:
+        if isinstance(failure,subprocess.TimeoutExpired):reason='TIMEOUT';output=failure.stdout or ''
+        elif isinstance(failure,OSError) and reason!='CHECKPOINT_CLEAR_FAILED':reason='SPAWN_FAILED'
+        if isinstance(output,bytes):output=output.decode('utf-8','replace')
+        codes=[]
+        for line in (output or '').splitlines():
+            match=re.fullmatch(r'INSTRUMENTATION_(STATUS_CODE|CODE): (-?\d{1,3})',line.strip())
+            if match and len(codes)<32:codes.append([match[1],int(match[2])])
+        cause=None if reason=='CHECKPOINT_CLEAR_FAILED' else n.failure_checkpoint(ident['source_sha'],name,PHASES[method])
+        report={**ident,'schema':'hooklab.uxm.full-calibration-failure.v1','status':'FAILED_NOT_APPROVAL','test':name,'case':case,'repeat':repeat,'app_apk_sha256':app_hash,'android_test_apk_sha256':test_hash,'reason':reason,'transport_exit':rc,'status_codes':codes,'cause_checkpoint':cause}
+        write(out/('restoration-instrumentation-failure.json' if restoring else 'failure.json'),report)
+        print('UXM_FULL_CALIBRATION_INSTRUMENTATION_FAILURE '+canonical(report).decode(),file=sys.stderr,flush=True)
+        raise ValueError('Full calibration instrumentation '+reason+' '+method+' '+case) from None
+    print('UXM_FULL_CALIBRATION_INSTRUMENTATION_PASS',method,case,repeat or '-',flush=True)
 def pull(name):
     import native_smoke as n
     raw=n.raw('exec-out','run-as',n.PKG,'cat',BASE+name);require(0<len(raw)<=16*1024*1024,'Full calibration evidence size');return raw
-def probe():
+def probe(out,ident,app_hash,test_hash,case,restoring=False):
     import native_smoke as n
-    n.adb('shell','run-as',n.PKG,'rm','-f',BASE+'viewport.json');instrument('fullViewportWitness');j=strict_json(pull('viewport.json'));require(j['source']==n.expected_identity()['source_sha'] and j['hardware_accelerated'] is True and j['density']==2,'Invalid viewport probe');return j
+    n.adb('shell','run-as',n.PKG,'rm','-f',BASE+'viewport.json');instrument('fullViewportWitness',out,ident,app_hash,test_hash,case,restoring=restoring)
+    j=strict_json(pull('viewport.json'));require(j['source']==ident['source_sha'] and j['hardware_accelerated'] is True and j['density']==2,'Invalid viewport probe');return j
 def display_size():
     import native_smoke as n
     text=n.txt('shell','wm','size');m=re.fullmatch(r'Physical size: (\d+x\d+)(?:\nOverride size: (\d+x\d+))?',text);require(m is not None,'Unobservable display size override');return m.group(1),m.group(2)
-def configure_viewport(expected):
+def configure_viewport(expected,out,ident,app_hash,test_hash,case):
     import native_smoke as n
-    current=probe()
+    current=probe(out,ident,app_hash,test_hash,case)
     for _ in range(3):
-        target=target_screen(expected,2,current['insets_px']);n.adb('shell','wm','size',f'{target[0]}x{target[1]}');current=probe()
+        target=target_screen(expected,2,current['insets_px']);n.adb('shell','wm','size',f'{target[0]}x{target[1]}');current=probe(out,ident,app_hash,test_hash,case)
         if current['screen_px']==target and target_screen(expected,2,current['insets_px'])==target:break
     viewport(current['screen_px'],current['density'],current['insets_px'],expected)
     return current
 
 def native(out):
     import native_smoke as n
-    n.guard();ident=n.expected_identity();out.mkdir(parents=True,exist_ok=False);app=n.digest(n.one('app/build/outputs/apk/debug/*.apk'));test=n.digest(n.one('app/build/outputs/apk/androidTest/debug/*.apk'));n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test);original=display_size();initial=probe();write(out/'original.json',{'size':list(original),'viewport':initial})
+    n.guard();ident=n.expected_identity();out.mkdir(parents=True,exist_ok=False);app=n.digest(n.one('app/build/outputs/apk/debug/*.apk'));test=n.digest(n.one('app/build/outputs/apk/androidTest/debug/*.apk'));n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test);original=display_size();initial=probe(out,ident,app,test,'initial');write(out/'original.json',{'size':list(original),'viewport':initial})
+    primary=None
     try:
         for key,(w,h,t) in CASES.items():
-            configure_viewport([w,h])
-            spec=canonical({'width':w,'height':h,'theme':t});subprocess.run(['adb','-s',n.SERIAL,'shell','-T','run-as',n.PKG,'sh','-c',"'cat > files/uxm-calibration/full-spec.json'"],input=spec,check=True,timeout=30);require(pull('full-spec.json')==spec,'Full calibration spec changed')
+            current=configure_viewport([w,h],out,ident,app,test,key)
+            spec=canonical({'width':w,'height':h,'theme':t,'screen_px':current['screen_px'],'insets_px':current['insets_px']});subprocess.run(['adb','-s',n.SERIAL,'shell','-T','run-as',n.PKG,'sh','-c',"'cat > files/uxm-calibration/full-spec.json'"],input=spec,check=True,timeout=30);require(pull('full-spec.json')==spec,'Full calibration spec changed')
             for repeat in ('first','second'):
-                dest=out/repeat;dest.mkdir(exist_ok=True);n.adb('shell','run-as',n.PKG,'rm','-f',BASE+'full.json',BASE+'full.png');instrument('fullComposition');(dest/(key+'.json')).write_bytes(pull('full.json'));(dest/(key+'.png')).write_bytes(pull('full.png'));print('UXM_FULL_NATIVE_CAPTURE',key,repeat,flush=True)
+                dest=out/repeat;dest.mkdir(exist_ok=True);n.adb('shell','run-as',n.PKG,'rm','-f',BASE+'full.json',BASE+'full.png');instrument('fullComposition',out,ident,app,test,key,repeat);(dest/(key+'.json')).write_bytes(pull('full.json'));(dest/(key+'.png')).write_bytes(pull('full.png'));print('UXM_FULL_NATIVE_CAPTURE',key,repeat,flush=True)
+    except BaseException as failure:
+        primary=failure
+        raise
     finally:
-        n.adb('shell','wm','size',original[1] or 'reset');require(display_size()==original,'Display override restoration failed');restored=probe();require(restored==initial,'Measured display restoration failed');write(out/'restored.json',{'size':list(original),'viewport':restored})
+        try:
+            n.adb('shell','wm','size',original[1] or 'reset');require(display_size()==original,'Display override restoration failed');restored=probe(out,ident,app,test,'restore',restoring=True);require(restored==initial,'Measured display restoration failed');write(out/'restored.json',{'size':list(original),'viewport':restored})
+        except (ValueError,OSError,subprocess.SubprocessError):
+            report={**ident,'schema':'hooklab.uxm.full-calibration-restoration-failure.v1','status':'FAILED_NOT_APPROVAL','app_apk_sha256':app,'android_test_apk_sha256':test,'original_size':list(original),'primary_failure':primary is not None}
+            write(out/'restoration-failure.json',report)
+            print('UXM_FULL_CALIBRATION_RESTORATION_FAILURE '+canonical(report).decode(),file=sys.stderr,flush=True)
+            if primary is None:raise
     n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test);write(out/'binding.json',{'identity':ident,'apk_sha256':app,'test_apk_sha256':test,'records':native_records(out,ident),'approval':REVIEW})
 def native_records(out,ident):
+    require({p.name for p in out.iterdir()}-{'binding.json'}=={'original.json','restored.json','first','second'},'Full native evidence roster/failure drift')
+    from uxm_visual import image
     require(read(out/'original.json')==read(out/'restored.json'),'Display restoration witness differs');records={}
     for key,(w,h,t) in CASES.items():
         records[key]={}
@@ -79,6 +118,7 @@ def native_records(out,ident):
     return records
 def compute(browser_path,native_path,baseline,ident):
     from PIL import Image
+    from uxm_visual import image
     from visual import metrics
     bb=read(browser_path/'binding.json');br=browser_records(browser_path);require(bb=={'identity':ident,'engine':'PINNED_PLAYWRIGHT','source_sha256':sha(FOLDER/'composition.html'),'records':br,'approval':REVIEW},'Full browser source binding drift');nr=native_records(native_path,ident);nb=read(native_path/'binding.json');legacy=read(baseline/'receipt.json');require(all(legacy[k]==v for k,v in ident.items()) and nb=={'identity':ident,'apk_sha256':legacy['app_apk_sha256'],'test_apk_sha256':legacy['android_test_apk_sha256'],'records':nr,'approval':REVIEW},'Full native source binding drift');r={}
     for k,(w,h,t) in CASES.items():

@@ -155,11 +155,19 @@ public final class UxmPlatformCalibrationTest {
                 .put("hardware_accelerated",root.isHardwareAccelerated());
     }
     @Test public void fullViewportWitness()throws Exception{
-        guard();var ins=InstrumentationRegistry.getInstrumentation();try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
-            frame(s);Bitmap b=ins.getUiAutomation().takeScreenshot();assertNotNull(b);try{
-                JSONObject[] result={null};s.onActivity(a->{try{result[0]=viewportEvidence(a.getWindow().getDecorView(),b);}catch(Exception e){throw new AssertionError(e);}});json("viewport.json",result[0]);
-            }finally{b.recycle();}
-        }
+        phase="FULL_VIEWPORT_GUARD";
+        try{
+            guard();var ins=InstrumentationRegistry.getInstrumentation();
+            phase="FULL_VIEWPORT_LAUNCH";
+            try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+                phase="FULL_VIEWPORT_FRAME";frame(s);
+                phase="FULL_VIEWPORT_CAPTURE";Bitmap b=ins.getUiAutomation().takeScreenshot();assertNotNull(b);
+                try{
+                    JSONObject[] result={null};s.onActivity(a->{try{result[0]=viewportEvidence(a.getWindow().getDecorView(),b);}catch(Exception e){throw new AssertionError(e);}});
+                    phase="FULL_VIEWPORT_WRITE";json("viewport.json",result[0]);
+                }finally{b.recycle();}
+            }
+        }catch(Exception|AssertionError failure){QaFailureEvidence.record(app(),"fullViewportWitness",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
     }
     /** Neutral full-screen composition. Never a product screenshot or admitted route. */
     private static final class Composition extends View {
@@ -182,13 +190,69 @@ public final class UxmPlatformCalibrationTest {
             a.restore();
         }
     }
+    private static int[] ints(JSONArray values,int count)throws Exception{
+        assertEquals(count,values.length());int[] result=new int[count];
+        for(int i=0;i<count;i++)result[i]=values.getInt(i);
+        return result;
+    }
+    private static int[] windowInsets(View root){
+        android.view.WindowInsets in=root.getRootWindowInsets();assertNotNull("Missing window insets",in);
+        android.graphics.Insets bars=in.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+        return new int[]{bars.left,bars.top,bars.right,bars.bottom};
+    }
+    private static boolean placementReady(View root,View fixture,int[] bounds){
+        if(fixture==null||fixture.getParent()!=root||!fixture.isAttachedToWindow()||!fixture.isShown()||!fixture.isHardwareAccelerated()||!fixture.isLaidOut()||fixture.isLayoutRequested())return false;
+        int[] p=new int[2];fixture.getLocationOnScreen(p);Rect visible=new Rect();
+        return p[0]==bounds[0]&&p[1]==bounds[1]&&fixture.getWidth()==bounds[2]-bounds[0]&&fixture.getHeight()==bounds[3]-bounds[1]
+            &&fixture.getGlobalVisibleRect(visible)&&visible.width()==fixture.getWidth()&&visible.height()==fixture.getHeight();
+    }
     @Test public void fullComposition()throws Exception{
-        guard();JSONObject spec=new JSONObject(java.nio.file.Files.readString(new File(folder(),"full-spec.json").toPath(),StandardCharsets.UTF_8));int w=spec.getInt("width"),h=spec.getInt("height");String theme=spec.getString("theme");assertTrue(w==320||w==360||w==390||w==1024);assertTrue(h==720||h==800||h==844);assertTrue(theme.equals("dark")||theme.equals("light"));
-        var ins=InstrumentationRegistry.getInstrumentation();try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
-            frame(s);final Composition[] fixture={null};s.onActivity(a->{View root=a.getWindow().getDecorView();android.graphics.Insets bars=root.getRootWindowInsets().getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());FrameLayout parent=a.findViewById(android.R.id.content);int[] p=new int[2];parent.getLocationOnScreen(p);Composition c=new Composition(a,w,h,theme);assertEquals(2f,c.d,0f);FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w*2,h*2,Gravity.TOP|Gravity.LEFT);lp.leftMargin=bars.left-p[0];lp.topMargin=bars.top-p[1];parent.addView(c,lp);c.bringToFront();fixture[0]=c;});
-            frame(s);Bitmap b=ins.getUiAutomation().takeScreenshot();assertNotNull(b);try{
-                JSONObject[] result={null};s.onActivity(a->{try{View root=a.getWindow().getDecorView(),v=fixture[0];JSONObject info=viewportEvidence(root,b);JSONArray i=info.getJSONArray("insets_px");int[] p=new int[2];v.getLocationOnScreen(p);assertEquals(i.getInt(0),p[0]);assertEquals(i.getInt(1),p[1]);assertEquals(w*2,b.getWidth()-i.getInt(0)-i.getInt(2));assertEquals(h*2,b.getHeight()-i.getInt(1)-i.getInt(3));Rect visible=new Rect();assertTrue(v.getGlobalVisibleRect(visible));assertEquals(w*2,visible.width());assertEquals(h*2,visible.height());result[0]=info.put("fixture","neutral-full-composition-v1").put("viewport",new JSONArray().put(w).put(h)).put("theme",theme).put("bounds_px",new JSONArray().put(p[0]).put(p[1]).put(p[0]+v.getWidth()).put(p[1]+v.getHeight()));}catch(Exception e){throw new AssertionError(e);}});png("full.png",b);json("full.json",result[0]);
-            }finally{b.recycle();s.onActivity(a->((ViewGroup)fixture[0].getParent()).removeView(fixture[0]));}
+        phase="FULL_COMPOSITION_GUARD";
+        try{guard();captureFullComposition();}
+        catch(Exception|AssertionError failure){QaFailureEvidence.record(app(),"fullComposition",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
+    }
+    private void captureFullComposition()throws Exception{
+        phase="FULL_COMPOSITION_SPEC";
+        JSONObject spec=new JSONObject(java.nio.file.Files.readString(new File(folder(),"full-spec.json").toPath(),StandardCharsets.UTF_8));
+        int w=spec.getInt("width"),h=spec.getInt("height");String theme=spec.getString("theme");
+        assertTrue((w==320&&h==720)||(w==360&&h==800)||(w==390&&h==844)||(w==1024&&h==844));assertTrue(theme.equals("dark")||theme.equals("light"));
+        int[] screen=ints(spec.getJSONArray("screen_px"),2),insets=ints(spec.getJSONArray("insets_px"),4);
+        int[] bounds=FullViewportPlacement.bounds(screen,insets,w*2,h*2);
+        var ins=InstrumentationRegistry.getInstrumentation();phase="FULL_COMPOSITION_LAUNCH";
+        try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+            phase="FULL_COMPOSITION_INITIAL_FRAME";frame(s);
+            final Composition[] fixture={null};
+            try{
+                phase="FULL_COMPOSITION_ATTACH";
+                s.onActivity(a->{
+                    View root=a.getWindow().getDecorView();assertTrue("Expected FrameLayout decor",root instanceof FrameLayout);
+                    assertArrayEquals("Insets changed after viewport witness",insets,windowInsets(root));
+                    FrameLayout parent=(FrameLayout)root;int[] p=new int[2];parent.getLocationOnScreen(p);
+                    int[] margin=FullViewportPlacement.margins(bounds,p,new int[]{parent.getPaddingLeft(),parent.getPaddingTop(),parent.getPaddingRight(),parent.getPaddingBottom()},parent.getWidth(),parent.getHeight());
+                    Composition c=new Composition(a,w,h,theme);assertEquals(2f,c.d,0f);
+                    FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w*2,h*2,Gravity.TOP|Gravity.LEFT);
+                    lp.leftMargin=margin[0];lp.topMargin=margin[1];parent.addView(c,lp);fixture[0]=c;c.bringToFront();c.requestLayout();c.invalidate();
+                });
+                // The content frame can be smaller or padded differently from the real window.
+                // Use the measured decor host, then require the exact actual laid-out visible rectangle.
+                phase="FULL_COMPOSITION_LAYOUT";ready(s,root->placementReady(root,fixture[0],bounds));
+                phase="FULL_COMPOSITION_FRAME";frame(s);
+                phase="FULL_COMPOSITION_CAPTURE";Bitmap b=ins.getUiAutomation().takeScreenshot();assertNotNull(b);
+                try{
+                    phase="FULL_COMPOSITION_GEOMETRY";JSONObject[] result={null};
+                    s.onActivity(a->{try{
+                        View root=a.getWindow().getDecorView(),v=fixture[0];JSONObject info=viewportEvidence(root,b);
+                        assertEquals("Screen width changed",screen[0],b.getWidth());assertEquals("Screen height changed",screen[1],b.getHeight());
+                        assertArrayEquals("Insets changed at capture",insets,ints(info.getJSONArray("insets_px"),4));
+                        assertTrue("Fixture clipped or displaced",placementReady(root,v,bounds));
+                        int[] p=new int[2];v.getLocationOnScreen(p);
+                        result[0]=info.put("fixture","neutral-full-composition-v1").put("viewport",new JSONArray().put(w).put(h)).put("theme",theme).put("bounds_px",new JSONArray().put(p[0]).put(p[1]).put(p[0]+v.getWidth()).put(p[1]+v.getHeight()));
+                    }catch(Exception e){throw new AssertionError(e);}});
+                    phase="FULL_COMPOSITION_WRITE";png("full.png",b);json("full.json",result[0]);
+                }finally{b.recycle();}
+            }finally{
+                if(fixture[0]!=null)s.onActivity(a->{if(fixture[0].getParent() instanceof ViewGroup)((ViewGroup)fixture[0].getParent()).removeView(fixture[0]);});
+            }
         }
     }
     private interface Action{void run()throws Exception;}

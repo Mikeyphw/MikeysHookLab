@@ -511,8 +511,8 @@
       "parent_id": "UX-M00"
     },
     {
-      "acceptance": "PENDING",
-      "blocker": "Fresh full-viewport calibration, isolated fixture readback, hosted Android and independent CI24 required; no UX-M01 admission, visual approval, physical or release claim.",
+      "acceptance": "FAILED",
+      "blocker": "PR #43, run 46343959817 attempt 1: fullComposition instrumentation terminal failure; build, browser, adaptive 10/10 and JVM CI24 24/24 passed. Required visual aggregate failed. Exact original/restored viewport evidence preserved.",
       "counted": false,
       "dependencies": [
         "UX-M00",
@@ -526,11 +526,23 @@
     },
     {
       "acceptance": "PENDING",
+      "blocker": "Hosted Android instrumentation/full neutral composition acquisition, independent visual verification, CI24 and review pending on exact repaired head. Termux browser imports isolated by F08-HF01.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00-F07"
+      ],
+      "id": "UX-M00-F08",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Full-window calibration placement and failure evidence repair",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "PENDING",
       "blocker": "Not implemented; required reference extensions and native admission remain pending.",
       "counted": true,
       "dependencies": [
-        "UX-M00",
-        "UX-M00-F07"
+        "UX-M00-F08"
       ],
       "id": "UX-M01",
       "implementation": "PLANNED",
@@ -714,5 +726,5 @@
   ],
   "repository": "Mikeyphw/MikeysHookLab",
   "scope": "19 combined UX + modular overlays only; noncounted historical references retained; project-wide denominator unknown",
-  "version": "2.6-UX-M00-F07"
+  "version": "2.7-UX-M00-F08-HF01"
 }
