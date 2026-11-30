@@ -257,7 +257,12 @@ public final class UxmPlatformCalibrationTest {
         phase="FULL_COMPOSITION_SPEC";
         JSONObject spec=new JSONObject(QaFixtureInput.readUtf8(new File(folder(),"full-spec.json")));
         int w=spec.getInt("width"),h=spec.getInt("height");String theme=spec.getString("theme");
-        assertTrue((w==320&&h==720)||(w==360&&h==800)||(w==390&&h==844)||(w==1024&&h==844));assertTrue(theme.equals("dark")||theme.equals("light"));
+        String routeHash=spec.optString("route_spec_sha256", "");
+        final JSONObject routeSpec;
+        if(spec.has("route_spec_sha256")){
+            assertTrue(routeHash.matches("[0-9a-f]{64}"));String raw=QaFixtureInput.readUtf8(new File(folder(),"route-spec.json"));assertEquals(routeHash,NeutralRouteComposition.sha(raw));routeSpec=new JSONObject(raw);
+        }else routeSpec=null;
+        assertTrue((w==320&&h==720)||(w==360&&h==800)||(w==390&&h==844)||(w==1024&&h==844)||(routeSpec!=null&&w==360&&h==500));assertTrue(theme.equals("dark")||theme.equals("light"));
         int[] screen=ints(spec.getJSONArray("screen_px"),2),insets=ints(spec.getJSONArray("insets_px"),4);
         int rotation=spec.getInt("rotation");assertEquals(w>h?1:0,rotation);assertEquals("Runner and fixture rotation differ",rotation,calibrationRotation());
         int[] bounds=FullViewportPlacement.bounds(screen,insets,w*2,h*2);
@@ -266,7 +271,7 @@ public final class UxmPlatformCalibrationTest {
         try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
             phase="FULL_COMPOSITION_ORIENTATION_READY";awaitCalibrationOrientation(s,rotation,screen);
             phase="FULL_COMPOSITION_INITIAL_FRAME";frame(s);
-            final Composition[] fixture={null};
+            final View[] fixture={null};
             try{
                 phase="FULL_COMPOSITION_ATTACH";
                 s.onActivity(a->{
@@ -275,7 +280,9 @@ public final class UxmPlatformCalibrationTest {
                     assertArrayEquals("Insets changed after viewport witness",insets,windowInsets(root));
                     FrameLayout parent=(FrameLayout)root;int[] p=new int[2];parent.getLocationOnScreen(p);
                     int[] margin=FullViewportPlacement.margins(bounds,p,new int[]{parent.getPaddingLeft(),parent.getPaddingTop(),parent.getPaddingRight(),parent.getPaddingBottom()},parent.getWidth(),parent.getHeight());
-                    Composition c=new Composition(a,w,h,theme);assertEquals(2f,c.d,0f);
+                    View c;
+                    try{c=routeSpec==null?new Composition(a,w,h,theme):new NeutralRouteComposition(a,routeSpec,w,h,theme);}catch(Exception failure){throw new AssertionError(failure);}
+                    assertEquals(2f,c.getResources().getDisplayMetrics().density,0f);
                     FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w*2,h*2,Gravity.TOP|Gravity.LEFT);
                     lp.leftMargin=margin[0];lp.topMargin=margin[1];parent.addView(c,lp);fixture[0]=c;c.bringToFront();c.requestLayout();c.invalidate();
                 });
@@ -293,7 +300,8 @@ public final class UxmPlatformCalibrationTest {
                         assertArrayEquals("Insets changed at capture",insets,ints(info.getJSONArray("insets_px"),4));
                         assertTrue("Fixture clipped or displaced",placementReady(root,v,bounds));
                         int[] p=new int[2];v.getLocationOnScreen(p);
-                        result[0]=info.put("fixture","neutral-full-composition-v1").put("viewport",new JSONArray().put(w).put(h)).put("theme",theme).put("bounds_px",new JSONArray().put(p[0]).put(p[1]).put(p[0]+v.getWidth()).put(p[1]+v.getHeight()));
+                        result[0]=info.put("fixture",routeSpec==null?"neutral-full-composition-v1":"neutral-route-v1").put("viewport",new JSONArray().put(w).put(h)).put("theme",theme).put("bounds_px",new JSONArray().put(p[0]).put(p[1]).put(p[0]+v.getWidth()).put(p[1]+v.getHeight()));
+                        if(routeSpec!=null)result[0].put("route_spec_sha256",routeHash);
                     }catch(Exception e){throw new AssertionError(e);}});
                     phase="FULL_COMPOSITION_WRITE";png("full.png",b);json("full.json",result[0]);
                 }finally{b.recycle();}

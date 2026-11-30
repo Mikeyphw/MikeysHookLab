@@ -35,13 +35,11 @@ jobs:
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools'
-      - name: Install exact SDK packages
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          sdkmanager --version
-          sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools'
-          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+      - uses: ./.github/actions/hooklab-sdk-cache
+        with:
+          group: build
+      - name: Verify exact SDK platform and platform tools
+        run: test -f "$ANDROID_HOME/platforms/android-37.0/android.jar" && sdkmanager 'platform-tools'
       - name: Prepare dependencies and execute complete offline Android graph
         id: dependencies
         uses: ./.github/actions/hooklab-dependency-prepare
@@ -122,6 +120,9 @@ jobs:
       adaptive: ${{ steps.plan.outputs.adaptive }}
       go: ${{ steps.plan.outputs.go }}
       adaptive_cases: ${{ steps.plan.outputs.adaptive_cases }}
+      adaptive_priority: ${{ steps.plan.outputs.adaptive_priority }}
+      adaptive_priority_cases: ${{ steps.plan.outputs.adaptive_priority_cases }}
+      adaptive_remaining_cases: ${{ steps.plan.outputs.adaptive_remaining_cases }}
       functional_tests: ${{ steps.plan.outputs.functional_tests }}
     env:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -246,47 +247,59 @@ jobs:
           path: ${{ runner.temp }}/go-receipt.json
           if-no-files-found: error
           retention-days: 14
+  adaptive_priority:
+    name: adaptive_priority
+    needs: [impact, source, android]
+    if: ${{ needs.impact.outputs.adaptive_priority == 'true' }}
+    uses: ./.github/workflows/hooklab-ui-extended.yml
+    with:
+      shared_apks: true
+      cases: ${{ needs.impact.outputs.adaptive_priority_cases }}
+      matrix_cases: ${{ needs.impact.outputs.adaptive_priority_cases }}
+      phase: priority
   ci24:
     name: ci24
     # The Android preparation owner publishes one verified dependency snapshot.
-    # A later Android artifact-verification failure does not suppress CI24.
-    # If preparation failed, the required gate fails closed, not cold fan-out.
-    needs: [impact, source, android]
-    if: ${{ !cancelled() && needs.impact.result == 'success' && needs.source.result == 'success' && needs.impact.outputs.ci24 == 'true' }}
+    # Non-adaptive plans retain the previous dependency-owner semantics.
+    # A selected priority gate must actually pass before the 24-shard fan-out.
+    needs: [impact, source, android, adaptive_priority]
+    if: ${{ !cancelled() && needs.impact.result == 'success' && needs.source.result == 'success' && needs.impact.outputs.ci24 == 'true' && ((needs.impact.outputs.adaptive_priority == 'true' && needs.adaptive_priority.result == 'success') || (needs.impact.outputs.adaptive_priority == 'false' && needs.adaptive_priority.result == 'skipped')) }}
     uses: ./.github/workflows/hooklab-ci24.yml
     with:
       shared_dependencies: true
       dependency_ready: ${{ needs.android.outputs.dependency_ready == 'true' }}
   design:
     name: design
-    needs: [impact, source]
-    if: ${{ needs.impact.outputs.design == 'true' }}
+    needs: [impact, source, adaptive_priority]
+    if: ${{ !cancelled() && needs.impact.result == 'success' && needs.source.result == 'success' && needs.impact.outputs.design == 'true' && ((needs.impact.outputs.adaptive_priority == 'true' && needs.adaptive_priority.result == 'success') || (needs.impact.outputs.adaptive_priority == 'false' && needs.adaptive_priority.result == 'skipped')) }}
     uses: ./.github/workflows/hooklab-design-contract.yml
   visual:
     name: visual
-    needs: [impact, source, android, design]
-    if: ${{ needs.impact.outputs.visual == 'true' }}
+    needs: [impact, source, android, design, adaptive_priority]
+    if: ${{ !cancelled() && needs.impact.result == 'success' && needs.source.result == 'success' && needs.android.result == 'success' && needs.design.result == 'success' && needs.impact.outputs.visual == 'true' && ((needs.impact.outputs.adaptive_priority == 'true' && needs.adaptive_priority.result == 'success') || (needs.impact.outputs.adaptive_priority == 'false' && needs.adaptive_priority.result == 'skipped')) }}
     uses: ./.github/workflows/hooklab-native-ui.yml
     with:
       shared_apks: true
   functional:
     name: functional
-    needs: [impact, source, android]
-    if: ${{ needs.impact.outputs.functional == 'true' }}
+    needs: [impact, source, android, adaptive_priority]
+    if: ${{ !cancelled() && needs.impact.result == 'success' && needs.source.result == 'success' && needs.android.result == 'success' && needs.impact.outputs.functional == 'true' && ((needs.impact.outputs.adaptive_priority == 'true' && needs.adaptive_priority.result == 'success') || (needs.impact.outputs.adaptive_priority == 'false' && needs.adaptive_priority.result == 'skipped')) }}
     uses: ./.github/workflows/hooklab-functional.yml
     with:
       tests: ${{ needs.impact.outputs.functional_tests }}
   adaptive:
     name: adaptive
-    needs: [impact, source, android]
-    if: ${{ needs.impact.outputs.adaptive == 'true' }}
+    needs: [impact, source, android, adaptive_priority]
+    if: ${{ !cancelled() && needs.impact.result == 'success' && needs.source.result == 'success' && needs.android.result == 'success' && needs.impact.outputs.adaptive == 'true' && ((needs.impact.outputs.adaptive_priority == 'true' && needs.adaptive_priority.result == 'success') || (needs.impact.outputs.adaptive_priority == 'false' && needs.adaptive_priority.result == 'skipped')) }}
     uses: ./.github/workflows/hooklab-ui-extended.yml
     with:
       shared_apks: true
       cases: ${{ needs.impact.outputs.adaptive_cases }}
+      matrix_cases: ${{ needs.impact.outputs.adaptive_remaining_cases }}
+      phase: remaining
   qualification:
     name: HookLab / targeted qualification
-    needs: [impact, source, android, ci24, terminal, design, visual, functional, adaptive, go]
+    needs: [impact, source, android, ci24, terminal, design, visual, functional, adaptive, go, adaptive_priority]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -347,6 +360,8 @@ jobs:
           python3 -B scripts/qa/uxm_f07.py verify --out "$root/calibration/f07-browser"
           python3 -B scripts/qa/uxm_full_calibration.py verify --browser "$root/calibration/full-browser" --native "$root/calibration/full-native" --baseline "$root/native" --out "$root/calibration/full-report.json"
           cp "$root/calibration/full-report.json" "$RUNNER_TEMP/qualification/uxm-full-calibration-receipt.json"
+          python3 -B scripts/qa/uxm_route_calibration.py verify --layouts "$root/calibration/route-layouts" --reference "$root/calibration/f07-browser" --browser "$root/calibration/route-browser" --native "$root/calibration/route-native" --baseline "$root/native" --out "$root/calibration/route-report.json"
+          cp "$root/calibration/route-report.json" "$RUNNER_TEMP/qualification/uxm-route-calibration-receipt.json"
       - name: Recompute impact and verify every required or excluded gate
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
@@ -354,8 +369,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           printf '%s' "$NEEDS_JSON" | jq -e '.impact.result == "success"' >/dev/null
-          jobs=$(printf '%s' "$NEEDS_JSON" | jq -c 'del(.impact) | map_values(.result)')
-          python3 -B scripts/qa/qualification.py aggregate --head "$SOURCE_SHA" --base "$BASE_SHA" --event "$EVENT_NAME" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --plan "$RUNNER_TEMP/qualification/plan.json" --receipt "$RUNNER_TEMP/qualification/receipt.json" --jobs "$jobs" --reuse "$RUNNER_TEMP/qualification/reuse.json"
+          priority=$(printf '%s' "$NEEDS_JSON" | jq -er '.adaptive_priority.result')
+          jobs=$(printf '%s' "$NEEDS_JSON" | jq -c 'del(.impact,.adaptive_priority) | map_values(.result)')
+          python3 -B scripts/qa/qualification.py aggregate --head "$SOURCE_SHA" --base "$BASE_SHA" --event "$EVENT_NAME" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --plan "$RUNNER_TEMP/qualification/plan.json" --receipt "$RUNNER_TEMP/qualification/receipt.json" --jobs "$jobs" --priority-result "$priority" --reuse "$RUNNER_TEMP/qualification/reuse.json"
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:

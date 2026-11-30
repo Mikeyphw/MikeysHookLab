@@ -73,7 +73,9 @@ class GeneratedAssetGraphTest(unittest.TestCase):
         self.assertIn('max-parallel: 4', ci24)
         self.assertIn('shard: [' + ', '.join(map(str, range(1,25))) + ']', ci24)
         job = android.split('  ci24:\n', 1)[1].split('  design:\n', 1)[0]
-        self.assertIn('needs: [impact, source, android]', job)
+        self.assertIn('needs: [impact, source, android, adaptive_priority]', job)
+        self.assertIn("needs.adaptive_priority.result == 'success'",job)
+        self.assertIn("needs.adaptive_priority.result == 'skipped'",job)
         self.assertIn('!cancelled()', job)
         self.assertNotIn('needs.android.result', job)
         self.assertIn('shared_dependencies: true', job)

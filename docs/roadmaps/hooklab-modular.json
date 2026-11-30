@@ -525,8 +525,8 @@
       "parent_id": "UX-M00"
     },
     {
-      "acceptance": "PENDING",
-      "blocker": "HF02 phone compositions passed; HF03 binds landscape natural display sizing and exact original rotation-policy restoration; hosted rail and independent visual/CI24 review pending.",
+      "acceptance": "PARTIALLY_VERIFIED",
+      "blocker": "PR #43 head 7b0a97ff871d56fcefcf08407e7f80357286d9f8 run 46456978460: all required gates including native full composition/restoration and CI24 aggregate passed; independent route calibration limits, platform deltas and performance review, visual and device acceptance pending.",
       "counted": false,
       "dependencies": [
         "UX-M00-F07"
@@ -539,10 +539,49 @@
     },
     {
       "acceptance": "PENDING",
-      "blocker": "Not implemented; required reference extensions and native admission remain pending.",
-      "counted": true,
+      "blocker": "15 neutral native/browser cases acquired in PR #44 run 46472324920; adaptive api36-compact failed at OPEN_HOOKS. Independent review and repaired hosted qualification remain pending.",
+      "counted": false,
       "dependencies": [
         "UX-M00-F08"
+      ],
+      "id": "UX-M00-F09",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Case-shaped independent calibration review evidence",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "PENDING",
+      "blocker": "Fresh exact-head hosted adaptive and visual qualification required; no route or golden approval.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00-F09"
+      ],
+      "id": "UX-M00-F09-HF01",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Live primary-navigation tap binding and dispatch evidence",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "PENDING",
+      "blocker": "Exact-head hosted priority, full adaptive, CI24 and visual verification pending; calibration limits, device and release remain unapproved.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00-F09-HF01"
+      ],
+      "id": "UX-M00-F09-HF02",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Bounded single-touch sequence and early adaptive qualification",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "PENDING",
+      "blocker": "Before native implementation, independent review of exact per-case/region calibration and platform deltas and performance budgets required; no native route admission or golden approval.",
+      "counted": true,
+      "dependencies": [
+        "UX-M00-F09-HF02"
       ],
       "id": "UX-M01",
       "implementation": "PLANNED",
@@ -726,5 +765,5 @@
   ],
   "repository": "Mikeyphw/MikeysHookLab",
   "scope": "19 combined UX + modular overlays only; noncounted historical references retained; project-wide denominator unknown",
-  "version": "2.7-UX-M00-F08-HF05"
+  "version": "2.9-UX-M00-F09-HF02"
 }

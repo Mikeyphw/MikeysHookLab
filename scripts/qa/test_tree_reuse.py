@@ -37,11 +37,11 @@ class ReuseTests(unittest.TestCase):
         repo={'id':1,'full_name':q.REPO};pr={'number':37,'state':'closed','merged':True,'merge_commit_sha':self.head,'head':{'sha':self.pr,'ref':'feature','repo':repo},'base':{'sha':self.base,'ref':'main','repo':repo},'merged_at':(now-dt.timedelta(minutes=1)).isoformat()}
         run={'id':11,'workflow_id':r.WORKFLOW_ID,'path':r.WORKFLOW,'head_sha':self.pr,'head_branch':'feature','event':'pull_request','run_attempt':1,'status':'completed','conclusion':'success','repository':repo,'head_repository':repo,'pull_requests':[{'number':37}],'created_at':(now-dt.timedelta(minutes=5)).isoformat(),'updated_at':(now-dt.timedelta(minutes=2)).isoformat()}
         self.runpath=self.prefix+'/actions/runs/11';self.jobpath=self.runpath+'/attempts/1/jobs?per_page=100';self.artpath=self.runpath+'/artifacts?per_page=100';self.prpath=self.prefix+'/pulls/37';self.api.rows.update({self.prefix+'/actions/runs/12':{**run,'id':12,'event':'push','head_sha':self.head,'head_branch':'main'},self.prefix+'/commits/'+self.head+'/pulls?per_page=100':[pr],self.prpath:pr,self.prefix+f'/actions/workflows/{r.WORKFLOW_ID}/runs?head_sha={self.pr}&event=pull_request&per_page=100':{'total_count':1,'workflow_runs':[run]},self.runpath:run})
-        names={n:'success' for n in r.BASE_JOBS|set(r.DIRECT.values())|{'design / Frozen browser reference and semantic gate','visual / Real Activity native visual candidate gate','adaptive / Extended UI / exact matrix aggregate','ci24 / Summarize all 24 shards (fail closed)'}|{f'ci24 / JVM / shard {i}/24' for i in range(1,25)}|{'adaptive / Adaptive UI / '+c for c in q.CASES}}
-        names.update({'functional':'skipped','adaptive / Extended UI / exact shared APK build':'skipped','ci24 / Standalone dependency preparation':'skipped'})
+        names={n:'success' for n in r.BASE_JOBS|set(r.DIRECT.values())|{'design / Frozen browser reference and semantic gate','visual / Real Activity native visual candidate gate','adaptive / Extended UI / exact matrix aggregate','ci24 / Summarize all 24 shards (fail closed)'}|{f'ci24 / JVM / shard {i}/24' for i in range(1,25)}|{'adaptive / Adaptive UI / '+c for c in q.CASES if c not in q.PRIORITY_CASES}|{'adaptive_priority / Adaptive UI / '+c for c in q.PRIORITY_CASES}|{'adaptive_priority / Extended UI / exact matrix aggregate'}}
+        names.update({'functional':'skipped','adaptive / Extended UI / exact shared APK build':'skipped','adaptive_priority / Extended UI / exact shared APK build':'skipped','ci24 / Standalone dependency preparation':'skipped'})
         rr=[{'name':n,'conclusion':v,'run_id':11,'run_attempt':1,'head_sha':self.pr,'status':'completed'} for n,v in names.items()];self.api.rows[self.jobpath]={'total_count':len(rr),'jobs':rr}
         self.qual='hooklab-qualification-11-1';artifacts={self.qual:archive({'plan.json':prior,'receipt.json':q.aggregate(prior,prior,jobs(prior))})}
-        for n in {f'hooklab-ci24-11-1-shard-{i}' for i in range(1,25)}|{'hooklab-ci24-11-1-summary','hooklab-dependencies-11-1','hooklab-extended-summary-11-1','hooklab-matrix-apks-11-1','hooklab-go-11-1'}|{f'hooklab-extended-11-1-{c}' for c in q.CASES}:artifacts[n]=archive({'fixture.json':{}})
+        for n in {f'hooklab-ci24-11-1-shard-{i}' for i in range(1,25)}|{'hooklab-ci24-11-1-summary','hooklab-dependencies-11-1','hooklab-extended-summary-11-1','hooklab-priority-summary-11-1','hooklab-matrix-apks-11-1','hooklab-go-11-1'}|{f'hooklab-extended-11-1-{c}' for c in q.CASES}:artifacts[n]=archive({'fixture.json':{}})
         aa=[]
         for i,(n,b) in enumerate(artifacts.items(),1):
             self.api.blobs[i]=b;aa.append({'id':i,'name':n,'digest':'sha256:'+q.sha(b),'size_in_bytes':len(b),'expired':False,'expires_at':(now+dt.timedelta(days=1)).isoformat(),'workflow_run':{'id':11,'head_sha':self.pr,'repository_id':1,'head_repository_id':1}})
@@ -80,6 +80,13 @@ class ReuseTests(unittest.TestCase):
         self.api.rows[self.jobpath]['total_count']+=1;self.assertIsNone(self.fallback())
     def test_failed_adaptive_case(self):
         next(j for j in self.api.rows[self.jobpath]['jobs'] if j['name']=='adaptive / Adaptive UI / api29-compact')['conclusion']='failure';self.assertIsNone(self.fallback())
+    def test_priority_failed_or_missing_refuses_reuse(self):
+        rows=self.api.rows[self.jobpath];target='adaptive_priority / Adaptive UI / api36-landscape'
+        row=next(j for j in rows['jobs'] if j['name']==target)
+        row['conclusion']='failure';self.assertIsNone(self.fallback())
+        row['conclusion']='success';rows['jobs'].remove(row);rows['total_count']-=1;self.assertIsNone(self.fallback())
+    def test_priority_summary_missing_refuses_reuse(self):
+        rows=self.api.rows[self.artpath];rows['artifacts']=[a for a in rows['artifacts'] if a['name']!='hooklab-priority-summary-11-1'];rows['total_count']=len(rows['artifacts']);self.assertIsNone(self.fallback())
     def test_missing_artifact(self):
         a=self.api.rows[self.artpath];a['artifacts'].pop();a['total_count']-=1;self.assertIsNone(self.fallback())
     def test_expired_artifact(self):

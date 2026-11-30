@@ -107,15 +107,26 @@ def provider_jobs(plan, listing, rid, attempt, head):
         actual[name]=row['conclusion']
     require(all(actual.get(name)=='success' for name in BASE_JOBS),'prior final gate not successful')
     expected={g:{n} for g,n in DIRECT.items()}
+    priority,remaining=q.split_adaptive_cases(plan['adaptive_cases'])
     expected.update(ci24={f'ci24 / JVM / shard {i}/24' for i in range(1,25)}|{'ci24 / Summarize all 24 shards (fail closed)'},
-        adaptive={'adaptive / Adaptive UI / '+c for c in plan['adaptive_cases']}|{'adaptive / Extended UI / exact matrix aggregate'},
+        adaptive={'adaptive / Adaptive UI / '+c for c in remaining}|{'adaptive / Extended UI / exact matrix aggregate'},
         design={'design / Frozen browser reference and semantic gate'},visual={'visual / Real Activity native visual candidate gate'},
         functional={'functional / Production Activity selected fixtures'})
     used=set(BASE_JOBS); jobs={}
+    priority_jobs={name for name in actual if name=='adaptive_priority' or name.startswith('adaptive_priority / ')}
+    if priority:
+        names={'adaptive_priority / Adaptive UI / '+c for c in priority}|{'adaptive_priority / Extended UI / exact matrix aggregate'}
+        build='adaptive_priority / Extended UI / exact shared APK build'
+        if build in priority_jobs:require(actual[build]=='skipped','redundant priority build executed');names.add(build)
+        require(priority_jobs==names and all(actual[n]==('skipped' if n==build else 'success') for n in names),'incomplete prior priority gate')
+    else:require(priority_jobs=={'adaptive_priority'} and actual['adaptive_priority']=='skipped','unexpected prior priority gate')
+    used.update(priority_jobs)
     for gate,names in expected.items():
         relevant={n for n in actual if n in names or n==gate or n.startswith(gate+' / ')}
         for optional in {'ci24':{'ci24 / Standalone dependency preparation'},'adaptive':{'adaptive / Extended UI / exact shared APK build'}}.get(gate,set()) & relevant:
             require(actual[optional]=='skipped','redundant prior build executed');relevant.remove(optional);used.add(optional)
+        # A provider naming an unexpanded skipped matrix unexpectedly causes
+        # exact-tree reuse to fall back to fresh execution, never qualification.
         if plan['gates'][gate]['required']:
             require(relevant==names and all(actual[n]=='success' for n in names),'incomplete prior required gate '+gate)
             jobs[gate]='success'
@@ -208,6 +219,10 @@ def verify_payloads(root, expected, eligible, api, inv, qual):
             cases={case:adaptive.validate(dest/f'hooklab-extended-{suffix}-{case}',case,aid,build)['performance_summary'] for case in expected['adaptive_cases']}
             f=dest/f'hooklab-extended-summary-{suffix}'
             require({p.name for p in f.iterdir()}=={'extended-summary.json'} and q.strict_json((f/'extended-summary.json').read_bytes())==cases,'independent adaptive summary mismatch')
+            priority,_=q.split_adaptive_cases(expected['adaptive_cases'])
+            if priority:
+                pf=dest/f'hooklab-priority-summary-{suffix}'
+                require({p.name for p in pf.iterdir()}=={'extended-summary.json'} and q.strict_json((pf/'extended-summary.json').read_bytes())=={c:cases[c] for c in priority},'independent priority summary mismatch')
         if 'go' in eligible:
             f=dest/f'hooklab-go-{suffix}'
             require({p.name for p in f.iterdir()}=={'go-receipt.json'},'Go evidence roster')
@@ -255,7 +270,9 @@ def admit(root, plan, api, current_run):
     qual=f'hooklab-qualification-{rid}-{attempt}'
     names={qual}
     if 'ci24' in eligible:names|={f'hooklab-ci24-{rid}-{attempt}-shard-{i}' for i in range(1,25)}|{f'hooklab-ci24-{rid}-{attempt}-summary',f'hooklab-dependencies-{rid}-{attempt}'}
-    if 'adaptive' in eligible:names|={f'hooklab-extended-{rid}-{attempt}-{c}' for c in expected['adaptive_cases']}|{f'hooklab-extended-summary-{rid}-{attempt}',f'hooklab-matrix-apks-{rid}-{attempt}'}
+    if 'adaptive' in eligible:
+        names|={f'hooklab-extended-{rid}-{attempt}-{c}' for c in expected['adaptive_cases']}|{f'hooklab-extended-summary-{rid}-{attempt}',f'hooklab-matrix-apks-{rid}-{attempt}'}
+        if q.split_adaptive_cases(expected['adaptive_cases'])[0]:names.add(f'hooklab-priority-summary-{rid}-{attempt}')
     if 'go' in eligible:names.add(f'hooklab-go-{rid}-{attempt}')
     inv=artifact_inventory(api,rid,attempt,prior,rid_repo,names)
     evidence=read_json_zip(archive(api,inv[qual]),{'plan.json','receipt.json'})

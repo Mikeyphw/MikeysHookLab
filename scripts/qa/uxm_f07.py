@@ -17,7 +17,7 @@ ROOT=u.ROOT
 FOLDER=ROOT/u.REL/'review-candidates/f07'
 REVIEW='PENDING_REVIEW'
 # Use the same software raster path in every independent browser acquisition.
-RASTER_ARGS=('--no-sandbox','--disable-gpu','--disable-gpu-compositing','--disable-skia-runtime-opts')
+RASTER_ARGS=('--no-sandbox','--disable-gpu','--disable-gpu-compositing','--disable-skia-runtime-opts','--disable-partial-raster','--disable-threaded-animation','--disable-threaded-scrolling','--run-all-compositor-stages-before-draw')
 
 # Real input and real hit-testing, including offscreen actions. Never force-click.
 HIT=r'''e => {
@@ -85,9 +85,10 @@ def reachable(page):
     require(all(type(v) is str and v for v in result),'Unidentified reachable action')
     return result
 
-def capture(out, executable=None):
+def capture(out, executable=None, neutral_out=None):
     from playwright.sync_api import sync_playwright, expect
     out.mkdir(parents=True,exist_ok=False);cases=browser_cases(); roster=[]
+    if neutral_out is not None:neutral_out.mkdir(parents=True,exist_ok=False)
     with sync_playwright() as p:
         browser=p.chromium.launch(executable_path=executable,headless=True,args=list(RASTER_ARGS))
         for c in cases:
@@ -110,7 +111,12 @@ def capture(out, executable=None):
                     row={k:x[k] for k in u.SEMANTIC_KEYS};row['state']={k:v for k,v in row['state'].items() if k!='aria-pressed'};current.append(row)
                 require(before==current,'Prospective semantic drift '+c['id'])
             data.update(case=c['id'],journey_steps=len(c['steps']),reachable=hits,chrome=chrome,approval=REVIEW)
-            write(out/(c['id']+'.json'),data);page.screenshot(path=out/(c['id']+'.png'),animations='disabled',caret='hide');roster.append(c['id']);ctx.close();print('UXM_F07_BROWSER_PASS',c['id'],flush=True)
+            write(out/(c['id']+'.json'),data)
+            page.screenshot(path=out/(c['id']+'.png'),animations='disabled',caret='hide')
+            if neutral_out is not None:
+                from uxm_route_calibration import collect
+                collect(page,c,data,neutral_out/(c['id']+'.json'))
+            roster.append(c['id']);ctx.close();print('UXM_F07_BROWSER_PASS',c['id'],flush=True)
         browser.close()
     write(out/'roster.json',roster)
 
@@ -128,9 +134,11 @@ def verify_pair(out):
     a=records(out/'first');b=records(out/'second');require(a==b,'Independent browser evidence differs');return a
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('browser','verify'));p.add_argument('--out',type=Path,required=True);p.add_argument('--browser-path');a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('browser','verify'));p.add_argument('--out',type=Path,required=True);p.add_argument('--browser-path');p.add_argument('--neutral-layouts',type=Path);a=p.parse_args()
     if a.mode=='browser':
-        a.out.mkdir(parents=True,exist_ok=False);capture(a.out/'first',a.browser_path);capture(a.out/'second',a.browser_path)
+        a.out.mkdir(parents=True,exist_ok=False)
+        if a.neutral_layouts is not None:a.neutral_layouts.mkdir(parents=True,exist_ok=False)
+        capture(a.out/'first',a.browser_path,a.neutral_layouts/'first' if a.neutral_layouts else None);capture(a.out/'second',a.browser_path,a.neutral_layouts/'second' if a.neutral_layouts else None)
         ident={'engine':'LOCAL_BROWSER_OVERRIDE'} if a.browser_path else {**__import__('native_smoke').expected_identity(),'engine':'PINNED_PLAYWRIGHT'}
         write(a.out/'binding.json',{**ident,'reference_sha256':u.HTML_SHA,'extensions':{name:sha(FOLDER/name) for name in ('scroll.css','scroll.js','shell-cases.json','performance-proposal.json')},'approval':REVIEW,'records':verify_pair(a.out)})
     else:

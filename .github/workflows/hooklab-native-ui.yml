@@ -29,7 +29,12 @@ jobs:
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools'
-      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'system-images;android-36;google_apis;x86_64'
+      - uses: ./.github/actions/hooklab-sdk-cache
+        with:
+          group: build
+      - uses: ./.github/actions/hooklab-sdk-cache
+        with:
+          group: api36
       - name: Require KVM, space and exact source
         run: |
           set -Eeuo pipefail
@@ -84,7 +89,8 @@ jobs:
           python3 -B scripts/qa/visual.py bind --reference "$RUNNER_TEMP/hooklab-comparison-reference/first"
           python3 -B scripts/qa/uxm_reference.py --repeat --out "$RUNNER_TEMP/hooklab-uxm-evidence/browser"
           python3 -B scripts/qa/uxm_calibration.py browser --out "$RUNNER_TEMP/hooklab-uxm-calibration/browser"
-          python3 -B scripts/qa/uxm_f07.py browser --out "$RUNNER_TEMP/hooklab-uxm-calibration/f07-browser"
+          python3 -B scripts/qa/uxm_f07.py browser --out "$RUNNER_TEMP/hooklab-uxm-calibration/f07-browser" --neutral-layouts "$RUNNER_TEMP/hooklab-uxm-calibration/route-layouts"
+          python3 -B scripts/qa/uxm_route_calibration.py browser --out "$RUNNER_TEMP/hooklab-uxm-calibration/route-browser" --layouts "$RUNNER_TEMP/hooklab-uxm-calibration/route-layouts" --reference "$RUNNER_TEMP/hooklab-uxm-calibration/f07-browser"
           python3 -B scripts/qa/uxm_full_calibration.py browser --out "$RUNNER_TEMP/hooklab-uxm-calibration/full-browser"
           python3 -B scripts/qa/visual_image_checks.py
           python3 -B scripts/qa/visual_report_checks.py --reference "$RUNNER_TEMP/hooklab-comparison-reference/first"
@@ -124,6 +130,7 @@ jobs:
             && python3 -B scripts/qa/uxm_native.py --out "$RUNNER_TEMP/hooklab-uxm-evidence/native"
             && python3 -B scripts/qa/uxm_calibration.py native --out "$RUNNER_TEMP/hooklab-uxm-calibration/native"
             && python3 -B scripts/qa/uxm_full_calibration.py native --out "$RUNNER_TEMP/hooklab-uxm-calibration/full-native"
+            && python3 -B scripts/qa/uxm_route_calibration.py native --out "$RUNNER_TEMP/hooklab-uxm-calibration/route-native" --layouts "$RUNNER_TEMP/hooklab-uxm-calibration/route-layouts" --reference "$RUNNER_TEMP/hooklab-uxm-calibration/f07-browser" --browser "$RUNNER_TEMP/hooklab-uxm-calibration/route-browser"
             && python3 -B scripts/qa/mod02_hosted_packs.py art --out "$RUNNER_TEMP/mod02-packs" --evidence "$RUNNER_TEMP/mod02-art.json"
             && python3 -B scripts/qa/mod03_visual.py capture --out "$RUNNER_TEMP/mod03-visual" --fixture "$RUNNER_TEMP/mod03-private-fixture"
       - uses: actions/upload-artifact@v7.0.2
@@ -172,6 +179,7 @@ jobs:
           for mode in compare verify; do
             python3 -B scripts/qa/uxm_calibration.py "$mode" --browser "$root/browser" --native "$root/native" --baseline "$RUNNER_TEMP/hooklab-native-smoke" --report "$root/report.json"
             python3 -B scripts/qa/uxm_full_calibration.py "$mode" --browser "$root/full-browser" --native "$root/full-native" --baseline "$RUNNER_TEMP/hooklab-native-smoke" --out "$root/full-report.json"
+            python3 -B scripts/qa/uxm_route_calibration.py "$mode" --layouts "$root/route-layouts" --reference "$root/f07-browser" --browser "$root/route-browser" --native "$root/route-native" --baseline "$RUNNER_TEMP/hooklab-native-smoke" --out "$root/route-report.json"
           done
       - uses: actions/upload-artifact@v7.0.2
         if: always()

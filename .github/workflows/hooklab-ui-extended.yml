@@ -9,6 +9,12 @@ on:
       cases:
         type: string
         required: true
+      matrix_cases:
+        type: string
+        default: ''
+      phase:
+        type: string
+        default: full
 permissions:
   contents: read
 jobs:
@@ -33,7 +39,9 @@ jobs:
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools'
-      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+      - uses: ./.github/actions/hooklab-sdk-cache
+        with:
+          group: build
       - name: Require exact clean checkout
         run: |
           set -Eeuo pipefail
@@ -56,7 +64,7 @@ jobs:
           retention-days: 14
   adaptive:
     needs: build
-    if: ${{ always() && !cancelled() && (inputs.shared_apks && needs.build.result == 'skipped' || !inputs.shared_apks && needs.build.result == 'success') }}
+    if: ${{ always() && !cancelled() && inputs.matrix_cases != '[]' && (inputs.shared_apks && needs.build.result == 'skipped' || !inputs.shared_apks && needs.build.result == 'success') }}
     name: Adaptive UI / ${{ matrix.case }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
@@ -64,7 +72,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        include: ${{ fromJSON(inputs.cases || '[{"case":"api29-compact","api":29},{"case":"api29-standard","api":29},{"case":"api36-compact","api":36},{"case":"api36-360","api":36},{"case":"api36-390","api":36},{"case":"api36-393","api":36},{"case":"api36-600","api":36},{"case":"api36-840","api":36},{"case":"api36-landscape","api":36},{"case":"api36-tablet-landscape","api":36}]') }}
+        include: ${{ fromJSON(inputs.matrix_cases || inputs.cases || '[{"case":"api29-compact","api":29},{"case":"api29-standard","api":29},{"case":"api36-compact","api":36},{"case":"api36-360","api":36},{"case":"api36-390","api":36},{"case":"api36-393","api":36},{"case":"api36-600","api":36},{"case":"api36-840","api":36},{"case":"api36-landscape","api":36},{"case":"api36-tablet-landscape","api":36}]') }}
     env:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -80,7 +88,9 @@ jobs:
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools'
-      - run: sdkmanager 'system-images;android-${{ matrix.api }};google_apis;x86_64'
+      - uses: ./.github/actions/hooklab-sdk-cache
+        with:
+          group: api${{ matrix.api }}
       - name: Require KVM and exact source
         run: |
           set -Eeuo pipefail
@@ -148,6 +158,9 @@ jobs:
         env:
           SELECTED_CASES: ${{ inputs.cases || '[{"case":"api29-compact","api":29},{"case":"api29-standard","api":29},{"case":"api36-compact","api":36},{"case":"api36-360","api":36},{"case":"api36-390","api":36},{"case":"api36-393","api":36},{"case":"api36-600","api":36},{"case":"api36-840","api":36},{"case":"api36-landscape","api":36},{"case":"api36-tablet-landscape","api":36}]' }}
           SHARED_APKS: ${{ inputs.shared_apks }}
+          MATRIX_CASES: ${{ inputs.matrix_cases }}
+          MATRIX_PHASE: ${{ inputs.phase || 'full' }}
+          MATRIX_RESULT: ${{ needs.adaptive.result }}
         run: |
           set -Eeuo pipefail
           mkdir -p cases
@@ -155,12 +168,11 @@ jobs:
             name="${path##*/}"
             mv -- "$path" "cases/${name#hooklab-extended-${{ github.run_id }}-${{ github.run_attempt }}-}"
           done
-          python3 -B scripts/qa/adaptive_matrix.py aggregate --out cases --apks "$RUNNER_TEMP/matrix-apks" --selected-json "$SELECTED_CASES" > "$RUNNER_TEMP/extended-summary.json"
+          python3 -B scripts/qa/adaptive_matrix.py aggregate --out cases --apks "$RUNNER_TEMP/matrix-apks" --selected-json "$SELECTED_CASES" --matrix-phase "$MATRIX_PHASE" --matrix-cases "$MATRIX_CASES" --matrix-result "$MATRIX_RESULT" > "$RUNNER_TEMP/extended-summary.json"
           if [ "$SHARED_APKS" = true ]; then test '${{ needs.build.result }}' = skipped; else test '${{ needs.build.result }}' = success; fi
-          test '${{ needs.adaptive.result }}' = success
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: hooklab-extended-summary-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ inputs.phase == 'priority' && 'hooklab-priority-summary' || 'hooklab-extended-summary' }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/extended-summary.json
           if-no-files-found: warn

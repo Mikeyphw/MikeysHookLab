@@ -57,9 +57,20 @@ check("version '9.1.1'" in read('build.gradle') and 'version = release(37)' in r
       and 'minorApiLevel = 0' in read('app/build.gradle')
       and 'compileSdk 37' not in read('app/build.gradle')
       and 'targetSdk 36' in read('app/build.gradle'), 'supported AGP/API37 while preserving targetSdk36')
-check("sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools'" in wf
+# The optional SDK cache must preserve the exact official installer inputs.
+import sys
+sys.path.insert(0,str(r/'scripts/qa'))
+from sdk_cache import PACKAGES
+sdk_action=read('.github/actions/hooklab-sdk-cache/action.yml')
+sdk_source=read('scripts/qa/sdk_cache.py')
+check(PACKAGES['build']==('platforms;android-37.0','build-tools;36.0.0')
+      and 'uses: ./.github/actions/hooklab-sdk-cache\n        with:\n          group: build' in wf
+      and "sdkmanager 'platform-tools'" in wf
       and 'platforms/android-37.0/android.jar' in wf
-      and 'sdkmanager tools' not in wf, 'CI installs published API37.0 with no deprecated tools package')
+      and 'sdk_cache.py prepare --group' in sdk_action and 'manager(root,*packages)' in sdk_source
+      and "['sdkmanager', '--sdk_root='+str(root), *args]" in sdk_source
+      and 'restore-keys:' not in sdk_action and 'sdkmanager tools' not in wf,
+      'CI installs published API37.0 with verified optional cache and official SDK Manager fallback')
 with (r/'.devtool.toml').open('rb') as fp:
     config = tomllib.load(fp)
 for task in ('assemble_debug', 'unit_debug', 'lint_debug'):

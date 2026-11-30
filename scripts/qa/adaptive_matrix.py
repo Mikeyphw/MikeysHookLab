@@ -104,6 +104,49 @@ def catalog_readiness(source,test,phase):
   return row
  except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
 
+def navigation_touch(source,test,phase):
+ if test!=JOURNEY or phase not in ('OPEN_HOOKS','OPEN_DIAGNOSTICS'):return None
+ try:
+  raw=n.raw('exec-out','run-as',n.PKG,'cat','files/uxr04-adaptive/navigation-touch.json');require(0<len(raw)<=4096,'navigation touch receipt size')
+  def unique(items):
+   result={}
+   for key,value in items:
+    require(key not in result,'duplicate navigation witness key');result[key]=value
+   return result
+  row=json.loads(raw,object_pairs_hook=unique)
+  flags={'attempted','returned','down_inside','up_inside','down_handled','up_handled','cleanup_attempted','cleanup_accepted','down_finger','up_finger','order_valid'}
+  counts={'down','up','cancel','other'}
+  times={'down_event_ms','up_event_ms','down_time_ms','up_down_time_ms','down_dispatch_ms','up_dispatch_ms','event_duration_ms','dispatch_duration_ms'}
+  identifiers={'down_source','up_source','down_device','up_device','down_pointer','up_pointer'}
+  keys=flags|counts|times|identifiers|{'schema','source','test','phase','destination','before_selected','after_selected','stable_samples','status','long_press_timeout_ms','scheduled_duration_ms','target'}
+  if not isinstance(row,dict) or set(row)!=keys or row['schema']!='hooklab.uxr04.navigation-touch.v2' or row['source']!=source or row['test']!='adaptiveJourney' or row['phase']!=phase:return None
+  if type(row['destination']) is not int or row['destination']!=({'OPEN_HOOKS':202,'OPEN_DIAGNOSTICS':203}[phase]):return None
+  if any(type(row[k]) is not int or row[k] not in (0,201,202,203) for k in ('before_selected','after_selected')):return None
+  if not all(type(row[k]) is bool for k in flags) or any(type(row[k]) is not int or not 0<=row[k]<=100 for k in counts):return None
+  if type(row['stable_samples']) is not int or not 0<=row['stable_samples']<=3:return None
+  if row['status'] not in ('NOT_ATTEMPTED','SEQUENCE_REFUSED','SECURITY_REFUSED','DISPATCH_INVALID','EXCEPTION','SUCCESS'):return None
+  if row['returned']!=(row['status']=='SUCCESS') or row['attempted']!=(row['status']!='NOT_ATTEMPTED'):return None
+  if type(row['scheduled_duration_ms']) is not int or row['scheduled_duration_ms']!=24 or type(row['long_press_timeout_ms']) is not int or not 0<row['long_press_timeout_ms']<=60000:return None
+  if any(type(row[k]) is not int or not -1<=row[k]<2**63 for k in times) or any(type(row[k]) is not int or not -2**31<=row[k]<2**31 for k in identifiers):return None
+  if row['cleanup_accepted'] and not row['cleanup_attempted']:return None
+  target=row['target']
+  if target is not None:
+   if not isinstance(target,dict) or set(target)!={'x','y','left','top','right','bottom'} or any(type(v) is not int or not -10000<=v<=10000 for v in target.values()):return None
+   if not (target['left']<=target['x']<target['right'] and target['top']<=target['y']<target['bottom']):return None
+  if row['attempted'] and (row['stable_samples']!=3 or row['before_selected'] in (0,row['destination']) or target is None):return None
+  if not row['attempted'] and (row['returned'] or any(row[k] for k in counts) or any(row[k] for k in flags-{'attempted','returned','order_valid'})):return None
+  for kind,gesture in (('down','down_time_ms'),('up','up_down_time_ms')):
+   if not row[kind] and (any(row[kind+'_'+k] for k in ('inside','handled','finger')) or any(row[k]!=-1 for k in (kind+'_source',kind+'_device',kind+'_pointer',kind+'_event_ms',kind+'_dispatch_ms',gesture))):return None
+  for kind in ('event','dispatch'):
+   d,u=row['down_'+kind+'_ms'],row['up_'+kind+'_ms'];expected=u-d if d>=0 and u>=d else -1
+   if row[kind+'_duration_ms']!=expected:return None
+  if row['returned']:
+   if (row['down'],row['up'],row['cancel'],row['other'])!=(1,1,0,0) or not all(row[k] for k in ('down_inside','up_inside','down_handled','up_handled','down_finger','up_finger','order_valid')):return None
+   if row['cleanup_attempted'] or row['down_source']!=4098 or row['up_source']!=4098 or row['down_device']!=row['up_device'] or row['down_pointer']<0 or row['down_pointer']!=row['up_pointer']:return None
+   if not (0<=row['down_time_ms']==row['down_event_ms']==row['up_down_time_ms'] and row['event_duration_ms']==24<row['long_press_timeout_ms'] and 0<=row['dispatch_duration_ms']<row['long_press_timeout_ms']):return None
+  return row
+ except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
+
 def rotation_readiness(source,phase):
  if phase not in ('SEARCH_ROTATE_SETTLE','SEARCH_ROTATE_RETURN_SETTLE'):return None
  try:
@@ -186,7 +229,7 @@ def instrument(test,cfg,source,out):
  lock_matrix_rotation(cfg)
  # A checkpoint from a different invocation must never be accepted as current.
  n.clear_failure_checkpoint()
- if test in (JOURNEY,PERF):n.adb('shell','run-as',n.PKG,'rm','-f','files/uxr04-adaptive/phase.json','files/uxr04-adaptive/phase.tmp','files/uxr04-adaptive/home-targets.json','files/uxr04-adaptive/viewport-failure.json','files/uxr04-adaptive/catalog-readiness.json','files/uxr04-adaptive/rotation-request.json','files/uxr04-adaptive/rotation-request.tmp','files/uxr04-adaptive/rotation-readiness.json','files/uxr04-adaptive/help-readiness.json','files/uxr04-adaptive/import-readiness.json','files/uxr04-adaptive/import-readiness.tmp')
+ if test in (JOURNEY,PERF):n.adb('shell','run-as',n.PKG,'rm','-f','files/uxr04-adaptive/phase.json','files/uxr04-adaptive/phase.tmp','files/uxr04-adaptive/home-targets.json','files/uxr04-adaptive/viewport-failure.json','files/uxr04-adaptive/catalog-readiness.json','files/uxr04-adaptive/navigation-touch.json','files/uxr04-adaptive/navigation-touch.tmp','files/uxr04-adaptive/rotation-request.json','files/uxr04-adaptive/rotation-request.tmp','files/uxr04-adaptive/rotation-readiness.json','files/uxr04-adaptive/help-readiness.json','files/uxr04-adaptive/import-readiness.json','files/uxr04-adaptive/import-readiness.tmp')
  output='';rc=None;reason=None;result=None
  try:
   result=run_instrumentation(test,cfg,source)
@@ -211,6 +254,7 @@ def instrument(test,cfg,source,out):
   if failure['checkpoint_phase']=='HELP_RETURN_SETTLE':failure['help_readiness']=help_readiness(source,test,failure['checkpoint_phase'])
   if failure['checkpoint_phase']=='VIEWPORT_READY':failure['viewport_geometry']=viewport_failure(source,test)
   if failure['checkpoint_phase'] in ('OPEN_HOOKS','SEARCH_OPEN'):failure['catalog_readiness']=catalog_readiness(source,test,failure['checkpoint_phase'])
+  if failure['checkpoint_phase'] in ('OPEN_HOOKS','OPEN_DIAGNOSTICS'):failure['navigation_touch']=navigation_touch(source,test,failure['checkpoint_phase'])
   if failure['checkpoint_phase'] in ('OPEN_DIAGNOSTICS','IMPORT_OPEN','IMPORT_DISMISSED'):failure['import_readiness']=import_readiness(source,test,failure['checkpoint_phase'])
   dump(out/'failure.json',failure)
   print('ADAPTIVE_FAILURE '+json.dumps(failure,sort_keys=True),flush=True)
@@ -479,6 +523,20 @@ def run(out,case,apks):
  try:validate(out,case,ident,build)
  except Exception:receipt['status']='FAIL_EXTENDED_VERIFICATION';dump(out/'receipt.json',receipt);raise
 
+def selected_matrix(raw,allow_empty=False):
+ rows=json.loads(raw)
+ require(isinstance(rows,list) and (rows or allow_empty) and all(isinstance(row,dict) and set(row)=={'case','api'} and row['case'] in CASES and type(row['api']) is int and row['api']==CASES[row['case']][0] for row in rows),'selected case configuration drift')
+ names=[row['case'] for row in rows];require(len(names)==len(set(names)),'duplicate selected matrix case');return names
+
+def verify_partition(selected,matrix,phase,result):
+ from qualification import split_adaptive_cases
+ priority,remaining=split_adaptive_cases(selected)
+ require(phase in ('full','priority','remaining'),'invalid adaptive matrix phase')
+ if phase=='priority':require(bool(priority) and not remaining and matrix==priority,'invalid priority adaptive roster')
+ elif phase=='remaining':require(matrix==remaining,'invalid remaining adaptive roster')
+ else:require(matrix==selected,'invalid standalone adaptive roster')
+ require(result==('success' if matrix else 'skipped'),'adaptive stage execution failed')
+
 def verify_all(root,expected,build=None,selected=None):
  cases=list(CASES) if selected is None else list(selected)
  require(cases and len(set(cases))==len(cases) and set(cases)<=set(CASES),'invalid selected case roster')
@@ -489,12 +547,15 @@ def external_identity(source,tree,run_id,attempt):
  require(n.git('rev-parse','HEAD')==source and n.git('rev-parse','HEAD^{tree}')==tree,'external verifier source drift')
  return {'schema':'hooklab.uxr04.case.v1','source_sha':source,'source_tree':tree,'run_id':run_id,'run_attempt':attempt,'repository':'Mikeyphw/MikeysHookLab','hosted_emulator_only':True,'physical_device_qualified':False,'release_qualified':False,'visual_approved':False}
 def main():
- p=argparse.ArgumentParser();p.add_argument('mode',choices=['run','verify','aggregate','publish-apks','verify-apks']);p.add_argument('--case',choices=CASES);p.add_argument('--out',type=Path,required=True);p.add_argument('--source');p.add_argument('--tree');p.add_argument('--run-id');p.add_argument('--attempt');p.add_argument('--summary',type=Path);p.add_argument('--apks',type=Path);p.add_argument('--selected-json');a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('mode',choices=['run','verify','aggregate','publish-apks','verify-apks']);p.add_argument('--case',choices=CASES);p.add_argument('--out',type=Path,required=True);p.add_argument('--source');p.add_argument('--tree');p.add_argument('--run-id');p.add_argument('--attempt');p.add_argument('--summary',type=Path);p.add_argument('--apks',type=Path);p.add_argument('--selected-json');p.add_argument('--matrix-phase');p.add_argument('--matrix-cases');p.add_argument('--matrix-result');a=p.parse_args()
  try:
   selected=None
   if a.selected_json is not None:
-   require(a.mode=='aggregate','selection only allowed for aggregate');rows=json.loads(a.selected_json)
-   require(isinstance(rows,list) and rows and all(isinstance(row,dict) and set(row)=={'case','api'} and row['case'] in CASES and row['api']==CASES[row['case']][0] for row in rows),'selected case configuration drift');selected=[row['case'] for row in rows]
+   require(a.mode=='aggregate','selection only allowed for aggregate');selected=selected_matrix(a.selected_json)
+  if any(x is not None for x in (a.matrix_phase,a.matrix_cases,a.matrix_result)):
+   require(a.mode=='aggregate' and selected is not None and a.matrix_phase is not None and a.matrix_cases is not None and a.matrix_result is not None,'incomplete matrix stage proof')
+   matrix=selected_matrix(a.matrix_cases,allow_empty=True) if a.matrix_cases else selected
+   verify_partition(selected,matrix,a.matrix_phase,a.matrix_result)
   external=any(x is not None for x in (a.source,a.tree,a.run_id,a.attempt,a.summary))
   if a.mode=='publish-apks':require(a.case is None and a.apks is None and not external,'build publication arguments refused');publish_apks(a.out,n.expected_identity())
   elif a.mode=='verify-apks':

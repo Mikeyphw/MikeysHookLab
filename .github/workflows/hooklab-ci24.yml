@@ -37,7 +37,9 @@ jobs:
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools'
-      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+      - uses: ./.github/actions/hooklab-sdk-cache
+        with:
+          group: build
       - name: Prepare dependencies for standalone CI24
         id: dependencies
         uses: ./.github/actions/hooklab-dependency-prepare
@@ -69,7 +71,9 @@ jobs:
         with:
           cmdline-tools-version: '15859902'
           packages: 'platform-tools'
-      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+      - uses: ./.github/actions/hooklab-sdk-cache
+        with:
+          group: build
       - name: Restore and verify single-owner snapshot
         uses: ./.github/actions/hooklab-dependency-consume
         with:
