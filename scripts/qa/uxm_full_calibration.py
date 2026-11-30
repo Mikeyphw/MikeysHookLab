@@ -66,7 +66,11 @@ def failure_stack_witness(output,method):
 def instrument(method,out,ident,app_hash,test_hash,case,repeat=None,restoring=False,rotation=None):
     import native_smoke as n
     require(method in PHASES,'Unknown full calibration instrumentation method')
-    require(case in CASES or (method=='fullViewportWitness' and (case in ('initial','restore') or re.fullmatch(r'journey:[a-z0-9][a-z0-9-]{0,80}',case) is not None)),'Unknown full calibration case')
+    neutral=None
+    if case.startswith('neutral:'):
+        from uxm_route_calibration import cases
+        neutral=cases().get(case[8:])
+    require(case in CASES or neutral is not None or (method=='fullViewportWitness' and (case in ('initial','restore') or re.fullmatch(r'journey:[a-z0-9][a-z0-9-]{0,80}',case) is not None)),'Unknown full calibration case')
     require(repeat in (None,'first','second'),'Unknown full calibration repeat')
     # Snapshot and restoration are passive; do not freeze a free display merely
     # to manufacture a matching restoration witness. All acquisition probes and
@@ -75,6 +79,8 @@ def instrument(method,out,ident,app_hash,test_hash,case,repeat=None,restoring=Fa
         require(rotation is None and method=='fullViewportWitness','Passive viewport witness must not mutate rotation')
     elif case in CASES:
         expected=expected_rotation(CASES[case][:2]);require(rotation is None or (type(rotation) is int and rotation==expected),'Calibration case rotation differs');rotation=expected
+    elif neutral is not None:
+        require(type(rotation) is int and rotation==expected_rotation(neutral['viewport']),'Neutral case rotation differs')
     else:
         require(type(rotation) is int and rotation in (0,1),'Missing admitted journey rotation')
     name=TEST+method;output='';rc=None;reason='CHECKPOINT_CLEAR_FAILED'
