@@ -511,11 +511,38 @@
       "parent_id": "UX-M00"
     },
     {
+      "acceptance": "FAILED",
+      "blocker": "PR #43, run 46343959817 attempt 1: fullComposition instrumentation terminal failure; build, browser, adaptive 10/10 and JVM CI24 24/24 passed. Required visual aggregate failed. Exact original/restored viewport evidence preserved.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00",
+        "UX-M00-F06"
+      ],
+      "id": "UX-M00-F07",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Calibration and Native Admission Infrastructure",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "PENDING",
+      "blocker": "HF02 phone compositions passed; HF03 binds landscape natural display sizing and exact original rotation-policy restoration; hosted rail and independent visual/CI24 review pending.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00-F07"
+      ],
+      "id": "UX-M00-F08",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Full-window calibration placement and failure evidence repair",
+      "parent_id": "UX-M00"
+    },
+    {
       "acceptance": "PENDING",
       "blocker": "Not implemented; required reference extensions and native admission remain pending.",
       "counted": true,
       "dependencies": [
-        "UX-M00"
+        "UX-M00-F08"
       ],
       "id": "UX-M01",
       "implementation": "PLANNED",
@@ -699,5 +726,5 @@
   ],
   "repository": "Mikeyphw/MikeysHookLab",
   "scope": "19 combined UX + modular overlays only; noncounted historical references retained; project-wide denominator unknown",
-  "version": "2.5-UX-M00-F06"
+  "version": "2.7-UX-M00-F08-HF05"
 }

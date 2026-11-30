@@ -21,6 +21,8 @@ def compare_semantics(case,expected,observed,deltas=()):
  index={(x['component'],x['field']):x for x in deltas if x['case']==case};require(len(index)==len([x for x in deltas if x['case']==case]),'duplicate platform delta');used=set();results=[]
  for e,a in zip(expected,observed):
   ident=e['id']
+  from uxm_admission import check_action,check_filter
+  check_action(e,a);check_filter(e['state'],a['state'])
   for field in ('role','label','state','visible','background','radius'):
    v,w=e[field],a[field];ok=(rgb(v)==rgb(w)) if field=='background' else (abs(v-w)<=2 if field=='radius' else v==w)
    if not ok:
@@ -46,7 +48,8 @@ def verify_repeat(first,second,contract):
   require(json_file(first/(k+'.json'))==json_file(second/(k+'.json')),'browser repeat geometry differs '+k);require(ImageChops.difference(image(first/(k+'.png')),image(second/(k+'.png'))).getbbox() is None,'browser repeat pixels differ '+k)
  return a
 def normalize_native(png,geometry,viewport):
- raw=image(png);d=geometry['density'];b=geometry['insets_px'];require(type(d) in (int,float) and d==int(d) and 1<=d<=4 and len(b)==4 and all(type(v) is int and v>=0 for v in b),'invalid measured density/insets');l,t,r,bottom=b;box=(l,t,raw.width-r,raw.height-bottom);require(box[2]-l==viewport[0]*d and box[3]-t==viewport[1]*d,'native content viewport mismatch; no resize-to-fit');return raw,raw.crop(box).resize(tuple(viewport),Image.Resampling.BOX)
+ from uxm_admission import viewport as measured_viewport
+ raw=image(png);box=measured_viewport(list(raw.size),geometry['density'],geometry['insets_px'],list(viewport));return raw,raw.crop(tuple(box)).resize(tuple(viewport),Image.Resampling.BOX)
 def verify_native_case(root,contract,case,browser_folder_path,native_folder_path,identity,apk_hash,test_hash,out):
  a=contract['activation'];spec=a['native_cases'][case];ref=json_file(browser_folder_path/(case+'.json'));native=json_file(native_folder_path/(case+'.json'));receipt=json_file(native_folder_path/(case+'-receipt.json'))
  require(receipt=={**identity,'case':case,'fixture':spec['fixture'],'apk_sha256':apk_hash,'test_apk_sha256':test_hash,'spec_sha256':u.digest(canonical(spec)),'geometry_sha256':sha(native_folder_path/(case+'.json')),'png_sha256':sha(native_folder_path/(case+'.png')),'journey_steps':len(spec['steps']),'status':'PASS_INSTRUMENTATION'},'native case evidence identity drift '+case)

@@ -145,6 +145,163 @@ public final class UxmPlatformCalibrationTest {
             }
         }
     }
+    // The hosted adaptive matrix already establishes the actual rotation through
+    // UiAutomation before the Activity launch. A WindowManager settings readback
+    // alone is not a witness: the emulator launcher can insist on portrait.
+    static int calibrationRotation(){
+        String value=InstrumentationRegistry.getArguments().getString("uxm_calibration_rotation","");
+        if(value.isEmpty())return -1;assertTrue("Invalid calibration rotation",value.equals("0")||value.equals("1"));return Integer.parseInt(value);
+    }
+    static void prepareCalibrationOrientation(int rotation){
+        if(rotation==-1)return;assertTrue(rotation==0||rotation==1);
+        assertTrue("Calibration rotation freeze refused",InstrumentationRegistry.getInstrumentation().getUiAutomation().setRotation(rotation==1
+                ?android.app.UiAutomation.ROTATION_FREEZE_90:android.app.UiAutomation.ROTATION_FREEZE_0));
+    }
+    static void awaitCalibrationOrientation(ActivityScenario<MainActivity> s,int rotation,int[] screen){
+        if(rotation==-1)return;
+        var ins=InstrumentationRegistry.getInstrumentation();View previous=null;int stable=0;
+        for(int i=0;i<50;i++){
+            ins.waitForIdleSync();final View[] observed={null};
+            // Observe only the real resumed MainActivity. Avoid blocking on a
+            // stale ActivityScenario instance while it is being recreated.
+            ins.runOnMainSync(()->{
+                var resumed=androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED);
+                if(resumed.size()!=1)return;android.app.Activity a=resumed.iterator().next();
+                if(!(a instanceof MainActivity)||a.isFinishing()||a.isDestroyed())return;
+                View root=a.getWindow().getDecorView();android.view.Display display=root.getDisplay();if(display==null)return;
+                android.graphics.Point size=new android.graphics.Point();display.getRealSize(size);
+                if(root.isAttachedToWindow()&&root.hasWindowFocus()&&root.isHardwareAccelerated()&&display.getRotation()==rotation
+                    &&a.getResources().getConfiguration().orientation==(rotation==1?android.content.res.Configuration.ORIENTATION_LANDSCAPE:android.content.res.Configuration.ORIENTATION_PORTRAIT)
+                    &&(rotation==1?size.x>size.y:size.x<size.y)&&(screen==null||(size.x==screen[0]&&size.y==screen[1])))observed[0]=root;
+            });
+            stable=observed[0]!=null&&observed[0]==previous?stable+1:observed[0]!=null?1:0;
+            if(stable>=2)return;previous=observed[0];
+            // Bounded reassertion of the same requested orientation; no fallback.
+            if(i==10||i==25){prepareCalibrationOrientation(rotation);stable=0;previous=null;}
+            SystemClock.sleep(200);
+        }
+        throw new AssertionError("Requested calibration Activity orientation not stably observed");
+    }
+    private static JSONObject viewportEvidence(View root,Bitmap screenshot)throws Exception{
+        android.view.WindowInsets in=root.getRootWindowInsets();assertNotNull(in);
+        android.graphics.Insets bars=in.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+        return new JSONObject().put("source",app().getString(R.string.hooklab_build_source))
+                .put("density",root.getResources().getDisplayMetrics().density)
+                .put("rotation",root.getDisplay().getRotation())
+                .put("insets_px",new JSONArray().put(bars.left).put(bars.top).put(bars.right).put(bars.bottom))
+                .put("screen_px",new JSONArray().put(screenshot.getWidth()).put(screenshot.getHeight()))
+                .put("hardware_accelerated",root.isHardwareAccelerated());
+    }
+    @Test public void fullViewportWitness()throws Exception{
+        phase="FULL_VIEWPORT_GUARD";
+        try{
+            guard();var ins=InstrumentationRegistry.getInstrumentation();
+            phase="FULL_VIEWPORT_ORIENTATION";int rotation=calibrationRotation();prepareCalibrationOrientation(rotation);
+            phase="FULL_VIEWPORT_LAUNCH";
+            try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+                phase="FULL_VIEWPORT_ORIENTATION_READY";awaitCalibrationOrientation(s,rotation,null);
+                phase="FULL_VIEWPORT_FRAME";frame(s);
+                phase="FULL_VIEWPORT_CAPTURE";Bitmap b=ins.getUiAutomation().takeScreenshot();assertNotNull(b);
+                try{
+                    JSONObject[] result={null};s.onActivity(a->{try{result[0]=viewportEvidence(a.getWindow().getDecorView(),b);
+                        if(rotation!=-1){assertEquals(rotation,result[0].getInt("rotation"));assertTrue(rotation==1?b.getWidth()>b.getHeight():b.getWidth()<b.getHeight());}
+                    }catch(Exception e){throw new AssertionError(e);}});
+                    phase="FULL_VIEWPORT_WRITE";json("viewport.json",result[0]);
+                }finally{b.recycle();}
+            }
+        }catch(Exception|AssertionError|LinkageError failure){QaFailureEvidence.record(app(),"fullViewportWitness",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
+    }
+    /** Neutral full-screen composition. Never a product screenshot or admitted route. */
+    private static final class Composition extends View {
+        final int w,h;final boolean rail;final float d;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);final int[] colors;
+        Composition(Context a,int w,int h,String theme){super(a);this.w=w;this.h=h;d=getResources().getDisplayMetrics().density;rail=w>=600;
+            String[] c=theme.equals("dark")?new String[]{"#111318","#191c23","#232730","#343943","#e8eaf0","#a7afbf","#bed0ff","#172b52","#9bd7b0","#f4ca87","#ffb4ab"}:new String[]{"#f7f8fc","#ffffff","#e9edf5","#d7dce6","#1b2331","#536073","#315b9c","#ffffff","#256b42","#805100","#9c302c"};colors=new int[c.length];for(int i=0;i<c.length;i++)colors[i]=Color.parseColor(c[i]);
+        }
+        void box(Canvas a,float l,float t,float r,float b,float radius,int color){p.setStyle(Paint.Style.FILL);p.setColor(colors[color]);a.drawRoundRect(l,t,r,b,radius,radius,p);}
+        void text(Canvas a,String label,float x,float y,float sp,int color,boolean bold){p.setStyle(Paint.Style.FILL);p.setColor(colors[color]);p.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));p.setTextSize(sp);a.drawText(label,x,y,p);}
+        void icon(Canvas a,float x,float y){p.setColor(colors[6]);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);a.drawRoundRect(x,y,x+18,y+18,3,3,p);a.drawLine(x+4,y+9,x+14,y+9,p);a.drawLine(x+9,y+4,x+9,y+14,p);p.setStyle(Paint.Style.FILL);}
+        @Override protected void onDraw(Canvas a){assertTrue(a.isHardwareAccelerated());a.save();a.scale(d,d);float x=rail?88:0,r=w-16;
+            box(a,0,0,w,h,0,0);box(a,x,0,w,64,0,1);icon(a,x+20,22);text(a,"Neutral route",x+52,40,20,4,true);
+            text(a,"Neutral composition",x+16,104,27,4,true);text(a,"Calibration only · 11 sp",x+16,126,11,5,false);
+            box(a,x+16,146,r,198,22,2);icon(a,x+30,163);text(a,"Search sample",x+60,178,15,5,false);
+            for(int i=0;i<3;i++){float top=214+i*104;box(a,x+16,top,r,top+92,16,1);icon(a,x+30,top+16);text(a,"Example item "+(i+1),x+60,top+30,15,4,true);text(a,"Wrapped secondary line",x+30,top+53,13,5,false);text(a,"Second line · mixed weights",x+30,top+73,11,5,false);}
+            box(a,x+16,534,r,596,14,2);text(a,"Confirmed",x+30,558,15,8,true);text(a,"Pending",x+30,580,13,9,false);
+            box(a,x+16,612,r,660,16,6);text(a,"Review sample",x+30,643,15,7,true);
+            if(rail){box(a,0,0,88,h,0,1);for(int i=0;i<4;i++){icon(a,35,90+i*88);text(a,"Tab "+(i+1),26,126+i*88,11,5,false);}}
+            else {box(a,0,h-56,w,h,0,1);for(int i=0;i<4;i++){float q=(i+.5f)*w/4;icon(a,q-9,h-48);text(a,"Tab "+(i+1),q-14,h-13,11,5,false);}}
+            a.restore();
+        }
+    }
+    private static int[] ints(JSONArray values,int count)throws Exception{
+        assertEquals(count,values.length());int[] result=new int[count];
+        for(int i=0;i<count;i++)result[i]=values.getInt(i);
+        return result;
+    }
+    private static int[] windowInsets(View root){
+        android.view.WindowInsets in=root.getRootWindowInsets();assertNotNull("Missing window insets",in);
+        android.graphics.Insets bars=in.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+        return new int[]{bars.left,bars.top,bars.right,bars.bottom};
+    }
+    private static boolean placementReady(View root,View fixture,int[] bounds){
+        if(fixture==null||fixture.getParent()!=root||!fixture.isAttachedToWindow()||!fixture.isShown()||!fixture.isHardwareAccelerated()||!fixture.isLaidOut()||fixture.isLayoutRequested())return false;
+        int[] p=new int[2];fixture.getLocationOnScreen(p);Rect visible=new Rect();
+        return p[0]==bounds[0]&&p[1]==bounds[1]&&fixture.getWidth()==bounds[2]-bounds[0]&&fixture.getHeight()==bounds[3]-bounds[1]
+            &&fixture.getGlobalVisibleRect(visible)&&visible.width()==fixture.getWidth()&&visible.height()==fixture.getHeight();
+    }
+    @Test public void fullComposition()throws Exception{
+        phase="FULL_COMPOSITION_GUARD";
+        try{guard();captureFullComposition();}
+        catch(Exception|AssertionError|LinkageError failure){QaFailureEvidence.record(app(),"fullComposition",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
+    }
+    private void captureFullComposition()throws Exception{
+        phase="FULL_COMPOSITION_SPEC";
+        JSONObject spec=new JSONObject(QaFixtureInput.readUtf8(new File(folder(),"full-spec.json")));
+        int w=spec.getInt("width"),h=spec.getInt("height");String theme=spec.getString("theme");
+        assertTrue((w==320&&h==720)||(w==360&&h==800)||(w==390&&h==844)||(w==1024&&h==844));assertTrue(theme.equals("dark")||theme.equals("light"));
+        int[] screen=ints(spec.getJSONArray("screen_px"),2),insets=ints(spec.getJSONArray("insets_px"),4);
+        int rotation=spec.getInt("rotation");assertEquals(w>h?1:0,rotation);assertEquals("Runner and fixture rotation differ",rotation,calibrationRotation());
+        int[] bounds=FullViewportPlacement.bounds(screen,insets,w*2,h*2);
+        var ins=InstrumentationRegistry.getInstrumentation();phase="FULL_COMPOSITION_ORIENTATION";prepareCalibrationOrientation(rotation);
+        phase="FULL_COMPOSITION_LAUNCH";
+        try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+            phase="FULL_COMPOSITION_ORIENTATION_READY";awaitCalibrationOrientation(s,rotation,screen);
+            phase="FULL_COMPOSITION_INITIAL_FRAME";frame(s);
+            final Composition[] fixture={null};
+            try{
+                phase="FULL_COMPOSITION_ATTACH";
+                s.onActivity(a->{
+                    View root=a.getWindow().getDecorView();assertTrue("Expected FrameLayout decor",root instanceof FrameLayout);
+                    assertEquals("Orientation changed after viewport witness",rotation,root.getDisplay().getRotation());
+                    assertArrayEquals("Insets changed after viewport witness",insets,windowInsets(root));
+                    FrameLayout parent=(FrameLayout)root;int[] p=new int[2];parent.getLocationOnScreen(p);
+                    int[] margin=FullViewportPlacement.margins(bounds,p,new int[]{parent.getPaddingLeft(),parent.getPaddingTop(),parent.getPaddingRight(),parent.getPaddingBottom()},parent.getWidth(),parent.getHeight());
+                    Composition c=new Composition(a,w,h,theme);assertEquals(2f,c.d,0f);
+                    FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w*2,h*2,Gravity.TOP|Gravity.LEFT);
+                    lp.leftMargin=margin[0];lp.topMargin=margin[1];parent.addView(c,lp);fixture[0]=c;c.bringToFront();c.requestLayout();c.invalidate();
+                });
+                // The content frame can be smaller or padded differently from the real window.
+                // Use the measured decor host, then require the exact actual laid-out visible rectangle.
+                phase="FULL_COMPOSITION_LAYOUT";ready(s,root->placementReady(root,fixture[0],bounds));
+                phase="FULL_COMPOSITION_FRAME";frame(s);
+                phase="FULL_COMPOSITION_CAPTURE";Bitmap b=ins.getUiAutomation().takeScreenshot();assertNotNull(b);
+                try{
+                    phase="FULL_COMPOSITION_GEOMETRY";JSONObject[] result={null};
+                    s.onActivity(a->{try{
+                        View root=a.getWindow().getDecorView(),v=fixture[0];JSONObject info=viewportEvidence(root,b);
+                        assertEquals("Screen width changed",screen[0],b.getWidth());assertEquals("Screen height changed",screen[1],b.getHeight());
+                        assertEquals("Orientation changed at capture",rotation,info.getInt("rotation"));
+                        assertArrayEquals("Insets changed at capture",insets,ints(info.getJSONArray("insets_px"),4));
+                        assertTrue("Fixture clipped or displaced",placementReady(root,v,bounds));
+                        int[] p=new int[2];v.getLocationOnScreen(p);
+                        result[0]=info.put("fixture","neutral-full-composition-v1").put("viewport",new JSONArray().put(w).put(h)).put("theme",theme).put("bounds_px",new JSONArray().put(p[0]).put(p[1]).put(p[0]+v.getWidth()).put(p[1]+v.getHeight()));
+                    }catch(Exception e){throw new AssertionError(e);}});
+                    phase="FULL_COMPOSITION_WRITE";png("full.png",b);json("full.json",result[0]);
+                }finally{b.recycle();}
+            }finally{
+                if(fixture[0]!=null)s.onActivity(a->{if(fixture[0].getParent() instanceof ViewGroup)((ViewGroup)fixture[0].getParent()).removeView(fixture[0]);});
+            }
+        }
+    }
     private interface Action{void run()throws Exception;}
     private void timed(Map<String,JSONArray> data,int sample,String name,ActivityScenario<MainActivity> s,Action a,Ready destination)throws Exception{
         String key="PERF_"+sample+"_"+name.replace('-','_').toUpperCase(java.util.Locale.ROOT);

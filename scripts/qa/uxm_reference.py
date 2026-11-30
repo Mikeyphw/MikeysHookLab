@@ -1,7 +1,6 @@
 """Exercise frozen HTML via real browser interactions and capture measured evidence."""
 import argparse,json
 from pathlib import Path
-from playwright.sync_api import sync_playwright,expect
 import uxm_contract as contract
 from qualification import canonical
 ROOT=Path(__file__).resolve().parents[2];DESIGN=ROOT/'design/hooklab/03_UXM'
@@ -23,7 +22,10 @@ for(const e of nodes){const r=e.getBoundingClientRect(),s=getComputedStyle(e);
 }return {viewport:[innerWidth,innerHeight],theme:document.documentElement.dataset.theme||document.body.dataset.theme||'',components:out,overflow:document.documentElement.scrollWidth>innerWidth};
 }'''
 def exercise(page,case):
+ from playwright.sync_api import expect
+ from uxm_admission import browser_step
  for i,step in enumerate(case['steps']):
+  browser_step(step)
   el=page.locator(step['selector']);op=step['op']
   try:
    if op=='click':el.click()
@@ -45,6 +47,7 @@ def exercise(page,case):
    else:raise ValueError('unknown operation '+op)
   except Exception as exc:raise RuntimeError(f'{case["id"]} step {i}: {step}') from exc
 def capture(out,executable=None,only=None):
+ from playwright.sync_api import sync_playwright,expect
  out.mkdir(parents=True,exist_ok=False);data_contract=contract.validate();cases=data_contract['cases'];records=[]
  with sync_playwright() as p:
   browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox'])

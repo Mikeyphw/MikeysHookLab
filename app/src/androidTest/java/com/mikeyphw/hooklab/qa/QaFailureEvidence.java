@@ -15,7 +15,7 @@ import java.util.Set;
 public final class QaFailureEvidence {
     private QaFailureEvidence() { }
     private static final String[] CHECKS={"TouchTargetSizeCheck","TextContrastCheck","DuplicateSpeakableTextCheck","SpeakableTextPresentCheck","RedundantDescriptionCheck","EditableContentDescCheck","ClickableSpanCheck","ImageContrastCheck","TraversalOrderCheck","AccessibilityViewCheckException"};
-    private static final Set<String> TESTS=new LinkedHashSet<>(java.util.Arrays.asList("adaptiveJourney","boundedTimelinePerformance","connectedCommandsStaleCallbackAndClock","realModuleScreensAndExplicitProvider","pairedSwatches","realActivityPerformance"));
+    private static final Set<String> TESTS=new LinkedHashSet<>(java.util.Arrays.asList("adaptiveJourney","boundedTimelinePerformance","connectedCommandsStaleCallbackAndClock","realModuleScreensAndExplicitProvider","pairedSwatches","realActivityPerformance","fullViewportWitness","fullComposition"));
     public static void record(Context context,String test,String phase,Throwable failure){
         try{
             if(!TESTS.contains(test)||!phase.matches("[A-Z0-9_]{1,64}"))return;

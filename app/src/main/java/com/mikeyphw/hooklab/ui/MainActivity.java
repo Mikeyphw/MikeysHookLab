@@ -262,6 +262,8 @@ public final class MainActivity extends AppCompatActivity {
         labels.addView(text(title,DesignTokens.ROW_SP));labels.addView(muted(detail,13));navigationRow.addView(labels,stackActions()?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
         labels.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);navigationRow.setContentDescription(title+", "+detail+", "+android.text.TextUtils.join(", ",new java.util.TreeSet<>(packages)));
         navigationRow.setTag("r02:open:"+key);
+        navigationRow.setTag(R.id.hooklab_uxm_identity,"uxm:legacy-group:"+key);
+        navigationRow.setTag(R.id.hooklab_uxm_action,"open:legacy-group:"+key);
         FlatUi.actionRow(navigationRow,open);navigationRow.setMinimumHeight(dp(DesignTokens.ROW_DP));line.addView(navigationRow,new LinearLayout.LayoutParams(0,-2,1));
         if(expand!=null){
             android.widget.ImageButton chevron=new android.widget.ImageButton(this);
@@ -283,6 +285,9 @@ public final class MainActivity extends AppCompatActivity {
         chip.setCheckable(true);
         FlatUi.chip(chip);
         chip.setChecked(catalogView == mode);
+        String semanticMode=mode==UI04_GROUPS?"groups":"apps";
+        chip.setTag(R.id.hooklab_uxm_identity,"uxm:legacy-mode:"+semanticMode);
+        chip.setTag(R.id.hooklab_uxm_action,"filter:legacy-"+semanticMode);
         chip.setOnClickListener(v -> {
             if (catalogView == mode) return;
             // An explicit presentation-mode change begins at its header/search,
@@ -354,6 +359,8 @@ public final class MainActivity extends AppCompatActivity {
         android.widget.EditText search = new android.widget.EditText(this);
         catalogSearch=search;
         search.setId(R.id.hooklab_catalog_search);
+        search.setTag(R.id.hooklab_uxm_identity,"uxm:legacy-search");
+        search.setTag(R.id.hooklab_uxm_action,"edit:legacy-search");
         search.setFocusableInTouchMode(true);
         search.setSingleLine(true);
         search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});
@@ -829,7 +836,8 @@ public final class MainActivity extends AppCompatActivity {
     private final Runnable frameworkObserver = () -> stateStore.refresh();
 
     @Override public void onCreate(Bundle state) {
-        appearance = getSharedPreferences("appearance", MODE_PRIVATE);
+        environment = UiEnvironmentFactory.create((HookLabApp) getApplication());
+        appearance = environment.appearance();
         int night = appearance.getInt("night", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
         if (night == THEME_AMOLED) {
             setTheme(R.style.Theme_HookLab_Amoled);
@@ -843,7 +851,6 @@ public final class MainActivity extends AppCompatActivity {
             try { DynamicColors.applyToActivityIfAvailable(this); }
             catch (RuntimeException ignored) { /* Fallback to packaged Material 3 palette. */ }
         }
-        environment = UiEnvironmentFactory.create((HookLabApp) getApplication());
         // These are the catalog target packages declared individually in the manifest.
         icons=new AppIconProvider(this,new HashSet<>(java.util.Arrays.asList("br.art.code.meucronogramacapilar","com.machiav3lli.fdroid","com.looker.droidify","com.fugo.wowsolitaire","com.openai.chatgpt")));
         diagnosticState=new androidx.lifecycle.ViewModelProvider(this).get(DiagnosticWorkspaceState.class);

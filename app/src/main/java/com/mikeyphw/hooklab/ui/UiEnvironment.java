@@ -61,6 +61,7 @@ class UiEnvironment {
                     }
                 }) && expected == currentService();
     }
+    SharedPreferences appearance() { return app.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE); }
     List<TweakEngine.Entry<HookContext>> entries() { return TweakCatalog.entries(); }
     List<TweakSpec> all() {
         List<TweakSpec> result = new ArrayList<>();

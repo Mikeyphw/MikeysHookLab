@@ -30,6 +30,8 @@ def validate(root=ROOT):
  ids=[c['id'] for c in cases];require(len(set(ids))==len(ids) and all(KEY.fullmatch(x) for x in ids),'invalid case identity');require([s['id'] for s in semantic]==ids,'semantic roster order drift')
  for c,s in zip(cases,semantic):
   require(c['owner'] in OWNERS and c['steps'] and c['viewport']==s['viewport'] and c['theme']==s['theme'],'case fixture drift '+c['id'])
+  from uxm_admission import browser_step
+  for step in c['steps']:browser_step(step)
   components=s['components'];require(components and len({x['id'] for x in components})==len(components),'missing/duplicate component IDs '+c['id'])
  require(len({e['id'] for e in extensions})==len(extensions) and all(e['owner'] in (*OWNERS,'MOD-05') and e['state']=='PENDING_REFERENCE' for e in extensions),'extension roster drift')
  a=load(root,REL+'activation.json');d=load(root,REL+'platform-deltas.json')
@@ -47,7 +49,9 @@ def validate(root=ROOT):
  require(d['schema']=='hooklab.uxm.platform-deltas.v1' and set(d)=={'schema','global_rules','approved_case_deltas','raster_limits'},'invalid platform delta ledger')
  for c in a['native_cases'].values():
   require(set(c)=={'fixture','steps','viewport','theme','environment','region_bounds','capture_root'} and c['fixture'] and c['steps'],'native journey missing')
-  require(isinstance(c['steps'],list) and all(type(s) is dict and s.get('op') in ('click','text','check','expect','back','recreate') for s in c['steps']),'invalid native journey operation')
+  from uxm_admission import native_step,FIXTURES
+  require(c['fixture'] in FIXTURES and type(c['steps']) is list,'invalid native fixture/steps')
+  for step in c['steps']:native_step(step)
  raster={}
  for row in d['raster_limits']:
   require(set(row)=={'case','region','ssim_min','changed_pixel_max','calibration','sha256','review'} and row['case'] in expected and row['review'],'unreviewed raster limit')
