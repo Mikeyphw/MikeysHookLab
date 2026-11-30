@@ -512,10 +512,25 @@
     },
     {
       "acceptance": "PENDING",
+      "blocker": "Fresh full-viewport calibration, isolated fixture readback, hosted Android and independent CI24 required; no UX-M01 admission, visual approval, physical or release claim.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00",
+        "UX-M00-F06"
+      ],
+      "id": "UX-M00-F07",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Calibration and Native Admission Infrastructure",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "PENDING",
       "blocker": "Not implemented; required reference extensions and native admission remain pending.",
       "counted": true,
       "dependencies": [
-        "UX-M00"
+        "UX-M00",
+        "UX-M00-F07"
       ],
       "id": "UX-M01",
       "implementation": "PLANNED",
@@ -699,5 +714,5 @@
   ],
   "repository": "Mikeyphw/MikeysHookLab",
   "scope": "19 combined UX + modular overlays only; noncounted historical references retained; project-wide denominator unknown",
-  "version": "2.5-UX-M00-F06"
+  "version": "2.6-UX-M00-F07"
 }

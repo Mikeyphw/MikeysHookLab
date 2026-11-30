@@ -1,0 +1,230 @@
+{
+  "schema": "hooklab.uxm.f07.shell-review.v1",
+  "approval": "PENDING_REVIEW",
+  "native_admission": false,
+  "cases": [
+    {
+      "id": "shell-phone",
+      "owner": "UX-M01",
+      "viewport": [
+        390,
+        844
+      ],
+      "theme": "dark",
+      "steps": [
+        {
+          "op": "click",
+          "selector": "[data-action=\"nav:home\"]:visible"
+        },
+        {
+          "op": "expect",
+          "selector": "#content h1",
+          "text": "Home"
+        },
+        {
+          "op": "click",
+          "selector": "[data-action=\"repository\"]:visible"
+        },
+        {
+          "op": "expect",
+          "selector": "#content h1",
+          "text": "Repository"
+        },
+        {
+          "op": "click",
+          "selector": "[data-action=\"back\"]:visible"
+        },
+        {
+          "op": "expect",
+          "selector": "#content h1",
+          "text": "Home"
+        },
+        {
+          "op": "click",
+          "selector": "[data-action=\"nav:modules\"]:visible"
+        },
+        {
+          "op": "expect",
+          "selector": "#content h1",
+          "text": "Modules"
+        },
+        {
+          "op": "click",
+          "selector": "[data-action=\"nav:apps\"]:visible"
+        },
+        {
+          "op": "expect",
+          "selector": "#content h1",
+          "text": "Apps"
+        },
+        {
+          "op": "click",
+          "selector": "[data-action=\"nav:settings\"]:visible"
+        },
+        {
+          "op": "expect",
+          "selector": "#content h1",
+          "text": "Settings"
+        },
+        {
+          "op": "click",
+          "selector": "[data-action=\"nav:modules\"]:visible"
+        },
+        {
+          "op": "expect",
+          "selector": "#content h1",
+          "text": "Modules"
+        }
+      ]
+    },
+    {
+      "id": "shell-rail",
+      "owner": "UX-M01",
+      "viewport": [
+        1024,
+        844
+      ],
+      "theme": "dark",
+      "steps": [
+        {
+          "op": "click",
+          "selector": "[data-action=\"nav:home\"]:visible"
+        },
+        {
+          "op": "expect",
+          "selector": "#content h1",
+          "text": "Home"
+        },
+        {
+          "op": "click",
+          "selector": "[data-action=\"repository\"]:visible"
+        },
+        {
+          "op": "expect",
+          "selector": "#content h1",
+          "text": "Repository"
+        },
+        {
+          "op": "click",
+          "selector": "[data-action=\"back\"]:visible"
+        },
+        {
+          "op": "expect",
+          "selector": "#content h1",
+          "text": "Home"
+        },
+        {
+          "op": "click",
+          "selector": "[data-action=\"nav:modules\"]:visible"
+        },
+        {
+          "op": "expect",
+          "selector": "#content h1",
+          "text": "Modules"
+        },
+        {
+          "op": "click",
+          "selector": "[data-action=\"nav:apps\"]:visible"
+        },
+        {
+          "op": "expect",
+          "selector": "#content h1",
+          "text": "Apps"
+        },
+        {
+          "op": "click",
+          "selector": "[data-action=\"nav:settings\"]:visible"
+        },
+        {
+          "op": "expect",
+          "selector": "#content h1",
+          "text": "Settings"
+        },
+        {
+          "op": "click",
+          "selector": "[data-action=\"nav:modules\"]:visible"
+        },
+        {
+          "op": "expect",
+          "selector": "#content h1",
+          "text": "Modules"
+        }
+      ]
+    },
+    {
+      "id": "shell-compact-return",
+      "owner": "UX-M01",
+      "viewport": [
+        320,
+        720
+      ],
+      "theme": "dark",
+      "steps": [
+        {
+          "op": "fill",
+          "selector": "#search",
+          "value": "ObtainX"
+        },
+        {
+          "op": "click",
+          "selector": "[data-action=\"module:obtainx\"]:visible"
+        },
+        {
+          "op": "expect",
+          "selector": "#content h1",
+          "text": "ObtainX integration"
+        },
+        {
+          "op": "click",
+          "selector": "[data-action=\"back\"]:visible"
+        },
+        {
+          "op": "expect",
+          "selector": "#content h1",
+          "text": "Modules"
+        },
+        {
+          "op": "expect",
+          "selector": "#search",
+          "value": "ObtainX"
+        }
+      ]
+    },
+    {
+      "id": "shell-short-search",
+      "owner": "UX-M01",
+      "viewport": [
+        360,
+        500
+      ],
+      "theme": "dark",
+      "steps": [
+        {
+          "op": "fill",
+          "selector": "#search",
+          "value": "Word Master"
+        },
+        {
+          "op": "expect",
+          "selector": "#search",
+          "focused": true
+        },
+        {
+          "op": "expect",
+          "selector": "#results [data-action=\"module:chatgpt\"]",
+          "count": 0
+        },
+        {
+          "op": "fill",
+          "selector": "#search",
+          "value": ""
+        },
+        {
+          "op": "expect",
+          "selector": "#results [data-action=\"module:chatgpt\"]",
+          "visible": true
+        }
+      ]
+    }
+  ]
+}

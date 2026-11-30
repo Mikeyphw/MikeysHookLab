@@ -1,0 +1,204 @@
+{
+  "approval": "PENDING_REVIEW",
+  "enforced": false,
+  "operations": {
+    "catalog-open": {
+      "max_ns": 1118923980,
+      "median_ns": 465008276.0,
+      "proposed_cap_ns": 1400000000,
+      "samples_ns": [
+        1118923980,
+        439467677,
+        480240203,
+        675523448,
+        449776349,
+        445904256
+      ],
+      "scope": "Same action, destination, renderer, fixture and measurement only; not an approved budget."
+    },
+    "catalog-recreate": {
+      "max_ns": 293428142,
+      "median_ns": 258863970.0,
+      "proposed_cap_ns": 400000000,
+      "samples_ns": [
+        271770941,
+        293428142,
+        280455156,
+        236385894,
+        206572874,
+        245956999
+      ],
+      "scope": "Same action, destination, renderer, fixture and measurement only; not an approved budget."
+    },
+    "catalog-reopen": {
+      "max_ns": 486584379,
+      "median_ns": 464100996.0,
+      "proposed_cap_ns": 650000000,
+      "samples_ns": [
+        486584379,
+        483910541,
+        463748335,
+        444952753,
+        464453657,
+        450467658
+      ],
+      "scope": "Same action, destination, renderer, fixture and measurement only; not an approved budget."
+    },
+    "diagnostics-open": {
+      "max_ns": 448899073,
+      "median_ns": 446428399.5,
+      "proposed_cap_ns": 600000000,
+      "samples_ns": [
+        448899073,
+        448631980,
+        439074295,
+        445636417,
+        447220382,
+        438954061
+      ],
+      "scope": "Same action, destination, renderer, fixture and measurement only; not an approved budget."
+    },
+    "group-back": {
+      "max_ns": 316806528,
+      "median_ns": 285679471.5,
+      "proposed_cap_ns": 400000000,
+      "samples_ns": [
+        316806528,
+        300487481,
+        284784569,
+        286574374,
+        264032749,
+        269852978
+      ],
+      "scope": "Same action, destination, renderer, fixture and measurement only; not an approved budget."
+    },
+    "group-open": {
+      "max_ns": 762429450,
+      "median_ns": 715265029.5,
+      "proposed_cap_ns": 1000000000,
+      "samples_ns": [
+        762429450,
+        728526433,
+        702003626,
+        732768139,
+        568168151,
+        562363369
+      ],
+      "scope": "Same action, destination, renderer, fixture and measurement only; not an approved budget."
+    },
+    "home-return": {
+      "max_ns": 455693879,
+      "median_ns": 438833253.0,
+      "proposed_cap_ns": 600000000,
+      "samples_ns": [
+        448485157,
+        455693879,
+        438519600,
+        439146906,
+        417320499,
+        434816774
+      ],
+      "scope": "Same action, destination, renderer, fixture and measurement only; not an approved budget."
+    },
+    "launch": {
+      "max_ns": 1740889585,
+      "median_ns": 1160874498.5,
+      "proposed_cap_ns": 2200000000,
+      "samples_ns": [
+        1740889585,
+        880775936,
+        1005884147,
+        1315864850,
+        1342600251,
+        931313749
+      ],
+      "scope": "Same action, destination, renderer, fixture and measurement only; not an approved budget."
+    },
+    "search-clear": {
+      "max_ns": 664878498,
+      "median_ns": 540877040.5,
+      "proposed_cap_ns": 850000000,
+      "samples_ns": [
+        486512827,
+        653959927,
+        549251313,
+        457182466,
+        532502768,
+        664878498
+      ],
+      "scope": "Same action, destination, renderer, fixture and measurement only; not an approved budget."
+    },
+    "search-edit": {
+      "max_ns": 789830822,
+      "median_ns": 484596226.5,
+      "proposed_cap_ns": 1000000000,
+      "samples_ns": [
+        546911883,
+        501966578,
+        429354744,
+        789830822,
+        430423368,
+        467225875
+      ],
+      "scope": "Same action, destination, renderer, fixture and measurement only; not an approved budget."
+    }
+  },
+  "review_sha256": "e4c50f141e3c02994cf9bd761bd723bdfe98c7b077e052df037acfac90edddbb",
+  "rule": "ceil(max(samples_ns)*5/4 / 50000000)*50000000",
+  "runs": [
+    {
+      "app_apk_sha256": "4bfa5be636c4afab2c439bd1d0d27547680514f2058817e8042913bc2381d8c7",
+      "environment": {
+        "abi": "x86_64",
+        "api": "36",
+        "density_dpi": 320,
+        "emulator_version": "sdk-package:37.3.10",
+        "fingerprint": "google/sdk_gphone64_x86_64/emu64xa:16/BE2A.250530.026.F3/13894323:userdebug/dev-keys",
+        "font_scale": 1.0,
+        "gles_backend": "swiftshader",
+        "height_px": 1688,
+        "hwui_renderer": "skiagl",
+        "offline": true,
+        "platform_tools_revision": "37.0.3",
+        "qemu": "1",
+        "renderer_profile": "swiftshader-gles-skiagl-coldboot-v1",
+        "serial": "emulator-5554",
+        "system_image_revision": "7",
+        "width_px": 780
+      },
+      "run_id": "46308502260",
+      "source": "768920cf141dac464fbc759ca75c4a9269b92119",
+      "status": "PASS_TARGETED_HOSTED",
+      "test_apk_sha256": "17cf4044fca999a2ea7ddf0a0c5dd6d91e2929d36d4559365ed719a6bce02234"
+    },
+    {
+      "app_apk_sha256": "04b291471dbb633e46b4e0b925cafe3b42ebffa203374f82bcb706a1b0178dfa",
+      "environment": {
+        "abi": "x86_64",
+        "api": "36",
+        "density_dpi": 320,
+        "emulator_version": "sdk-package:37.3.10",
+        "fingerprint": "google/sdk_gphone64_x86_64/emu64xa:16/BE2A.250530.026.F3/13894323:userdebug/dev-keys",
+        "font_scale": 1.0,
+        "gles_backend": "swiftshader",
+        "height_px": 1688,
+        "hwui_renderer": "skiagl",
+        "offline": true,
+        "platform_tools_revision": "37.0.3",
+        "qemu": "1",
+        "renderer_profile": "swiftshader-gles-skiagl-coldboot-v1",
+        "serial": "emulator-5554",
+        "system_image_revision": "7",
+        "width_px": 780
+      },
+      "run_id": "46311820736",
+      "source": "06e0ac0597f0ce0912c38f64bf7f5717c43756fc",
+      "status": "PASS_TARGETED_HOSTED",
+      "test_apk_sha256": "a7b05240072e2bdf938132457c4968770e534f4c563996019c31557322476439"
+    }
+  ],
+  "schema": "hooklab.uxm.performance-proposal.v1",
+  "source": "06e0ac0597f0ce0912c38f64bf7f5717c43756fc",
+  "tree": "22a7de51b27dc009ad2643c9c7d6187ac60019ea",
+  "unmeasured_routes": "PENDING_MEASUREMENT"
+}

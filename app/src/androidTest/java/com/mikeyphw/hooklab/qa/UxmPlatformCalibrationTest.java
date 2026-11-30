@@ -145,6 +145,52 @@ public final class UxmPlatformCalibrationTest {
             }
         }
     }
+    private static JSONObject viewportEvidence(View root,Bitmap screenshot)throws Exception{
+        android.view.WindowInsets in=root.getRootWindowInsets();assertNotNull(in);
+        android.graphics.Insets bars=in.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
+        return new JSONObject().put("source",app().getString(R.string.hooklab_build_source))
+                .put("density",root.getResources().getDisplayMetrics().density)
+                .put("insets_px",new JSONArray().put(bars.left).put(bars.top).put(bars.right).put(bars.bottom))
+                .put("screen_px",new JSONArray().put(screenshot.getWidth()).put(screenshot.getHeight()))
+                .put("hardware_accelerated",root.isHardwareAccelerated());
+    }
+    @Test public void fullViewportWitness()throws Exception{
+        guard();var ins=InstrumentationRegistry.getInstrumentation();try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+            frame(s);Bitmap b=ins.getUiAutomation().takeScreenshot();assertNotNull(b);try{
+                JSONObject[] result={null};s.onActivity(a->{try{result[0]=viewportEvidence(a.getWindow().getDecorView(),b);}catch(Exception e){throw new AssertionError(e);}});json("viewport.json",result[0]);
+            }finally{b.recycle();}
+        }
+    }
+    /** Neutral full-screen composition. Never a product screenshot or admitted route. */
+    private static final class Composition extends View {
+        final int w,h;final boolean rail;final float d;final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);final int[] colors;
+        Composition(Context a,int w,int h,String theme){super(a);this.w=w;this.h=h;d=getResources().getDisplayMetrics().density;rail=w>=600;
+            String[] c=theme.equals("dark")?new String[]{"#111318","#191c23","#232730","#343943","#e8eaf0","#a7afbf","#bed0ff","#172b52","#9bd7b0","#f4ca87","#ffb4ab"}:new String[]{"#f7f8fc","#ffffff","#e9edf5","#d7dce6","#1b2331","#536073","#315b9c","#ffffff","#256b42","#805100","#9c302c"};colors=new int[c.length];for(int i=0;i<c.length;i++)colors[i]=Color.parseColor(c[i]);
+        }
+        void box(Canvas a,float l,float t,float r,float b,float radius,int color){p.setStyle(Paint.Style.FILL);p.setColor(colors[color]);a.drawRoundRect(l,t,r,b,radius,radius,p);}
+        void text(Canvas a,String label,float x,float y,float sp,int color,boolean bold){p.setStyle(Paint.Style.FILL);p.setColor(colors[color]);p.setTypeface(Typeface.create("sans-serif",bold?Typeface.BOLD:Typeface.NORMAL));p.setTextSize(sp);a.drawText(label,x,y,p);}
+        void icon(Canvas a,float x,float y){p.setColor(colors[6]);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2);a.drawRoundRect(x,y,x+18,y+18,3,3,p);a.drawLine(x+4,y+9,x+14,y+9,p);a.drawLine(x+9,y+4,x+9,y+14,p);p.setStyle(Paint.Style.FILL);}
+        @Override protected void onDraw(Canvas a){assertTrue(a.isHardwareAccelerated());a.save();a.scale(d,d);float x=rail?88:0,r=w-16;
+            box(a,0,0,w,h,0,0);box(a,x,0,w,64,0,1);icon(a,x+20,22);text(a,"Neutral route",x+52,40,20,4,true);
+            text(a,"Neutral composition",x+16,104,27,4,true);text(a,"Calibration only · 11 sp",x+16,126,11,5,false);
+            box(a,x+16,146,r,198,22,2);icon(a,x+30,163);text(a,"Search sample",x+60,178,15,5,false);
+            for(int i=0;i<3;i++){float top=214+i*104;box(a,x+16,top,r,top+92,16,1);icon(a,x+30,top+16);text(a,"Example item "+(i+1),x+60,top+30,15,4,true);text(a,"Wrapped secondary line",x+30,top+53,13,5,false);text(a,"Second line · mixed weights",x+30,top+73,11,5,false);}
+            box(a,x+16,534,r,596,14,2);text(a,"Confirmed",x+30,558,15,8,true);text(a,"Pending",x+30,580,13,9,false);
+            box(a,x+16,612,r,660,16,6);text(a,"Review sample",x+30,643,15,7,true);
+            if(rail){box(a,0,0,88,h,0,1);for(int i=0;i<4;i++){icon(a,35,90+i*88);text(a,"Tab "+(i+1),26,126+i*88,11,5,false);}}
+            else {box(a,0,h-56,w,h,0,1);for(int i=0;i<4;i++){float q=(i+.5f)*w/4;icon(a,q-9,h-48);text(a,"Tab "+(i+1),q-14,h-13,11,5,false);}}
+            a.restore();
+        }
+    }
+    @Test public void fullComposition()throws Exception{
+        guard();JSONObject spec=new JSONObject(java.nio.file.Files.readString(new File(folder(),"full-spec.json").toPath(),StandardCharsets.UTF_8));int w=spec.getInt("width"),h=spec.getInt("height");String theme=spec.getString("theme");assertTrue(w==320||w==360||w==390||w==1024);assertTrue(h==720||h==800||h==844);assertTrue(theme.equals("dark")||theme.equals("light"));
+        var ins=InstrumentationRegistry.getInstrumentation();try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+            frame(s);final Composition[] fixture={null};s.onActivity(a->{View root=a.getWindow().getDecorView();android.graphics.Insets bars=root.getRootWindowInsets().getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());FrameLayout parent=a.findViewById(android.R.id.content);int[] p=new int[2];parent.getLocationOnScreen(p);Composition c=new Composition(a,w,h,theme);assertEquals(2f,c.d,0f);FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(w*2,h*2,Gravity.TOP|Gravity.LEFT);lp.leftMargin=bars.left-p[0];lp.topMargin=bars.top-p[1];parent.addView(c,lp);c.bringToFront();fixture[0]=c;});
+            frame(s);Bitmap b=ins.getUiAutomation().takeScreenshot();assertNotNull(b);try{
+                JSONObject[] result={null};s.onActivity(a->{try{View root=a.getWindow().getDecorView(),v=fixture[0];JSONObject info=viewportEvidence(root,b);JSONArray i=info.getJSONArray("insets_px");int[] p=new int[2];v.getLocationOnScreen(p);assertEquals(i.getInt(0),p[0]);assertEquals(i.getInt(1),p[1]);assertEquals(w*2,b.getWidth()-i.getInt(0)-i.getInt(2));assertEquals(h*2,b.getHeight()-i.getInt(1)-i.getInt(3));Rect visible=new Rect();assertTrue(v.getGlobalVisibleRect(visible));assertEquals(w*2,visible.width());assertEquals(h*2,visible.height());result[0]=info.put("fixture","neutral-full-composition-v1").put("viewport",new JSONArray().put(w).put(h)).put("theme",theme).put("bounds_px",new JSONArray().put(p[0]).put(p[1]).put(p[0]+v.getWidth()).put(p[1]+v.getHeight()));}catch(Exception e){throw new AssertionError(e);}});png("full.png",b);json("full.json",result[0]);
+            }finally{b.recycle();s.onActivity(a->((ViewGroup)fixture[0].getParent()).removeView(fixture[0]));}
+        }
+    }
     private interface Action{void run()throws Exception;}
     private void timed(Map<String,JSONArray> data,int sample,String name,ActivityScenario<MainActivity> s,Action a,Ready destination)throws Exception{
         String key="PERF_"+sample+"_"+name.replace('-','_').toUpperCase(java.util.Locale.ROOT);

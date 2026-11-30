@@ -23,7 +23,9 @@ for(const e of nodes){const r=e.getBoundingClientRect(),s=getComputedStyle(e);
 }return {viewport:[innerWidth,innerHeight],theme:document.documentElement.dataset.theme||document.body.dataset.theme||'',components:out,overflow:document.documentElement.scrollWidth>innerWidth};
 }'''
 def exercise(page,case):
+ from uxm_admission import browser_step
  for i,step in enumerate(case['steps']):
+  browser_step(step)
   el=page.locator(step['selector']);op=step['op']
   try:
    if op=='click':el.click()
