@@ -158,32 +158,86 @@ def natural_size(screen,rotation):
     dimensions=screen[::-1] if rotation%2 else screen
     return f'{dimensions[0]}x{dimensions[1]}'
 
+# WindowManager's override and rotation settings can settle before SystemUI
+# finishes switching its insets provider after a large-screen taskbar transition.
+# Never substitute a newly observed inset for the preimage on restoration.
+DISPLAY_WITNESS_ATTEMPTS=4
+DISPLAY_WITNESS_INTERVAL=1.0
+
+def settled_display_witness(size,rotation,out,ident,app_hash,test_hash,case,observations,expected=None):
+    previous=None;stable=0
+    for attempt in range(DISPLAY_WITNESS_ATTEMPTS):
+        before_size=display_size();before_rotation=rotation_state()
+        require(before_size==size and before_rotation==rotation,'Display state changed before passive witness')
+        current=probe(out,ident,app_hash,test_hash,case,restoring=case=='restore')
+        after_size=display_size();after_rotation=rotation_state()
+        observations.append({'size':list(after_size),'rotation_state':after_rotation,'viewport':current})
+        require(after_size==size and after_rotation==rotation,'Display state changed during passive witness')
+        geometry_ok=natural_size(current['screen_px'],current['rotation'])==(size[1] or size[0])
+        policy_ok=rotation['mode']=='free' or current['rotation']==int(rotation['mode'][-1])
+        match=geometry_ok and policy_ok and (expected is None or current==expected)
+        stable=stable+1 if match and current==previous else int(match)
+        if stable==2:return current
+        previous=current
+        if attempt+1<DISPLAY_WITNESS_ATTEMPTS:time.sleep(DISPLAY_WITNESS_INTERVAL)
+    return None
+
 def display_snapshot(out,ident,app_hash,test_hash):
-    size=display_size();rotation=rotation_state();initial=probe(out,ident,app_hash,test_hash,'initial')
-    require(valid_rotation_state(rotation) and display_size()==size and rotation_state()==rotation,'Initial display state changed during witness')
-    require(natural_size(initial['screen_px'],initial['rotation'])==(size[1] or size[0]),'Initial display size/rotation witness differs')
+    size=display_size();rotation=rotation_state();observations=[]
+    require(valid_rotation_state(rotation),'Invalid initial display rotation policy')
+    initial=settled_display_witness(size,rotation,out,ident,app_hash,test_hash,'initial',observations)
+    require(initial is not None,'Initial display state did not settle; no calibration mutations')
     return {'size':list(size),'rotation_state':rotation,'viewport':initial}
 
 def restore_display(original,out,ident,app_hash,test_hash):
     import native_smoke as n
-    size=tuple(original['size']);rotation=original['rotation_state'];initial=original['viewport'];failures=[];observed_size=None;observed_rotation=None;restored=None;phase='RESTORE_MUTATIONS'
-    try:
-        # Attempt all independent cleanup actions even after a transport fault.
-        # A failed command is never reported as qualified restoration.
-        for name,restore in (('ORIENTATION',lambda:set_rotation(locked_state(initial['rotation']))),('SIZE',lambda:n.adb('shell','wm','size',size[1] or 'reset')),('POLICY',lambda:set_rotation(rotation))):
-            try:restore()
-            except (ValueError,OSError,subprocess.SubprocessError) as failure:failures.append((name,failure))
+    size=tuple(original['size']);rotation=original['rotation_state'];initial=original['viewport'];failures=[];observations=[];observed_size=None;observed_rotation=None;restored=None;phase='RESTORE_MUTATIONS';reset_attempted=False
+    def mutate(name,action):
+        try:action()
+        except (ValueError,OSError,subprocess.SubprocessError) as failure:failures.append((name,failure))
+    def restore_mutations():
+        # Restore natural size BEFORE rotating away from the large display:
+        # otherwise SystemUI can enter portrait while it is still tablet-sized.
+        # Even when the reset or size command fails, attempt orientation/policy
+        # and exact original override independently. No failure is swallowed.
+        mutate('SIZE',lambda:n.adb('shell','wm','size',size[1] or 'reset'))
+        mutate('ORIENTATION',lambda:set_rotation(locked_state(initial['rotation'])))
+        mutate('POLICY',lambda:set_rotation(rotation))
         if failures:raise failures[0][1]
+    try:
+        restore_mutations()
         phase='RESTORE_READBACK';observed_size=display_size();observed_rotation=rotation_state()
         require(observed_size==size and observed_rotation==rotation,'Display override/rotation restoration failed')
-        phase='RESTORE_WITNESS';restored=probe(out,ident,app_hash,test_hash,'restore',restoring=True)
+        phase='RESTORE_WITNESS';restored=settled_display_witness(size,rotation,out,ident,app_hash,test_hash,'restore',observations,initial)
+        # A persistent inset-only/geometry mismatch after stable policy is not
+        # proof of restoration. On this disposable hosted emulator, rebuild the
+        # display override once through its real physical size, then reapply
+        # the exact saved override and policy. No new navigation-mode setting,
+        # raster manipulation, app-data reset or repeat of a failed test.
+        if restored is None and size[1] is not None:
+            reset_attempted=True;phase='RESTORE_RESET';print('UXM_DISPLAY_RESTORE_RECONFIGURE '+canonical({'observations':observations}).decode(),flush=True)
+            # Confirm the intermediate physical display actually settled.
+            # Preserve the exact original override and policy even when the
+            # reset or its passive witness fails; propagate the first fault.
+            physical=(size[0],None);locked=locked_state(initial['rotation'])
+            mutate('RESET_SIZE',lambda:n.adb('shell','wm','size','reset'))
+            mutate('RESET_ORIENTATION',lambda:set_rotation(locked))
+            if not failures:
+                def physical_witness():
+                    require(settled_display_witness(physical,locked,out,ident,app_hash,test_hash,'restore',observations) is not None,'Physical reset display did not settle')
+                mutate('RESET_WITNESS',physical_witness)
+            restore_mutations()
+            phase='RESTORE_RESET_WITNESS';restored=settled_display_witness(size,rotation,out,ident,app_hash,test_hash,'restore',observations,initial)
         observed_size=display_size();observed_rotation=rotation_state()
         require(restored==initial and observed_size==size and observed_rotation==rotation,'Measured display restoration failed')
+        print('UXM_DISPLAY_RESTORED_EXACT',len(observations),'reset='+str(reset_attempted).lower(),flush=True)
         return {'size':list(size),'rotation_state':rotation,'viewport':restored}
     except (ValueError,OSError,subprocess.SubprocessError):
         # Fixed phase IDs and validated state/geometry only; retain the original
         # primary error and do not let diagnostic transport mask it.
-        report={**ident,'schema':'hooklab.uxm.display-restoration-state.v1','status':'FAILED_NOT_APPROVAL','app_apk_sha256':app_hash,'android_test_apk_sha256':test_hash,'phase':phase,'failed_mutations':[name for name,_ in failures],'observed_size':list(observed_size) if observed_size else None,'observed_rotation':observed_rotation,'observed_viewport':restored}
+        if observations:
+            observed_size=tuple(observations[-1]['size']);observed_rotation=observations[-1]['rotation_state'];restored=observations[-1]['viewport']
+        report={**ident,'schema':'hooklab.uxm.display-restoration-state.v1','status':'FAILED_NOT_APPROVAL','app_apk_sha256':app_hash,'android_test_apk_sha256':test_hash,'phase':phase,'failed_mutations':[name for name,_ in failures],'observed_size':list(observed_size) if observed_size else None,'observed_rotation':observed_rotation,'observed_viewport':restored,'observations':observations,'reset_attempted':reset_attempted}
         write(out/'restoration-state.json',report)
         print('UXM_DISPLAY_RESTORATION_STATE '+canonical(report).decode(),file=sys.stderr,flush=True)
         raise

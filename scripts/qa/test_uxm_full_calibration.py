@@ -122,6 +122,8 @@ class FullInstrumentationTests(unittest.TestCase):
         self.clear.assert_not_called();self.run.assert_not_called()
 
 class RestorationTests(unittest.TestCase):
+    def setUp(self):
+        sleeper=patch.object(c.time,'sleep');sleeper.start();self.addCleanup(sleeper.stop)
     def test_original_size_restored_even_if_capture_fails(self):
         for fail_restore in (False,True):
             with self.subTest(fail_restore=fail_restore),tempfile.TemporaryDirectory() as temp,ExitStack() as st:
@@ -129,11 +131,11 @@ class RestorationTests(unittest.TestCase):
                 for name in ('guard','installed_digest'):
                     st.enter_context(patch.object(n,name))
                 st.enter_context(patch.object(n,'expected_identity',return_value=IDENT));st.enter_context(patch.object(n,'one',side_effect=['app','test']));st.enter_context(patch.object(n,'digest',side_effect=[APP,TEST]));adb=st.enter_context(patch.object(n,'adb'))
-                display=st.enter_context(patch.object(c,'display_size',side_effect=[('wrong','wrong')] if fail_restore else [ORIGINAL,ORIGINAL]));st.enter_context(patch.object(c,'display_snapshot',return_value=SNAPSHOT));st.enter_context(patch.object(c,'probe',return_value=INITIAL));st.enter_context(patch.object(c,'configure_viewport',return_value=MEASURED));st.enter_context(patch.object(c,'set_rotation'));st.enter_context(patch.object(c,'rotation_state',return_value=FREE))
+                display=st.enter_context(patch.object(c,'display_size',return_value=('wrong','wrong') if fail_restore else ORIGINAL));st.enter_context(patch.object(c,'display_snapshot',return_value=SNAPSHOT));st.enter_context(patch.object(c,'probe',return_value=INITIAL));st.enter_context(patch.object(c,'configure_viewport',return_value=MEASURED));st.enter_context(patch.object(c,'set_rotation'));st.enter_context(patch.object(c,'rotation_state',return_value=FREE))
                 spec=c.canonical({'width':320,'height':720,'theme':'dark','screen_px':[640,1578],'insets_px':[0,90,0,48],'rotation':0})
                 run=st.enter_context(patch.object(c.subprocess,'run'));st.enter_context(patch.object(c,'pull',return_value=spec));st.enter_context(patch.object(c,'instrument',side_effect=ValueError('original fixture failure')))
                 with self.assertRaisesRegex(ValueError,'original fixture failure'):c.native(out)
-                self.assertEqual(run.call_args.kwargs['input'],spec);adb.assert_any_call('shell','wm','size',ORIGINAL[1]);self.assertEqual(display.call_count,1 if fail_restore else 2)
+                self.assertEqual(run.call_args.kwargs['input'],spec);adb.assert_any_call('shell','wm','size',ORIGINAL[1]);self.assertEqual(display.call_count,1 if fail_restore else 6)
                 self.assertTrue((out/'original.json').exists());self.assertFalse((out/'binding.json').exists());self.assertEqual((out/'restoration-failure.json').exists(),fail_restore)
                 if not fail_restore:self.assertEqual(c.read(out/'original.json'),c.read(out/'restored.json'))
     def test_configure_viewport_uses_actual_insets_and_fails_on_drift(self):
@@ -170,7 +172,7 @@ class RestorationTests(unittest.TestCase):
             original=c.display_snapshot(Path('.'),IDENT,APP,TEST)
             self.assertEqual(original,SNAPSHOT);self.assertEqual(c.restore_display(original,Path('.'),IDENT,APP,TEST),SNAPSHOT)
             self.assertEqual([x.args for x in rot.call_args_list],[(PORTRAIT,),(FREE,)])
-            adb.assert_called_once_with('shell','wm','size',ORIGINAL[1]);probe.assert_any_call(Path('.'),IDENT,APP,TEST,'restore',restoring=True)
+            adb.assert_called_once_with('shell','wm','size',ORIGINAL[1]);probe.assert_any_call(Path('.'),IDENT,APP,TEST,'restore',restoring=True);self.assertEqual(probe.call_count,4)
     def test_restore_attempts_original_rotation_even_if_size_restore_fails(self):
         with tempfile.TemporaryDirectory() as temp,patch.object(c,'set_rotation') as rot,patch.object(n,'adb',side_effect=OSError('size restore failed')),patch.object(c,'probe') as probe,redirect_stderr(io.StringIO()):
             with self.assertRaisesRegex(OSError,'size restore failed'):c.restore_display(SNAPSHOT,Path(temp),IDENT,APP,TEST)
@@ -189,11 +191,69 @@ class RestorationTests(unittest.TestCase):
         with patch.object(n,'adb') as adb,patch.object(c,'rotation_state',return_value=FREE),patch.object(c.time,'sleep'):
             c.set_rotation(FREE);self.assertEqual(adb.call_args_list[-1].args,('shell','settings','put','system','user_rotation','0'))
         self.assertFalse(c.valid_rotation_state({'mode':'lock 1','accelerometer':'1','user':'1'}))
+    def restore_model(self,viewport_sequence,fail_reset=False):
+        """Model real WM transition: logical size and policy are independently read."""
+        state={'size':ORIGINAL,'rotation':FREE};events=[]
+        def adb(*args):
+            value=args[-1];events.append(('size',value))
+            if fail_reset and value=='reset':raise OSError('reset failed')
+            state['size']=(ORIGINAL[0],None if value=='reset' else value)
+        def rotate(value):events.append(('rotation',value));state['rotation']=value
+        def probe(*args,**kwargs):
+            if state['size'][1] is None:return {**INITIAL,'screen_px':[1080,2400]}
+            return next(viewport_sequence)
+        stack=ExitStack();stack.enter_context(patch.object(c,'set_rotation',side_effect=rotate));a=stack.enter_context(patch.object(n,'adb',side_effect=adb));stack.enter_context(patch.object(c,'display_size',side_effect=lambda:state['size']));stack.enter_context(patch.object(c,'rotation_state',side_effect=lambda:state['rotation']));w=stack.enter_context(patch.object(c,'probe',side_effect=probe));return stack,events,state,a,w
     def test_exact_restoration_refuses_changed_orientation_and_insets(self):
-        for restored in ({**INITIAL,'rotation':1},{**INITIAL,'insets_px':[0,91,0,48]}):
-            with self.subTest(restored=restored),tempfile.TemporaryDirectory() as temp,patch.object(c,'set_rotation'),patch.object(n,'adb'),patch.object(c,'display_size',return_value=ORIGINAL),patch.object(c,'rotation_state',return_value=FREE),patch.object(c,'probe',return_value=restored),redirect_stderr(io.StringIO()):
-                with self.assertRaisesRegex(ValueError,'Measured display restoration failed'):c.restore_display(SNAPSHOT,Path(temp),IDENT,APP,TEST)
-                self.assertEqual(c.read(Path(temp)/'restoration-state.json')['observed_viewport'],restored)
+        for restored in ({**INITIAL,'rotation':1},{**INITIAL,'insets_px':[0,90,0,64]}):
+            with self.subTest(restored=restored),tempfile.TemporaryDirectory() as temp,redirect_stderr(io.StringIO()),redirect_stdout(io.StringIO()):
+                stack,events,state,adb,probe=self.restore_model(iter([restored]*8))
+                with stack,self.assertRaisesRegex(ValueError,'Measured display restoration failed'):c.restore_display(SNAPSHOT,Path(temp),IDENT,APP,TEST)
+                report=c.read(Path(temp)/'restoration-state.json');self.assertEqual(report['observed_viewport'],restored);self.assertTrue(report['reset_attempted']);self.assertEqual(len(report['observations']),10);self.assertEqual(probe.call_count,10)
+                self.assertEqual([x.args for x in adb.call_args_list],[('shell','wm','size',ORIGINAL[1]),('shell','wm','size','reset'),('shell','wm','size',ORIGINAL[1])]);self.assertEqual(state,{'size':ORIGINAL,'rotation':FREE})
+    def test_observed_48_to_64_inset_transition_requires_two_exact_witnesses(self):
+        wrong={**INITIAL,'insets_px':[0,90,0,64]}
+        with tempfile.TemporaryDirectory() as temp,patch.object(c,'set_rotation'),patch.object(n,'adb') as adb,patch.object(c,'display_size',return_value=ORIGINAL),patch.object(c,'rotation_state',return_value=FREE),patch.object(c,'probe',side_effect=[wrong,wrong,INITIAL,INITIAL]) as probe,redirect_stdout(io.StringIO()):
+            self.assertEqual(c.restore_display(SNAPSHOT,Path(temp),IDENT,APP,TEST),SNAPSHOT);self.assertEqual(probe.call_count,4);adb.assert_called_once_with('shell','wm','size',ORIGINAL[1]);self.assertEqual(list(Path(temp).iterdir()),[])
+    def test_one_reset_then_exact_saved_geometry_and_policy(self):
+        wrong={**INITIAL,'insets_px':[0,90,0,64]}
+        with tempfile.TemporaryDirectory() as temp,redirect_stdout(io.StringIO()):
+            stack,events,state,adb,probe=self.restore_model(iter([wrong]*4+[INITIAL,INITIAL]))
+            with stack:self.assertEqual(c.restore_display(SNAPSHOT,Path(temp),IDENT,APP,TEST),SNAPSHOT)
+            self.assertEqual(probe.call_count,8);self.assertEqual(events,[('size',ORIGINAL[1]),('rotation',PORTRAIT),('rotation',FREE),('size','reset'),('rotation',PORTRAIT),('size',ORIGINAL[1]),('rotation',PORTRAIT),('rotation',FREE)]);self.assertEqual(state,{'size':ORIGINAL,'rotation':FREE})
+    def test_reset_failure_still_restores_saved_override_and_rotation(self):
+        wrong={**INITIAL,'insets_px':[0,90,0,64]}
+        with tempfile.TemporaryDirectory() as temp,redirect_stderr(io.StringIO()),redirect_stdout(io.StringIO()):
+            stack,events,state,adb,probe=self.restore_model(iter([wrong]*4),fail_reset=True)
+            with stack,self.assertRaisesRegex(OSError,'reset failed'):c.restore_display(SNAPSHOT,Path(temp),IDENT,APP,TEST)
+            self.assertEqual(adb.call_args_list[-1].args,('shell','wm','size',ORIGINAL[1]));self.assertEqual(state,{'size':ORIGINAL,'rotation':FREE});self.assertEqual(c.read(Path(temp)/'restoration-state.json')['failed_mutations'],['RESET_SIZE'])
+    def test_physical_reset_witness_failure_preserves_saved_state(self):
+        wrong={**INITIAL,'insets_px':[0,90,0,64]}
+        with tempfile.TemporaryDirectory() as temp,redirect_stderr(io.StringIO()),redirect_stdout(io.StringIO()):
+            stack,events,state,adb,probe=self.restore_model(iter([wrong]*4))
+            original_probe=probe.side_effect
+            def failure(*args,**kwargs):
+                if state['size'][1] is None:raise ValueError('physical witness refused')
+                return original_probe(*args,**kwargs)
+            probe.side_effect=failure
+            with stack,self.assertRaisesRegex(ValueError,'physical witness refused'):c.restore_display(SNAPSHOT,Path(temp),IDENT,APP,TEST)
+            self.assertEqual(state,{'size':ORIGINAL,'rotation':FREE});self.assertEqual(c.read(Path(temp)/'restoration-state.json')['failed_mutations'],['RESET_WITNESS'])
+    def test_restore_does_not_retry_failed_instrumentation_or_changed_policy(self):
+        for changed in (False,True):
+            with self.subTest(changed=changed),tempfile.TemporaryDirectory() as temp,patch.object(c,'set_rotation'),patch.object(n,'adb') as adb,patch.object(c,'display_size',return_value=ORIGINAL),patch.object(c,'rotation_state',side_effect=[FREE,LANDSCAPE] if changed else None,return_value=FREE),patch.object(c,'probe',side_effect=ValueError('test refused')) as probe,redirect_stderr(io.StringIO()):
+                with self.assertRaises(ValueError):c.restore_display(SNAPSHOT,Path(temp),IDENT,APP,TEST)
+                self.assertEqual(probe.call_count,0 if changed else 1);self.assertEqual(adb.call_count,1);self.assertFalse(c.read(Path(temp)/'restoration-state.json')['reset_attempted'])
+    def test_initial_witness_is_stable_and_never_mutates(self):
+        wrong={**INITIAL,'insets_px':[0,90,0,64]}
+        with patch.object(c,'display_size',return_value=ORIGINAL),patch.object(c,'rotation_state',return_value=FREE),patch.object(c,'probe',side_effect=[wrong,INITIAL,INITIAL]) as probe,patch.object(n,'adb') as adb:
+            self.assertEqual(c.display_snapshot(Path('.'),IDENT,APP,TEST),SNAPSHOT);self.assertEqual(probe.call_count,3);adb.assert_not_called()
+        with patch.object(c,'display_size',return_value=ORIGINAL),patch.object(c,'rotation_state',return_value=FREE),patch.object(c,'probe',side_effect=[INITIAL,wrong,INITIAL,wrong]),patch.object(n,'adb') as adb:
+            with self.assertRaisesRegex(ValueError,'did not settle'):c.display_snapshot(Path('.'),IDENT,APP,TEST)
+            adb.assert_not_called()
+    def test_no_override_does_not_invent_a_recovery_size(self):
+        physical=('780x1688',None);original={**SNAPSHOT,'size':list(physical)};wrong={**INITIAL,'insets_px':[0,90,0,64]}
+        with tempfile.TemporaryDirectory() as temp,patch.object(c,'set_rotation'),patch.object(n,'adb') as adb,patch.object(c,'display_size',return_value=physical),patch.object(c,'rotation_state',return_value=FREE),patch.object(c,'probe',return_value=wrong),redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(ValueError,'Measured display restoration failed'):c.restore_display(original,Path(temp),IDENT,APP,TEST)
+            adb.assert_called_once_with('shell','wm','size','reset');self.assertFalse(c.read(Path(temp)/'restoration-state.json')['reset_attempted'])
     def test_locked_landscape_restore_uses_original_rotation_and_natural_size(self):
         original={'size':list(ORIGINAL),'rotation_state':LANDSCAPE,'viewport':{**INITIAL,'screen_px':[1688,780],'rotation':1}}
         with patch.object(c,'set_rotation') as rot,patch.object(n,'adb') as adb,patch.object(c,'display_size',return_value=ORIGINAL),patch.object(c,'rotation_state',return_value=LANDSCAPE),patch.object(c,'probe',return_value=original['viewport']):
@@ -301,7 +361,7 @@ with tempfile.TemporaryDirectory() as folder:
         assert not out.exists()
 suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(cls) for cls in (tests.FullInstrumentationTests, tests.RestorationTests, tests.PurePlacementTests))
 result = unittest.TextTestRunner(verbosity=2).run(suite)
-assert result.wasSuccessful() and result.testsRun == 24
+assert result.wasSuccessful() and result.testsRun == 31
 print('NATIVE_WITHOUT_PLAYWRIGHT_PASS', flush=True)
 """
         run = subprocess.run([sys.executable, '-B', '-c', script], cwd=Path(__file__).resolve().parent,
