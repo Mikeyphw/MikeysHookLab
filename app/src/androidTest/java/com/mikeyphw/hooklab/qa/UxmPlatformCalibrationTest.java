@@ -150,6 +150,7 @@ public final class UxmPlatformCalibrationTest {
         android.graphics.Insets bars=in.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
         return new JSONObject().put("source",app().getString(R.string.hooklab_build_source))
                 .put("density",root.getResources().getDisplayMetrics().density)
+                .put("rotation",root.getDisplay().getRotation())
                 .put("insets_px",new JSONArray().put(bars.left).put(bars.top).put(bars.right).put(bars.bottom))
                 .put("screen_px",new JSONArray().put(screenshot.getWidth()).put(screenshot.getHeight()))
                 .put("hardware_accelerated",root.isHardwareAccelerated());
@@ -217,6 +218,7 @@ public final class UxmPlatformCalibrationTest {
         int w=spec.getInt("width"),h=spec.getInt("height");String theme=spec.getString("theme");
         assertTrue((w==320&&h==720)||(w==360&&h==800)||(w==390&&h==844)||(w==1024&&h==844));assertTrue(theme.equals("dark")||theme.equals("light"));
         int[] screen=ints(spec.getJSONArray("screen_px"),2),insets=ints(spec.getJSONArray("insets_px"),4);
+        int rotation=spec.getInt("rotation");assertEquals(w>h?1:0,rotation);
         int[] bounds=FullViewportPlacement.bounds(screen,insets,w*2,h*2);
         var ins=InstrumentationRegistry.getInstrumentation();phase="FULL_COMPOSITION_LAUNCH";
         try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
@@ -226,6 +228,7 @@ public final class UxmPlatformCalibrationTest {
                 phase="FULL_COMPOSITION_ATTACH";
                 s.onActivity(a->{
                     View root=a.getWindow().getDecorView();assertTrue("Expected FrameLayout decor",root instanceof FrameLayout);
+                    assertEquals("Orientation changed after viewport witness",rotation,root.getDisplay().getRotation());
                     assertArrayEquals("Insets changed after viewport witness",insets,windowInsets(root));
                     FrameLayout parent=(FrameLayout)root;int[] p=new int[2];parent.getLocationOnScreen(p);
                     int[] margin=FullViewportPlacement.margins(bounds,p,new int[]{parent.getPaddingLeft(),parent.getPaddingTop(),parent.getPaddingRight(),parent.getPaddingBottom()},parent.getWidth(),parent.getHeight());
@@ -243,6 +246,7 @@ public final class UxmPlatformCalibrationTest {
                     s.onActivity(a->{try{
                         View root=a.getWindow().getDecorView(),v=fixture[0];JSONObject info=viewportEvidence(root,b);
                         assertEquals("Screen width changed",screen[0],b.getWidth());assertEquals("Screen height changed",screen[1],b.getHeight());
+                        assertEquals("Orientation changed at capture",rotation,info.getInt("rotation"));
                         assertArrayEquals("Insets changed at capture",insets,ints(info.getJSONArray("insets_px"),4));
                         assertTrue("Fixture clipped or displaced",placementReady(root,v,bounds));
                         int[] p=new int[2];v.getLocationOnScreen(p);
