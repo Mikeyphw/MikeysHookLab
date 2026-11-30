@@ -37,6 +37,45 @@ class FullInstrumentationTests(unittest.TestCase):
         output=''.join(f'INSTRUMENTATION_STATUS: class={klass}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: {code}\n' for code in (1,0))+'OK (1 test)\nINSTRUMENTATION_CODE: -1\n'
         self.run.return_value=subprocess.CompletedProcess([],0,output,'')
         self.capture();self.clear.assert_called_once();self.query.assert_not_called();self.assertEqual(list(self.root.iterdir()),[])
+    def test_exact_runner_rotation_argument_and_passive_witnesses(self):
+        def output(method):
+            klass=c.TEST[:-1]
+            return ''.join(f'INSTRUMENTATION_STATUS: class={klass}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: {code}\n' for code in (1,0))+'OK (1 test)\nINSTRUMENTATION_CODE: -1\n'
+        for method,case,rotation in [('fullViewportWitness','dark-rail',1),('fullComposition','dark-rail',1),('fullComposition','dark-320',0),('fullViewportWitness','initial',None),('fullViewportWitness','restore',None),('fullViewportWitness','journey:rail',1)]:
+            with self.subTest(method=method,case=case):
+                self.run.return_value=subprocess.CompletedProcess([],0,output(method),'')
+                c.instrument(method,self.root,IDENT,APP,TEST,case,rotation=rotation)
+                argv=self.run.call_args.args[0]
+                if rotation is None:self.assertNotIn('uxm_calibration_rotation',argv)
+                else:self.assertEqual(argv[-4:-1],['-e','uxm_calibration_rotation',str(rotation)])
+        for case,rotation in [('initial',0),('restore',1),('dark-rail',0),('journey:rail',None),('dark-320',True)]:
+            with self.subTest(case=case,rotation=rotation),self.assertRaises(ValueError):
+                c.instrument('fullViewportWitness',self.root,IDENT,APP,TEST,case,rotation=rotation)
+    def test_java_runner_freezes_before_launch_and_observes_real_viewport(self):
+        source=Path(__file__).resolve().parents[2]/'app/src/androidTest/java/com/mikeyphw/hooklab/qa'
+        java=(source/'UxmPlatformCalibrationTest.java').read_text()
+        self.assertIn('getUiAutomation().setRotation(rotation==1',java)
+        self.assertIn('ROTATION_FREEZE_90:android.app.UiAutomation.ROTATION_FREEZE_0',java)
+        self.assertIn('if(rotation==-1)return;',java)
+        self.assertIn('display.getRotation()==rotation',java)
+        self.assertIn('size.x==screen[0]&&size.y==screen[1]',java)
+        self.assertIn('if(stable>=2)return',java)
+        for method,launch,ready in [('fullViewportWitness','FULL_VIEWPORT_LAUNCH','FULL_VIEWPORT_ORIENTATION_READY'),('captureFullComposition','FULL_COMPOSITION_LAUNCH','FULL_COMPOSITION_ORIENTATION_READY')]:
+            body=java[java.index('void '+method+'('):]
+            self.assertLess(body.index('prepareCalibrationOrientation(rotation)'),body.index('phase="'+launch+'"'))
+            self.assertLess(body.index('phase="'+ready+'"'),body.index('frame(s)'))
+        journey=(source/'UxmJourneyTest.java').read_text().split('void admittedJourney()',1)[1]
+        self.assertLess(journey.index('prepareCalibrationOrientation(rotation)'),journey.index('ActivityScenario.launch'))
+        self.assertLess(journey.index('awaitCalibrationOrientation'),journey.index('execute(s,'))
+    def test_admitted_journey_driver_passes_exact_orientation(self):
+        import uxm_native as journey
+        self.run.return_value=subprocess.CompletedProcess([],0,'','')
+        with patch.object(n,'parse_instrumentation'):
+            journey.instrument('admittedJourney',1)
+            self.assertEqual(self.run.call_args.args[0][-4:-1],['-e','uxm_calibration_rotation','1'])
+            journey.instrument('foundationWitness');self.assertNotIn('uxm_calibration_rotation',self.run.call_args.args[0])
+            for method,rotation in [('admittedJourney',None),('admittedJourney',2),('catalogPredicates',1)]:
+                with self.assertRaises(ValueError):journey.instrument(method,rotation)
     def test_failed_assertion_preserves_exact_safe_checkpoint(self):
         secret='raw UI or account text not permitted'
         self.run.return_value=subprocess.CompletedProcess([],0,'INSTRUMENTATION_STATUS_CODE: -2\n'+secret+'\nINSTRUMENTATION_CODE: -1\n','')
@@ -106,16 +145,26 @@ class RestorationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'viewport mismatch'):c.configure_viewport([320,720],Path(temp),IDENT,APP,TEST,'dark-320')
             report=c.read(Path(temp)/'viewport-failure.json');self.assertEqual(len(report['observations']),3);self.assertEqual(report['status'],'FAILED_NOT_APPROVAL');self.assertEqual(report['source_sha'],IDENT['source_sha'])
     def test_rail_requires_real_landscape_and_natural_display_override(self):
-        first={**INITIAL,'screen_px':[1688,780],'insets_px':[40,90,48,0],'rotation':1}
+        first={**INITIAL,'screen_px':[2048,1688],'insets_px':[40,90,48,0],'rotation':1}
         second={**first,'screen_px':[2136,1778],'insets_px':[40,92,48,0]}
         third={**second,'screen_px':[2136,1780]}
         with tempfile.TemporaryDirectory() as temp,patch.object(n,'adb') as adb,patch.object(c,'probe',side_effect=[first,second,third]),patch.object(c,'set_rotation') as rotation,patch.object(c,'rotation_state',return_value=LANDSCAPE),patch.object(c,'display_size',side_effect=[('1080x2400','1778x2136'),('1080x2400','1780x2136')]):
             self.assertEqual(c.configure_viewport([1024,844],Path(temp),IDENT,APP,TEST,'dark-rail'),third)
-            self.assertEqual([x.args for x in adb.call_args_list],[('shell','wm','size','1778x2136'),('shell','wm','size','1780x2136')]);self.assertEqual([x.args for x in rotation.call_args_list],[(LANDSCAPE,)]*3)
-        # A portrait measurement must fail before attempting the rail resize.
+            self.assertEqual([x.args for x in adb.call_args_list],[('shell','wm','size','1688x2048'),('shell','wm','size','1778x2136'),('shell','wm','size','1780x2136')]);self.assertEqual([x.args for x in rotation.call_args_list],[(LANDSCAPE,)]*3)
+        # A portrait measurement must fail before attempting measured correction.
         with tempfile.TemporaryDirectory() as temp,patch.object(n,'adb') as adb,patch.object(c,'probe',return_value=INITIAL),patch.object(c,'set_rotation'),patch.object(c,'rotation_state',return_value=LANDSCAPE),redirect_stderr(io.StringIO()):
             with self.assertRaisesRegex(ValueError,'orientation not measured'):c.configure_viewport([1024,844],Path(temp),IDENT,APP,TEST,'dark-rail')
-            adb.assert_not_called();self.assertEqual(c.read(Path(temp)/'viewport-failure.json')['requested_rotation'],1)
+            adb.assert_called_once_with('shell','wm','size','1688x2048');self.assertEqual(c.read(Path(temp)/'viewport-failure.json')['requested_rotation'],1)
+    def test_post_runner_policy_drift_reasserts_only_after_correct_geometry(self):
+        seed={**INITIAL,'screen_px':[2048,1688],'insets_px':[0,92,0,48],'rotation':1}
+        final={**seed,'screen_px':[2048,1828]}
+        with tempfile.TemporaryDirectory() as temp,patch.object(n,'adb') as adb,patch.object(c,'probe',side_effect=[seed,final]) as probe,patch.object(c,'set_rotation') as rot,patch.object(c,'rotation_state',side_effect=[PORTRAIT,LANDSCAPE,PORTRAIT,LANDSCAPE]),patch.object(c,'display_size',return_value=('1080x2400','1828x2048')):
+            self.assertEqual(c.configure_viewport([1024,844],Path(temp),IDENT,APP,TEST,'dark-rail'),final)
+            self.assertEqual([x.args for x in adb.call_args_list],[('shell','wm','size','1688x2048'),('shell','wm','size','1828x2048')]);self.assertEqual([x.args for x in rot.call_args_list],[(LANDSCAPE,)]*4)
+            self.assertTrue(all(x.kwargs=={'rotation':1} for x in probe.call_args_list))
+        with tempfile.TemporaryDirectory() as temp,patch.object(n,'adb'),patch.object(c,'probe',return_value=seed),patch.object(c,'set_rotation'),patch.object(c,'rotation_state',return_value=PORTRAIT),redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(ValueError,'policy not retained'):c.configure_viewport([1024,844],Path(temp),IDENT,APP,TEST,'dark-rail')
+            record=c.read(Path(temp)/'viewport-failure.json');self.assertEqual(record['initial_viewport'],seed);self.assertEqual(record['initial_rotation'],PORTRAIT);self.assertEqual(record['seed_natural_size'],'1688x2048')
     def test_snapshot_and_restore_original_free_policy(self):
         with patch.object(c,'display_size',return_value=ORIGINAL),patch.object(c,'rotation_state',return_value=FREE),patch.object(c,'probe',return_value=INITIAL) as probe,patch.object(c,'set_rotation') as rot,patch.object(n,'adb') as adb:
             original=c.display_snapshot(Path('.'),IDENT,APP,TEST)
@@ -252,7 +301,7 @@ with tempfile.TemporaryDirectory() as folder:
         assert not out.exists()
 suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(cls) for cls in (tests.FullInstrumentationTests, tests.RestorationTests, tests.PurePlacementTests))
 result = unittest.TextTestRunner(verbosity=2).run(suite)
-assert result.wasSuccessful() and result.testsRun == 20
+assert result.wasSuccessful() and result.testsRun == 24
 print('NATIVE_WITHOUT_PLAYWRIGHT_PASS', flush=True)
 """
         run = subprocess.run([sys.executable, '-B', '-c', script], cwd=Path(__file__).resolve().parent,

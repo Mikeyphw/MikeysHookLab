@@ -185,12 +185,15 @@ public final class UxmJourneyTest {
     @Test public void admittedJourney()throws Exception{
         guard();JSONObject spec=new JSONObject(QaFixtureInput.readUtf8(file("case.json")));
         String fixtureId=spec.getString("fixture");assertTrue(fixtureId.equals("disconnected-debug")||fixtureId.equals("catalog-readback-debug"));
+        JSONArray viewport=spec.getJSONArray("viewport");int rotation=viewport.getInt(0)>viewport.getInt(1)?1:0;
+        assertEquals(rotation,UxmPlatformCalibrationTest.calibrationRotation());UxmPlatformCalibrationTest.prepareCalibrationOrientation(rotation);
         try(UxmCatalogFixture fixture=fixtureId.equals("catalog-readback-debug")?UxmCatalogFixture.open():null;ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+            UxmPlatformCalibrationTest.awaitCalibrationOrientation(s,rotation,null);
             JSONArray steps=spec.getJSONArray("steps");for(int i=0;i<steps.length();i++)execute(s,steps.getJSONObject(i));
             var ins=InstrumentationRegistry.getInstrumentation();ins.waitForIdleSync();UiDevice.getInstance(ins).waitForIdle(1000);
             final JSONObject[] data={null};
             onView(tagged(spec.getString("capture_root"))).check((v,e)->{if(e!=null)throw e;try{
-                View decor=v.getRootView();float d=decor.getResources().getDisplayMetrics().density;WindowInsets in=decor.getRootWindowInsets();assertNotNull(in);android.graphics.Insets bars=in.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+                View decor=v.getRootView();assertEquals(rotation,decor.getDisplay().getRotation());float d=decor.getResources().getDisplayMetrics().density;WindowInsets in=decor.getRootWindowInsets();assertNotNull(in);android.graphics.Insets bars=in.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
                 JSONArray rows=new JSONArray();collect(decor,rows,new HashSet<>(),d,bars.left,bars.top);assertTrue(rows.length()>0);
                 data[0]=new JSONObject().put("case",spec.getString("id")).put("fixture",spec.getString("fixture")).put("source",app().getString(R.string.hooklab_build_source)).put("journey_steps",steps.length()).put("theme",(decor.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES?"dark":"light").put("density",d).put("insets_px",new JSONArray().put(bars.left).put(bars.top).put(bars.right).put(bars.bottom)).put("components",rows);
             }catch(Exception x){throw new AssertionError(x);}});

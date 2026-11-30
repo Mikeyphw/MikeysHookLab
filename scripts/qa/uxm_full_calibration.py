@@ -39,8 +39,8 @@ def browser_records(out):
         r={s:sha(out/'first'/(key+'.'+s)) for s in ('png','json')};require(r=={s:sha(out/'second'/(key+'.'+s)) for s in ('png','json')},'Full browser repeat drift');records[key]=r
     return records
 PHASES={
-    'fullViewportWitness':frozenset('FULL_VIEWPORT_'+x for x in ('GUARD','LAUNCH','FRAME','CAPTURE','WRITE')),
-    'fullComposition':frozenset('FULL_COMPOSITION_'+x for x in ('GUARD','SPEC','LAUNCH','INITIAL_FRAME','ATTACH','LAYOUT','FRAME','CAPTURE','GEOMETRY','WRITE')),
+    'fullViewportWitness':frozenset('FULL_VIEWPORT_'+x for x in ('GUARD','ORIENTATION','LAUNCH','ORIENTATION_READY','FRAME','CAPTURE','WRITE')),
+    'fullComposition':frozenset('FULL_COMPOSITION_'+x for x in ('GUARD','SPEC','ORIENTATION','LAUNCH','ORIENTATION_READY','INITIAL_FRAME','ATTACH','LAYOUT','FRAME','CAPTURE','GEOMETRY','WRITE')),
 }
 def failure_stack_witness(output,method):
     """Allowlisted failure metadata even when the app checkpoint is absent.
@@ -63,15 +63,26 @@ def failure_stack_witness(output,method):
         if match:classes.add(match[1])
     return {'phase':next(iter(phases)) if len(phases)==1 else None,'linkage_classes':sorted(classes)} if phases or classes else None
 
-def instrument(method,out,ident,app_hash,test_hash,case,repeat=None,restoring=False):
+def instrument(method,out,ident,app_hash,test_hash,case,repeat=None,restoring=False,rotation=None):
     import native_smoke as n
     require(method in PHASES,'Unknown full calibration instrumentation method')
     require(case in CASES or (method=='fullViewportWitness' and (case in ('initial','restore') or re.fullmatch(r'journey:[a-z0-9][a-z0-9-]{0,80}',case) is not None)),'Unknown full calibration case')
     require(repeat in (None,'first','second'),'Unknown full calibration repeat')
+    # Snapshot and restoration are passive; do not freeze a free display merely
+    # to manufacture a matching restoration witness. All acquisition probes and
+    # compositions pass the exact requested rotation into the active runner.
+    if case in ('initial','restore'):
+        require(rotation is None and method=='fullViewportWitness','Passive viewport witness must not mutate rotation')
+    elif case in CASES:
+        expected=expected_rotation(CASES[case][:2]);require(rotation is None or (type(rotation) is int and rotation==expected),'Calibration case rotation differs');rotation=expected
+    else:
+        require(type(rotation) is int and rotation in (0,1),'Missing admitted journey rotation')
     name=TEST+method;output='';rc=None;reason='CHECKPOINT_CLEAR_FAILED'
     try:
         n.clear_failure_checkpoint();reason='TRANSPORT_FAILED'
-        run=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',name,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=240)
+        argv=['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',name]
+        if rotation is not None:argv+=['-e','uxm_calibration_rotation',str(rotation)]
+        run=subprocess.run(argv+[n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=240)
         rc=run.returncode;output=run.stdout;require(rc==0,'Full calibration transport failed '+method);reason='TEST_FAILED';n.parse_instrumentation(output,name)
     except (ValueError,OSError,subprocess.SubprocessError) as failure:
         if isinstance(failure,subprocess.TimeoutExpired):reason='TIMEOUT';output=failure.stdout or ''
@@ -90,9 +101,9 @@ def instrument(method,out,ident,app_hash,test_hash,case,repeat=None,restoring=Fa
 def pull(name):
     import native_smoke as n
     raw=n.raw('exec-out','run-as',n.PKG,'cat',BASE+name);require(0<len(raw)<=16*1024*1024,'Full calibration evidence size');return raw
-def probe(out,ident,app_hash,test_hash,case,restoring=False):
+def probe(out,ident,app_hash,test_hash,case,restoring=False,rotation=None):
     import native_smoke as n
-    n.adb('shell','run-as',n.PKG,'rm','-f',BASE+'viewport.json');instrument('fullViewportWitness',out,ident,app_hash,test_hash,case,restoring=restoring)
+    n.adb('shell','run-as',n.PKG,'rm','-f',BASE+'viewport.json');instrument('fullViewportWitness',out,ident,app_hash,test_hash,case,restoring=restoring,rotation=rotation)
     j=strict_json(pull('viewport.json'));require(type(j) is dict and set(j)=={'source','hardware_accelerated','density','screen_px','insets_px','rotation'} and j['source']==ident['source_sha'] and j['hardware_accelerated'] is True and type(j['density']) in (int,float) and j['density']==2 and type(j['rotation']) is int and j['rotation'] in range(4),'Invalid viewport probe');require(type(j['screen_px']) is list and len(j['screen_px'])==2 and all(type(x) is int and 0<x<=8192 for x in j['screen_px']) and type(j['insets_px']) is list and len(j['insets_px'])==4 and all(type(x) is int and 0<=x<=8192 for x in j['insets_px']),'Invalid viewport probe geometry');return j
 def display_size():
     import native_smoke as n
@@ -179,22 +190,36 @@ def restore_display(original,out,ident,app_hash,test_hash):
 
 def configure_viewport(expected,out,ident,app_hash,test_hash,case):
     import native_smoke as n
-    rotation=expected_rotation(expected);state=locked_state(rotation);observations=[];initial=None;initial_rotation=None
+    rotation=expected_rotation(expected);state=locked_state(rotation);observations=[];initial=None;initial_rotation=None;seed=None
     try:
-        set_rotation(state);current=probe(out,ident,app_hash,test_hash,case);initial=current;initial_rotation=rotation_state()
-        require(current['rotation']==rotation and initial_rotation==state,'Requested calibration orientation not measured')
+        # The passing adaptive matrix sizes the natural display before requesting
+        # landscape. A tall previous phone override is not a usable rail probe.
+        # The seed is NOT accepted geometry: actual insets determine the final size.
+        if rotation==1:
+            seed=natural_size([expected[0]*2,expected[1]*2],rotation)
+            n.adb('shell','wm','size',seed)
+        set_rotation(state);current=probe(out,ident,app_hash,test_hash,case,rotation=rotation);initial=current;initial_rotation=rotation_state()
+        require(current['rotation']==rotation,'Requested calibration orientation not measured')
+        # UiAutomation teardown may restore the previous platform policy. The
+        # Activity witness must be correct first; reassert only the same lock,
+        # then independently confirm settings and still require exact geometry.
+        if initial_rotation!=state:set_rotation(state)
+        require(rotation_state()==state,'Requested calibration rotation policy not retained')
         for _ in range(3):
             target=target_screen(expected,2,current['insets_px']);natural=natural_size(target,rotation)
-            n.adb('shell','wm','size',natural);set_rotation(state);current=probe(out,ident,app_hash,test_hash,case)
+            n.adb('shell','wm','size',natural);set_rotation(state);current=probe(out,ident,app_hash,test_hash,case,rotation=rotation)
             observed_size=display_size();observed_rotation=rotation_state()
-            observations.append({'target_screen_px':target,'target_natural_size':natural,'observed_size':list(observed_size),'observed_rotation':observed_rotation,'viewport':current})
-            require(current['rotation']==rotation and observed_rotation==state,'Requested calibration orientation not measured')
+            observation={'target_screen_px':target,'target_natural_size':natural,'observed_size':list(observed_size),'observed_rotation':observed_rotation,'viewport':current};observations.append(observation)
+            require(current['rotation']==rotation,'Requested calibration orientation not measured')
+            if observed_rotation!=state:set_rotation(state)
+            observation['confirmed_rotation']=rotation_state()
+            require(observation['confirmed_rotation']==state,'Requested calibration rotation policy not retained')
             if observed_size[1]==natural and current['screen_px']==target and target_screen(expected,2,current['insets_px'])==target:
                 viewport(current['screen_px'],current['density'],current['insets_px'],expected)
                 return current
         raise ValueError('Measured native content viewport mismatch; no resize-to-fit')
     except (ValueError,OSError,subprocess.SubprocessError):
-        report={**ident,'schema':'hooklab.uxm.full-calibration-viewport-failure.v1','status':'FAILED_NOT_APPROVAL','app_apk_sha256':app_hash,'android_test_apk_sha256':test_hash,'case':case,'expected_viewport':expected,'requested_rotation':rotation,'initial_viewport':initial,'initial_rotation':initial_rotation,'observations':observations}
+        report={**ident,'schema':'hooklab.uxm.full-calibration-viewport-failure.v1','status':'FAILED_NOT_APPROVAL','app_apk_sha256':app_hash,'android_test_apk_sha256':test_hash,'case':case,'expected_viewport':expected,'requested_rotation':rotation,'seed_natural_size':seed,'initial_viewport':initial,'initial_rotation':initial_rotation,'observations':observations}
         write(out/'viewport-failure.json',report)
         print('UXM_FULL_CALIBRATION_VIEWPORT_FAILURE '+canonical(report).decode(),file=sys.stderr,flush=True)
         raise

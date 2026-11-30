@@ -145,6 +145,43 @@ public final class UxmPlatformCalibrationTest {
             }
         }
     }
+    // The hosted adaptive matrix already establishes the actual rotation through
+    // UiAutomation before the Activity launch. A WindowManager settings readback
+    // alone is not a witness: the emulator launcher can insist on portrait.
+    static int calibrationRotation(){
+        String value=InstrumentationRegistry.getArguments().getString("uxm_calibration_rotation","");
+        if(value.isEmpty())return -1;assertTrue("Invalid calibration rotation",value.equals("0")||value.equals("1"));return Integer.parseInt(value);
+    }
+    static void prepareCalibrationOrientation(int rotation){
+        if(rotation==-1)return;assertTrue(rotation==0||rotation==1);
+        assertTrue("Calibration rotation freeze refused",InstrumentationRegistry.getInstrumentation().getUiAutomation().setRotation(rotation==1
+                ?android.app.UiAutomation.ROTATION_FREEZE_90:android.app.UiAutomation.ROTATION_FREEZE_0));
+    }
+    static void awaitCalibrationOrientation(ActivityScenario<MainActivity> s,int rotation,int[] screen){
+        if(rotation==-1)return;
+        var ins=InstrumentationRegistry.getInstrumentation();View previous=null;int stable=0;
+        for(int i=0;i<50;i++){
+            ins.waitForIdleSync();final View[] observed={null};
+            // Observe only the real resumed MainActivity. Avoid blocking on a
+            // stale ActivityScenario instance while it is being recreated.
+            ins.runOnMainSync(()->{
+                var resumed=androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED);
+                if(resumed.size()!=1)return;android.app.Activity a=resumed.iterator().next();
+                if(!(a instanceof MainActivity)||a.isFinishing()||a.isDestroyed())return;
+                View root=a.getWindow().getDecorView();android.view.Display display=root.getDisplay();if(display==null)return;
+                android.graphics.Point size=new android.graphics.Point();display.getRealSize(size);
+                if(root.isAttachedToWindow()&&root.hasWindowFocus()&&root.isHardwareAccelerated()&&display.getRotation()==rotation
+                    &&a.getResources().getConfiguration().orientation==(rotation==1?android.content.res.Configuration.ORIENTATION_LANDSCAPE:android.content.res.Configuration.ORIENTATION_PORTRAIT)
+                    &&(rotation==1?size.x>size.y:size.x<size.y)&&(screen==null||(size.x==screen[0]&&size.y==screen[1])))observed[0]=root;
+            });
+            stable=observed[0]!=null&&observed[0]==previous?stable+1:observed[0]!=null?1:0;
+            if(stable>=2)return;previous=observed[0];
+            // Bounded reassertion of the same requested orientation; no fallback.
+            if(i==10||i==25){prepareCalibrationOrientation(rotation);stable=0;previous=null;}
+            SystemClock.sleep(200);
+        }
+        throw new AssertionError("Requested calibration Activity orientation not stably observed");
+    }
     private static JSONObject viewportEvidence(View root,Bitmap screenshot)throws Exception{
         android.view.WindowInsets in=root.getRootWindowInsets();assertNotNull(in);
         android.graphics.Insets bars=in.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars()|android.view.WindowInsets.Type.displayCutout());
@@ -159,12 +196,16 @@ public final class UxmPlatformCalibrationTest {
         phase="FULL_VIEWPORT_GUARD";
         try{
             guard();var ins=InstrumentationRegistry.getInstrumentation();
+            phase="FULL_VIEWPORT_ORIENTATION";int rotation=calibrationRotation();prepareCalibrationOrientation(rotation);
             phase="FULL_VIEWPORT_LAUNCH";
             try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+                phase="FULL_VIEWPORT_ORIENTATION_READY";awaitCalibrationOrientation(s,rotation,null);
                 phase="FULL_VIEWPORT_FRAME";frame(s);
                 phase="FULL_VIEWPORT_CAPTURE";Bitmap b=ins.getUiAutomation().takeScreenshot();assertNotNull(b);
                 try{
-                    JSONObject[] result={null};s.onActivity(a->{try{result[0]=viewportEvidence(a.getWindow().getDecorView(),b);}catch(Exception e){throw new AssertionError(e);}});
+                    JSONObject[] result={null};s.onActivity(a->{try{result[0]=viewportEvidence(a.getWindow().getDecorView(),b);
+                        if(rotation!=-1){assertEquals(rotation,result[0].getInt("rotation"));assertTrue(rotation==1?b.getWidth()>b.getHeight():b.getWidth()<b.getHeight());}
+                    }catch(Exception e){throw new AssertionError(e);}});
                     phase="FULL_VIEWPORT_WRITE";json("viewport.json",result[0]);
                 }finally{b.recycle();}
             }
@@ -218,10 +259,12 @@ public final class UxmPlatformCalibrationTest {
         int w=spec.getInt("width"),h=spec.getInt("height");String theme=spec.getString("theme");
         assertTrue((w==320&&h==720)||(w==360&&h==800)||(w==390&&h==844)||(w==1024&&h==844));assertTrue(theme.equals("dark")||theme.equals("light"));
         int[] screen=ints(spec.getJSONArray("screen_px"),2),insets=ints(spec.getJSONArray("insets_px"),4);
-        int rotation=spec.getInt("rotation");assertEquals(w>h?1:0,rotation);
+        int rotation=spec.getInt("rotation");assertEquals(w>h?1:0,rotation);assertEquals("Runner and fixture rotation differ",rotation,calibrationRotation());
         int[] bounds=FullViewportPlacement.bounds(screen,insets,w*2,h*2);
-        var ins=InstrumentationRegistry.getInstrumentation();phase="FULL_COMPOSITION_LAUNCH";
+        var ins=InstrumentationRegistry.getInstrumentation();phase="FULL_COMPOSITION_ORIENTATION";prepareCalibrationOrientation(rotation);
+        phase="FULL_COMPOSITION_LAUNCH";
         try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+            phase="FULL_COMPOSITION_ORIENTATION_READY";awaitCalibrationOrientation(s,rotation,screen);
             phase="FULL_COMPOSITION_INITIAL_FRAME";frame(s);
             final Composition[] fixture={null};
             try{
