@@ -104,6 +104,27 @@ def catalog_readiness(source,test,phase):
   return row
  except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
 
+def navigation_touch(source,test,phase):
+ if test!=JOURNEY or phase not in ('OPEN_HOOKS','OPEN_DIAGNOSTICS'):return None
+ try:
+  raw=n.raw('exec-out','run-as',n.PKG,'cat','files/uxr04-adaptive/navigation-touch.json');require(0<len(raw)<=4096,'navigation touch receipt size')
+  def unique(items):
+   result={}
+   for key,value in items:
+    require(key not in result,'duplicate navigation witness key');result[key]=value
+   return result
+  row=json.loads(raw,object_pairs_hook=unique);flags={'attempted','returned','down_inside','up_inside','down_handled','up_handled'};counts={'down','up','cancel'};keys=flags|counts|{'schema','source','test','phase','destination','before_selected','after_selected','stable_samples'}
+  if not isinstance(row,dict) or set(row)!=keys or row['schema']!='hooklab.uxr04.navigation-touch.v1' or row['source']!=source or row['test']!='adaptiveJourney' or row['phase']!=phase:return None
+  if type(row['destination']) is not int or row['destination']!=({'OPEN_HOOKS':202,'OPEN_DIAGNOSTICS':203}[phase]):return None
+  if any(type(row[k]) is not int or row[k] not in (0,201,202,203) for k in ('before_selected','after_selected')):return None
+  if not all(type(row[k]) is bool for k in flags) or any(type(row[k]) is not int or not 0<=row[k]<=100 for k in counts):return None
+  if type(row['stable_samples']) is not int or not 0<=row['stable_samples']<=3:return None
+  if row['attempted'] and (row['stable_samples']!=3 or row['before_selected'] in (0,row['destination'])):return None
+  if not row['attempted'] and (row['returned'] or any(row[k] for k in counts) or any(row[k] for k in flags-{'attempted','returned'})):return None
+  if (not row['down'] and (row['down_inside'] or row['down_handled'])) or (not row['up'] and (row['up_inside'] or row['up_handled'])):return None
+  return row
+ except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
+
 def rotation_readiness(source,phase):
  if phase not in ('SEARCH_ROTATE_SETTLE','SEARCH_ROTATE_RETURN_SETTLE'):return None
  try:
@@ -186,7 +207,7 @@ def instrument(test,cfg,source,out):
  lock_matrix_rotation(cfg)
  # A checkpoint from a different invocation must never be accepted as current.
  n.clear_failure_checkpoint()
- if test in (JOURNEY,PERF):n.adb('shell','run-as',n.PKG,'rm','-f','files/uxr04-adaptive/phase.json','files/uxr04-adaptive/phase.tmp','files/uxr04-adaptive/home-targets.json','files/uxr04-adaptive/viewport-failure.json','files/uxr04-adaptive/catalog-readiness.json','files/uxr04-adaptive/rotation-request.json','files/uxr04-adaptive/rotation-request.tmp','files/uxr04-adaptive/rotation-readiness.json','files/uxr04-adaptive/help-readiness.json','files/uxr04-adaptive/import-readiness.json','files/uxr04-adaptive/import-readiness.tmp')
+ if test in (JOURNEY,PERF):n.adb('shell','run-as',n.PKG,'rm','-f','files/uxr04-adaptive/phase.json','files/uxr04-adaptive/phase.tmp','files/uxr04-adaptive/home-targets.json','files/uxr04-adaptive/viewport-failure.json','files/uxr04-adaptive/catalog-readiness.json','files/uxr04-adaptive/navigation-touch.json','files/uxr04-adaptive/navigation-touch.tmp','files/uxr04-adaptive/rotation-request.json','files/uxr04-adaptive/rotation-request.tmp','files/uxr04-adaptive/rotation-readiness.json','files/uxr04-adaptive/help-readiness.json','files/uxr04-adaptive/import-readiness.json','files/uxr04-adaptive/import-readiness.tmp')
  output='';rc=None;reason=None;result=None
  try:
   result=run_instrumentation(test,cfg,source)
@@ -211,6 +232,7 @@ def instrument(test,cfg,source,out):
   if failure['checkpoint_phase']=='HELP_RETURN_SETTLE':failure['help_readiness']=help_readiness(source,test,failure['checkpoint_phase'])
   if failure['checkpoint_phase']=='VIEWPORT_READY':failure['viewport_geometry']=viewport_failure(source,test)
   if failure['checkpoint_phase'] in ('OPEN_HOOKS','SEARCH_OPEN'):failure['catalog_readiness']=catalog_readiness(source,test,failure['checkpoint_phase'])
+  if failure['checkpoint_phase'] in ('OPEN_HOOKS','OPEN_DIAGNOSTICS'):failure['navigation_touch']=navigation_touch(source,test,failure['checkpoint_phase'])
   if failure['checkpoint_phase'] in ('OPEN_DIAGNOSTICS','IMPORT_OPEN','IMPORT_DISMISSED'):failure['import_readiness']=import_readiness(source,test,failure['checkpoint_phase'])
   dump(out/'failure.json',failure)
   print('ADAPTIVE_FAILURE '+json.dumps(failure,sort_keys=True),flush=True)

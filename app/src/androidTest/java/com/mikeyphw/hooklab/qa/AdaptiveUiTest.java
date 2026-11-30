@@ -196,9 +196,6 @@ public final class AdaptiveUiTest {
         Files.write(new File(folder,"viewport-failure.json").toPath(),observed.toString().getBytes(StandardCharsets.UTF_8));
         fail("actual matrix viewport did not settle");
     }
-    private View awaitPrimaryNavTarget(ActivityScenario<MainActivity> scenario) {
-        return awaitPrimaryNavTarget(scenario,202);
-    }
     private View awaitPrimaryNavTarget(ActivityScenario<MainActivity> scenario,int destination) {
         final View[] previous={null,null};final Rect previousBounds=new Rect();int stable=0;
         for(int i=0;i<50;i++){
@@ -216,10 +213,14 @@ public final class AdaptiveUiTest {
         }
         throw new AssertionError("stable primary navigation target missing");
     }
-    private static float[] visibleTouchCenter(View view){
-        Rect visible=new Rect();if(!view.getLocalVisibleRect(visible)||visible.isEmpty())throw new AssertionError("navigation target not visible");
-        int[] screen=new int[2];view.getLocationOnScreen(screen);
-        return new float[]{screen[0]+visible.exactCenterX(),screen[1]+visible.exactCenterY()};
+    private void tapPrimaryNavigation(ActivityScenario<MainActivity> scenario,int destination)throws Exception {
+        View root=awaitPrimaryNavTarget(scenario,destination);
+        final Window[] window={null};
+        scenario.onActivity(a->{if(a.getWindow().getDecorView()==root)window[0]=a.getWindow();});
+        assertNotNull("stable primary navigation window",window[0]);
+        onView(org.hamcrest.Matchers.allOf(withId(R.id.hooklab_primary_navigation),isDisplayed()))
+            .inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(root)))
+            .perform(new PrimaryNavigationTap(window[0],root,destination,folder,phase));
     }
     private View awaitCatalogRoot(ActivityScenario<MainActivity> scenario)throws Exception {
         // A successful click or screenshot is not proof that the destination
@@ -415,6 +416,7 @@ public final class AdaptiveUiTest {
     }
     private void runAdaptiveJourney()throws Exception{
         androidx.test.espresso.accessibility.AccessibilityChecks.enable().setRunChecksFromRootView(true);
+        PrimaryNavigationReadinessCheck.verify();
         assertTrue(Build.VERSION.SDK_INT==29||Build.VERSION.SDK_INT==36);assertNull(app.currentService());assertEquals(0,app.diagnostics().size());
         assertTrue(folder.mkdirs()||folder.isDirectory());
         String theme=InstrumentationRegistry.getArguments().getString("uxr04_theme","dark");
@@ -452,10 +454,7 @@ public final class AdaptiveUiTest {
                 assertNotNull(target);assertTrue(target.isEnabled()&&target.isClickable()&&target.isFocusable());
                 assertTrue(target.getContentDescription()!=null&&target.getContentDescription().length()>0);
             });capture(s,"home",records);
-            phase("OPEN_HOOKS");View navigationRoot=awaitPrimaryNavTarget(s);
-            onView(org.hamcrest.Matchers.allOf(withId(202),isDescendantOfA(withId(R.id.hooklab_primary_navigation)),isDisplayed()))
-                .inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(navigationRoot)))
-                .perform(new androidx.test.espresso.action.GeneralClickAction(androidx.test.espresso.action.Tap.SINGLE,AdaptiveUiTest::visibleTouchCenter,androidx.test.espresso.action.Press.FINGER));
+            phase("OPEN_HOOKS");tapPrimaryNavigation(s,202);
             awaitCatalogRoot(s);capture(s,"hooks",records);
             phase("SEARCH_OPEN");View catalogRoot=awaitCatalogRoot(s);
             onView(withId(R.id.hooklab_catalog_search)).inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(catalogRoot))).perform(scrollTo(),click());
@@ -475,10 +474,7 @@ public final class AdaptiveUiTest {
             phase("OPEN_GROUP");onView(withTagValue(org.hamcrest.Matchers.is((Object)"r02:open:group.obtainx"))).perform(scrollTo(),click());capture(s,"group",records);
             phase("OPEN_HOOK");String hook=com.mikeyphw.hooklab.core.TweakCatalog.entries().stream().filter(e->"neostore.obtainx.manual".equals(e.spec.id)).findFirst().orElseThrow(IllegalStateException::new).title;
             onView(withText(hook)).perform(scrollTo(),click());capture(s,"hook",records);back();back();
-            phase("OPEN_DIAGNOSTICS");View diagnosticsNavRoot=awaitPrimaryNavTarget(s,203);
-            onView(org.hamcrest.Matchers.allOf(withId(203),isDescendantOfA(withId(R.id.hooklab_primary_navigation)),isDisplayed()))
-                .inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(diagnosticsNavRoot)))
-                .perform(new androidx.test.espresso.action.GeneralClickAction(androidx.test.espresso.action.Tap.SINGLE,AdaptiveUiTest::visibleTouchCenter,androidx.test.espresso.action.Press.FINGER));
+            phase("OPEN_DIAGNOSTICS");tapPrimaryNavigation(s,203);
             awaitDiagnosticsImportRoot(s);capture(s,"diagnostics",records);
             phase("IMPORT_OPEN");View diagnosticsRoot=awaitDiagnosticsImportRoot(s);
             onView(org.hamcrest.Matchers.allOf(withId(R.id.hooklab_diagnostics_import),withText(R.string.dx01_import),isEnabled(),isClickable()))

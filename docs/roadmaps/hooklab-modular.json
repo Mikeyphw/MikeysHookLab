@@ -493,7 +493,7 @@
       "id": "UX-M00-F05",
       "implementation": "SOURCE_COMPLETE",
       "kind": "HOTFIX",
-      "name": "Calibration Espresso Keyboard API Compilation Repair \u2014 Native Launcher",
+      "name": "Calibration Espresso Keyboard API Compilation Repair — Native Launcher",
       "parent_id": "UX-M00"
     },
     {
@@ -539,7 +539,7 @@
     },
     {
       "acceptance": "PENDING",
-      "blocker": "Fresh 15-case neutral Android acquisitions and independent comparison; review required before UX-M01. No native route, limits, budgets or goldens approved.",
+      "blocker": "15 neutral native/browser cases acquired in PR #44 run 46472324920; adaptive api36-compact failed at OPEN_HOOKS. Independent review and repaired hosted qualification remain pending.",
       "counted": false,
       "dependencies": [
         "UX-M00-F08"
@@ -552,10 +552,23 @@
     },
     {
       "acceptance": "PENDING",
+      "blocker": "Fresh exact-head hosted adaptive and visual qualification required; no route or golden approval.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00-F09"
+      ],
+      "id": "UX-M00-F09-HF01",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Live primary-navigation tap binding and dispatch evidence",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "PENDING",
       "blocker": "Before native implementation, independent review of exact per-case/region calibration and platform deltas and performance budgets required; no native route admission or golden approval.",
       "counted": true,
       "dependencies": [
-        "UX-M00-F09"
+        "UX-M00-F09-HF01"
       ],
       "id": "UX-M01",
       "implementation": "PLANNED",
@@ -733,11 +746,11 @@
       "id": "UX-R01-F01",
       "implementation": "SOURCE_COMPLETE",
       "kind": "HOTFIX",
-      "name": "UX-R01-F01 + HL-DIAG-R06-F01 \u2014 hosted compile, persistent login and white terminal icon",
+      "name": "UX-R01-F01 + HL-DIAG-R06-F01 — hosted compile, persistent login and white terminal icon",
       "parent_id": "UX-R01"
     }
   ],
   "repository": "Mikeyphw/MikeysHookLab",
   "scope": "19 combined UX + modular overlays only; noncounted historical references retained; project-wide denominator unknown",
-  "version": "2.8-UX-M00-F09"
+  "version": "2.8-UX-M00-F09-HF01"
 }

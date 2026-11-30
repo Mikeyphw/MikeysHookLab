@@ -122,11 +122,40 @@ class AdaptiveMatrixTests(unittest.TestCase):
    self.assertIn(check,helper)
   for prohibited in ('.perform(','.requestFocus(','.setText(','.setSelectedItemId(','.setRotation('):self.assertNotIn(prohibited,helper)
   navigation=source.split('private View awaitPrimaryNavTarget(',1)[1].split('private View awaitCatalogRoot(',1)[0]
-  for check in ('root.hasWindowFocus()','item.isAttachedToWindow()','item.isClickable()','bounds.equals(previousBounds)','++stable>=2','i<50','getLocalVisibleRect','getLocationOnScreen'):self.assertIn(check,navigation)
+  for check in ('root.hasWindowFocus()','item.isAttachedToWindow()','item.isClickable()','bounds.equals(previousBounds)','++stable>=2','i<50','RootMatchers.withDecorView','new PrimaryNavigationTap','a.getWindow().getDecorView()==root'):self.assertIn(check,navigation)
   for prohibited in ('.performClick(','.setSelectedItemId(','.requestFocus('):self.assertNotIn(prohibited,navigation)
+  tap=(root/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/PrimaryNavigationTap.java').read_text()
+  for marker in ('readiness.observe(sample(nav,minimum),minimum)','nav.findViewById(destination)','item.getRootView()!=root','item.getGlobalVisibleRect(visible)','item.getLocalVisibleRect(local)','item.getLocationOnScreen(location)','mandatorySystemGestures()','bound.same(sample(nav,minimum))','isDisplayingAtLeast(90)','Tap.SINGLE.sendTap','InputDevice.SOURCE_TOUCHSCREEN','status!=Tapper.Status.SUCCESS','super.dispatchTouchEvent(event)','window.setCallback(original)','down!=1||up!=1||cancel!=0'):
+   self.assertIn(marker,tap)
+  self.assertEqual(tap.count('Tap.SINGLE.sendTap'),1)
+  for prohibited in ('.performClick(','.setSelectedItemId(','.requestFocus(','.setText(','.setRotation('):self.assertNotIn(prohibited,tap)
+  self.assertLess(tap.index('bound.same(sample(nav,minimum))'),tap.index('Tap.SINGLE.sendTap'))
   journey=source.split('phase("OPEN_HOOKS")',1)[1].split('phase("SEARCH_TYPE")',1)[0]
-  self.assertIn('awaitPrimaryNavTarget(s)',journey);self.assertIn('GeneralClickAction',journey);self.assertIn('Tap.SINGLE',journey);self.assertIn('visibleTouchCenter',journey)
-  self.assertIn('isDescendantOfA(withId(R.id.hooklab_primary_navigation))',journey);self.assertIn('awaitCatalogRoot(s);capture(s,"hooks",records)',journey);self.assertIn('RootMatchers.withDecorView',journey);self.assertIn('.perform(scrollTo(),click())',journey);self.assertIn('awaitSearch(s,true,"")',journey)
+  self.assertEqual(journey.count('tapPrimaryNavigation(s,202)'),1);self.assertIn('awaitCatalogRoot(s);capture(s,"hooks",records)',journey);self.assertIn('RootMatchers.withDecorView',journey);self.assertIn('.perform(scrollTo(),click())',journey);self.assertIn('awaitSearch(s,true,"")',journey)
+ def test_navigation_touch_failure_evidence_is_strict_and_source_bound(self):
+  from unittest.mock import patch
+  row={'schema':'hooklab.uxr04.navigation-touch.v1','source':'a'*40,'test':'adaptiveJourney','phase':'OPEN_HOOKS','destination':202,'before_selected':201,'after_selected':201,'stable_samples':3,'attempted':True,'returned':True,'down':1,'up':1,'cancel':0,'down_inside':True,'up_inside':True,'down_handled':True,'up_handled':True}
+  with patch.object(a.n,'raw',side_effect=lambda *args:json.dumps(row).encode()):
+   self.assertEqual(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'),row)
+   self.assertIsNone(a.navigation_touch('b'*40,a.JOURNEY,'OPEN_HOOKS'));self.assertIsNone(a.navigation_touch('a'*40,a.PERF,'OPEN_HOOKS'));self.assertIsNone(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_DIAGNOSTICS'))
+   for key,value in [('destination',203),('before_selected',202),('stable_samples',2),('down',True),('up',101),('cancel',-1),('up_inside','private'),('attempted',False),('extra','private')]:
+    old=row.copy();row[key]=value;self.assertIsNone(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'));row.clear();row.update(old)
+   row.update(down=0,up=0,down_inside=False,up_inside=False,down_handled=False,up_handled=False,returned=False)
+   self.assertEqual(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'),row)
+   row['down_inside']=True;self.assertIsNone(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'))
+  row['down_inside']=False
+  duplicate=json.dumps(row)[:-1]+',"source":"'+row['source']+'"}'
+  with patch.object(a.n,'raw',return_value=duplicate.encode()):self.assertIsNone(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'))
+ def test_navigation_touch_does_not_convert_failed_instrumentation_into_pass(self):
+  from unittest.mock import patch
+  from types import SimpleNamespace
+  source='a'*40;witness={'schema':'hooklab.uxr04.navigation-touch.v1','source':source,'test':'adaptiveJourney','phase':'OPEN_HOOKS','destination':202,'before_selected':201,'after_selected':201,'stable_samples':3,'attempted':True,'returned':True,'down':1,'up':1,'cancel':0,'down_inside':True,'up_inside':True,'down_handled':True,'up_handled':True}
+  result=SimpleNamespace(returncode=0,stdout='INSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_CODE: -1')
+  with tempfile.TemporaryDirectory() as tmp,patch.object(a,'lock_matrix_rotation'),patch.object(a.n,'clear_failure_checkpoint'),patch.object(a.n,'adb') as adb,patch.object(a,'checkpoint_phase',return_value='OPEN_HOOKS'),patch.object(a.n,'failure_checkpoint',return_value=None),patch.object(a,'catalog_readiness',return_value=None),patch.object(a,'run_instrumentation',return_value=result) as run,patch.object(a,'navigation_touch',return_value=witness) as observe:
+   out=Path(tmp)
+   with self.assertRaisesRegex(ValueError,'instrumentation failed'):a.instrument(a.JOURNEY,a.config('api36-compact'),source,out)
+   row=json.loads((out/'failure.json').read_text());self.assertEqual(row['navigation_touch'],witness);self.assertEqual(row['reason'],'TEST_FAILED');run.assert_called_once();observe.assert_called_once_with(source,a.JOURNEY,'OPEN_HOOKS')
+   self.assertIn('files/uxr04-adaptive/navigation-touch.json',adb.call_args_list[0].args);self.assertIn('files/uxr04-adaptive/navigation-touch.tmp',adb.call_args_list[0].args)
  def test_catalog_readiness_is_source_phase_bound_and_safe(self):
   from unittest.mock import patch
   row={'schema':'hooklab.uxr04.catalog-readiness.v1','source':'a'*40,'test':'adaptiveJourney','phase':'SEARCH_OPEN','window_focused':True,'hooks_selected':True,'hooks_title':True,'search_attached':False,'search_laid_out':False}
@@ -160,7 +189,8 @@ class AdaptiveMatrixTests(unittest.TestCase):
   self.assertEqual(journey.count('perform(scrollTo(),click())'),2);self.assertNotIn('.dismiss(',journey)
   self.assertEqual(journey.count('awaitDiagnosticsImportRoot(s)'),2)
   navigation=source.split('phase("OPEN_DIAGNOSTICS")',1)[1].split('phase("IMPORT_OPEN")',1)[0]
-  for marker in ('awaitPrimaryNavTarget(s,203)','isDescendantOfA(withId(R.id.hooklab_primary_navigation))','GeneralClickAction','visibleTouchCenter','awaitDiagnosticsImportRoot(s);capture(s,"diagnostics",records)'):self.assertIn(marker,navigation)
+  for marker in ('tapPrimaryNavigation(s,203)','awaitDiagnosticsImportRoot(s);capture(s,"diagnostics",records)'):self.assertIn(marker,navigation)
+  self.assertEqual(navigation.count('tapPrimaryNavigation(s,203)'),1)
   gate=source.split('private View awaitDiagnosticsImportRoot(',1)[1].split('private View awaitHelpReturn(',1)[0]
   for marker in ('nav.getSelectedItemId()==203','R.string.diagnostics','R.id.hooklab_diagnostics_import','root.hasWindowFocus()','action.isAttachedToWindow()','action.isClickable()','++stable>=2','i<50','import-readiness.json'):self.assertIn(marker,gate)
   for prohibited in ('.perform(','.performClick(','.requestFocus(','.setSelectedItemId(','.setText(','.setRotation('):self.assertNotIn(prohibited,gate)

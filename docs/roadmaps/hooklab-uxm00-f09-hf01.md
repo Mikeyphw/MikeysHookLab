@@ -1,0 +1,9 @@
+# UX-M00-F09-HF01 — Live primary-navigation touch binding
+
+PR #44 run 46472324920 attempt 1 at `e71cfc076f111681f8e6481c184e3ec76d0b9e9a` / `7af6b3d5f0c6a1efa0e9e8b362e52eece3c5a8a6`: native visual/F09 calibration and CI24 jobs passed; `api36-compact` failed in `OPEN_HOOKS` with focused window, but Hooks selection/title/search all absent. Aggregate and final qualification correctly failed. The prior receipt has no touch-dispatch witness; the cause of the historical missed navigation is not proven. F09 did not change production navigation.
+
+Repair the source-level readiness gap: resolve the live child within the current root-bound Espresso action; require three identical live object/geometry samples; choose a measured physical point outside system bars, cutouts and mandatory gestures; revalidate identity and geometry at the one-shot input boundary. Retain the real Espresso tap, full root accessibility gate, target dimensions, existing Hooks and Diagnostics readiness assertions, complete matrix and CI24 roster. No action retry, programmatic navigation, threshold relaxation or production data/state changes.
+
+The temporary, passive test-window callback forwards actual input unmodified; records bounded down/up/cancel counts, target containment, consumption and selected IDs; restores the exact original callback. Failure-only exported evidence is source/phase/test-bound and rejects unknown fields, invalid counts and stale evidence. A tap or witness alone cannot mark the route successful. Local JVM controls exercise readiness on live object identity, geometry/selection changes, invalid bounds and stale samples. Hosted compilation and actual emulator acceptance remain independent.
+
+F09's successful case-shaped calibration is retained for review only. UX-M01 remains pending independent calibration limit/performance review and the repaired full hosted qualification; no native routes, raster limits, goldens or release approval are admitted here.
