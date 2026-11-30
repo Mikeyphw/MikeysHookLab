@@ -526,7 +526,7 @@
     },
     {
       "acceptance": "PENDING",
-      "blocker": "Hosted Android instrumentation/full neutral composition acquisition, independent visual verification, CI24 and review pending on exact repaired head. Termux browser imports isolated by F08-HF01.",
+      "blocker": "API 36.1-only Files.readString replaced in calibration and admitted journey; hosted exact-head full composition and independent visual/CI24 review pending.",
       "counted": false,
       "dependencies": [
         "UX-M00-F07"
@@ -726,5 +726,5 @@
   ],
   "repository": "Mikeyphw/MikeysHookLab",
   "scope": "19 combined UX + modular overlays only; noncounted historical references retained; project-wide denominator unknown",
-  "version": "2.7-UX-M00-F08-HF01"
+  "version": "2.7-UX-M00-F08-HF02"
 }

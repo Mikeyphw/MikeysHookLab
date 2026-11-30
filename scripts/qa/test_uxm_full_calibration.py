@@ -41,6 +41,27 @@ class FullInstrumentationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'TEST_FAILED fullComposition dark-320'):self.capture()
         r=c.read(self.root/'failure.json');self.assertEqual(r['cause_checkpoint'],cause);self.assertEqual(r['status_codes'],[['STATUS_CODE',-2],['CODE',-1]]);self.assertEqual((r['case'],r['repeat']),('dark-320','first'));self.assertEqual((r['app_apk_sha256'],r['android_test_apk_sha256']),(APP,TEST));self.assertNotIn(secret,str(r));self.assertNotIn(secret,self.err.getvalue())
         self.query.assert_called_once_with('a'*40,c.TEST+'fullComposition',c.PHASES['fullComposition'])
+    def test_missing_checkpoint_preserves_only_bound_linkage_metadata(self):
+        klass=c.TEST[:-1];method='fullComposition';secret='private raw method description'
+        start=f'INSTRUMENTATION_STATUS: class={klass}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: 1\n'
+        failed=f'INSTRUMENTATION_STATUS: class={klass}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS: stack=java.lang.AssertionError: CALIBRATION_PHASE_FULL_COMPOSITION_SPEC\nCaused by: java.lang.NoSuchMethodError: {secret}\nINSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_CODE: -1\n'
+        self.query.return_value=None;self.run.return_value=subprocess.CompletedProcess([],0,start+failed,'')
+        with self.assertRaisesRegex(ValueError,'TEST_FAILED'):self.capture()
+        row=c.read(self.root/'failure.json');self.assertIsNone(row['cause_checkpoint']);self.assertEqual(row['stack_witness'],{'phase':'FULL_COMPOSITION_SPEC','linkage_classes':['java.lang.NoSuchMethodError']});self.assertNotIn(secret,str(row));self.assertNotIn(secret,self.err.getvalue())
+        self.assertIsNone(c.failure_stack_witness(start+failed.replace('test=fullComposition','test=wrong'),'fullComposition'))
+        self.assertIsNone(c.failure_stack_witness(start+failed.replace('FULL_COMPOSITION_SPEC','OTHER').replace('NoSuchMethodError','RuntimeException'),'fullComposition'))
+    def test_api36_fixture_readers_do_not_use_api361_read_string(self):
+        source=Path(__file__).resolve().parents[2]/'app/src/androidTest/java'
+        paths=list(source.rglob('*.java'))
+        self.assertTrue(paths)
+        for f in paths:
+            with self.subTest(path=f.name):
+                self.assertNotRegex(f.read_text(),r'\bFiles\s*\.\s*(?:readString|writeString)\s*\(')
+        for name,fixture in [('UxmPlatformCalibrationTest.java','full-spec.json'),('UxmJourneyTest.java','case.json')]:
+            text=next(source.rglob(name)).read_text();self.assertIn(fixture,text);self.assertIn('QaFixtureInput.readUtf8(',text)
+        self.assertIn('Files.readAllBytes(',next(source.rglob('QaFixtureInput.java')).read_text())
+        text=next(source.rglob('UxmPlatformCalibrationTest.java')).read_text()
+        self.assertEqual(text.count('catch(Exception|AssertionError|LinkageError failure)'),2)
     def test_timeout_and_restore_failure_are_separate(self):
         self.run.side_effect=subprocess.TimeoutExpired(['adb'],240,output=b'INSTRUMENTATION_STATUS_CODE: 1\nsecret\n')
         self.query.return_value=None
@@ -79,12 +100,54 @@ class RestorationTests(unittest.TestCase):
             self.assertEqual([x.args for x in adb.call_args_list],[('shell','wm','size','640x1578'),('shell','wm','size','640x1580')])
         with patch.object(n,'adb'),patch.object(c,'probe',return_value=INITIAL),self.assertRaisesRegex(ValueError,'viewport mismatch'):
             c.configure_viewport([320,720],Path('.'),IDENT,APP,TEST,'dark-320')
+    def test_admitted_journey_passes_source_bound_viewport_arguments_and_restores(self):
+        import uxm_native as journey
+        case={'fixture':'disconnected-debug','viewport':[320,720],'steps':[{'op':'back'}]}
+        for restore_ok in (True,False):
+            with self.subTest(restore_ok=restore_ok),tempfile.TemporaryDirectory() as temp,ExitStack() as st:
+                out=Path(temp)/'native';st.enter_context(redirect_stderr(io.StringIO()));st.enter_context(redirect_stdout(io.StringIO()))
+                st.enter_context(patch.object(journey.u,'validate',return_value={'activation':{'native_cases':{'home':case}}}))
+                for name in ('guard','installed_digest'):st.enter_context(patch.object(n,name))
+                st.enter_context(patch.object(n,'expected_identity',return_value=IDENT));st.enter_context(patch.object(n,'one',side_effect=['app','test']));st.enter_context(patch.object(n,'digest',side_effect=[APP,TEST,'e'*64]));adb=st.enter_context(patch.object(n,'adb'))
+                st.enter_context(patch.object(journey,'instrument'));st.enter_context(patch.object(journey,'pull',side_effect=lambda name,path:path.write_text('{"source":"'+'a'*40+'"}')))
+                st.enter_context(patch.object(journey,'stage_spec',side_effect=ValueError('primary journey failure')))
+                st.enter_context(patch.object(c,'display_size',side_effect=[ORIGINAL,('1080x2400','640x1578'),ORIGINAL if restore_ok else ('wrong','wrong')]))
+                probes=st.enter_context(patch.object(c,'probe',return_value=INITIAL));configure=st.enter_context(patch.object(c,'configure_viewport',return_value=MEASURED))
+                with self.assertRaisesRegex(ValueError,'primary journey failure'):journey.capture(out)
+                configure.assert_called_once_with([320,720],out,IDENT,APP,TEST,'journey:home')
+                probes.assert_any_call(out,IDENT,APP,TEST,'initial');adb.assert_any_call('shell','wm','size',ORIGINAL[1])
+                if restore_ok:probes.assert_any_call(out,IDENT,APP,TEST,'restore',restoring=True);self.assertFalse((out/'journey-restoration-failure.json').exists())
+                else:self.assertTrue(c.read(out/'journey-restoration-failure.json')['primary_failure'])
     def test_failure_evidence_cannot_be_admitted(self):
         with tempfile.TemporaryDirectory() as temp:
             p=Path(temp);(p/'failure.json').write_text('{}')
             with self.assertRaisesRegex(ValueError,'roster/failure drift'):c.native_records(p,IDENT)
 
 class PurePlacementTests(unittest.TestCase):
+    def test_actual_api_compatible_utf8_reader(self):
+        if not shutil.which('javac') or not shutil.which('java'):self.skipTest('JDK unavailable; hosted Android compile remains mandatory')
+        source=Path(__file__).resolve().parents[2]/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/QaFixtureInput.java'
+        harness=r'''package com.mikeyphw.hooklab.qa;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
+import java.nio.charset.CharacterCodingException;
+final class InputProbe {
+    public static void main(String[] args) throws Exception {
+        File input=new File(args[0]);
+        String expected="{\"theme\":\"escuro\u00e9\"}\n";
+        Files.write(input.toPath(),expected.getBytes(StandardCharsets.UTF_8));
+        if(!QaFixtureInput.readUtf8(input).equals(expected))throw new AssertionError("UTF-8 fixture changed");
+        Files.write(input.toPath(),new byte[]{(byte)0xc3,(byte)0x28});
+        try{QaFixtureInput.readUtf8(input);throw new AssertionError("Malformed fixture accepted");}catch(CharacterCodingException good){}
+        Files.delete(input.toPath());
+        try{QaFixtureInput.readUtf8(input);throw new AssertionError("Missing fixture accepted");}catch(java.io.IOException good){}
+    }
+}'''
+        with tempfile.TemporaryDirectory() as temp:
+            h=Path(temp)/'InputProbe.java';h.write_text(harness)
+            subprocess.run(['javac','--release','8','-Xlint:all,-options','-Werror','-d',temp,str(source),str(h)],check=True,capture_output=True,timeout=30)
+            subprocess.run(['java','-cp',temp,'com.mikeyphw.hooklab.qa.InputProbe',str(Path(temp)/'fixture.json')],check=True,capture_output=True,timeout=30)
     def test_actual_java_placement_geometry(self):
         if not shutil.which('javac') or not shutil.which('java'):self.skipTest('JDK unavailable; hosted Android compile remains mandatory')
         source=Path(__file__).resolve().parents[2]/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/FullViewportPlacement.java'
@@ -142,7 +205,7 @@ with tempfile.TemporaryDirectory() as folder:
         assert not out.exists()
 suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(cls) for cls in (tests.FullInstrumentationTests, tests.RestorationTests, tests.PurePlacementTests))
 result = unittest.TextTestRunner(verbosity=2).run(suite)
-assert result.wasSuccessful() and result.testsRun == 9
+assert result.wasSuccessful() and result.testsRun == 13
 print('NATIVE_WITHOUT_PLAYWRIGHT_PASS', flush=True)
 """
         run = subprocess.run([sys.executable, '-B', '-c', script], cwd=Path(__file__).resolve().parent,

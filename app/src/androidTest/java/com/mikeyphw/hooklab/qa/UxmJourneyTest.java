@@ -31,7 +31,6 @@ import org.junit.runner.RunWith;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.HashSet;
 import java.util.ArrayList;
 import java.util.List;
@@ -184,7 +183,7 @@ public final class UxmJourneyTest {
     }
     /** An admitted case executes its exact source-bound steps against tagged real views. */
     @Test public void admittedJourney()throws Exception{
-        guard();JSONObject spec=new JSONObject(Files.readString(file("case.json").toPath(),StandardCharsets.UTF_8));
+        guard();JSONObject spec=new JSONObject(QaFixtureInput.readUtf8(file("case.json")));
         String fixtureId=spec.getString("fixture");assertTrue(fixtureId.equals("disconnected-debug")||fixtureId.equals("catalog-readback-debug"));
         try(UxmCatalogFixture fixture=fixtureId.equals("catalog-readback-debug")?UxmCatalogFixture.open():null;ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
             JSONArray steps=spec.getJSONArray("steps");for(int i=0;i<steps.length();i++)execute(s,steps.getJSONObject(i));

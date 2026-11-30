@@ -42,10 +42,31 @@ PHASES={
     'fullViewportWitness':frozenset('FULL_VIEWPORT_'+x for x in ('GUARD','LAUNCH','FRAME','CAPTURE','WRITE')),
     'fullComposition':frozenset('FULL_COMPOSITION_'+x for x in ('GUARD','SPEC','LAUNCH','INITIAL_FRAME','ATTACH','LAYOUT','FRAME','CAPTURE','GEOMETRY','WRITE')),
 }
+def failure_stack_witness(output,method):
+    """Allowlisted failure metadata even when the app checkpoint is absent.
+
+    Never admit an assertion as successful evidence or retain arbitrary stack text.
+    Bind the diagnostic to the exact runner test records, including the failed status.
+    """
+    name=TEST+method;klass,test=name.split('#');records=[];current={}
+    for line in output.splitlines():
+        match=re.fullmatch(r'INSTRUMENTATION_STATUS: (class|test)=(.*)',line.strip())
+        if match:current[match[1]]=match[2]
+        match=re.fullmatch(r'INSTRUMENTATION_STATUS_CODE: (-?\d+)',line.strip())
+        if match:records.append((int(match[1]),current.get('class'),current.get('test')));current={}
+    if records not in ([(1,klass,test),(-2,klass,test)],[(1,klass,test),(-1,klass,test)]):return None
+    phases=set();classes=set()
+    for line in output.splitlines():
+        match=re.fullmatch(r'(?:INSTRUMENTATION_STATUS: stack=|Caused by: )?java\.lang\.AssertionError: CALIBRATION_PHASE_([A-Z0-9_]{1,64})',line.strip())
+        if match and match[1] in PHASES[method]:phases.add(match[1])
+        match=re.fullmatch(r'(?:INSTRUMENTATION_STATUS: stack=|Caused by: )?(java\.lang\.(?:NoSuchMethodError|NoSuchFieldError|NoClassDefFoundError|VerifyError|IncompatibleClassChangeError|ExceptionInInitializerError))(?::[^\r\n]*)?',line.strip())
+        if match:classes.add(match[1])
+    return {'phase':next(iter(phases)) if len(phases)==1 else None,'linkage_classes':sorted(classes)} if phases or classes else None
+
 def instrument(method,out,ident,app_hash,test_hash,case,repeat=None,restoring=False):
     import native_smoke as n
     require(method in PHASES,'Unknown full calibration instrumentation method')
-    require(case in CASES or case in ('initial','restore'),'Unknown full calibration case')
+    require(case in CASES or (method=='fullViewportWitness' and (case in ('initial','restore') or re.fullmatch(r'journey:[a-z0-9][a-z0-9-]{0,80}',case) is not None)),'Unknown full calibration case')
     require(repeat in (None,'first','second'),'Unknown full calibration repeat')
     name=TEST+method;output='';rc=None;reason='CHECKPOINT_CLEAR_FAILED'
     try:
@@ -61,7 +82,7 @@ def instrument(method,out,ident,app_hash,test_hash,case,repeat=None,restoring=Fa
             match=re.fullmatch(r'INSTRUMENTATION_(STATUS_CODE|CODE): (-?\d{1,3})',line.strip())
             if match and len(codes)<32:codes.append([match[1],int(match[2])])
         cause=None if reason=='CHECKPOINT_CLEAR_FAILED' else n.failure_checkpoint(ident['source_sha'],name,PHASES[method])
-        report={**ident,'schema':'hooklab.uxm.full-calibration-failure.v1','status':'FAILED_NOT_APPROVAL','test':name,'case':case,'repeat':repeat,'app_apk_sha256':app_hash,'android_test_apk_sha256':test_hash,'reason':reason,'transport_exit':rc,'status_codes':codes,'cause_checkpoint':cause}
+        report={**ident,'schema':'hooklab.uxm.full-calibration-failure.v1','status':'FAILED_NOT_APPROVAL','test':name,'case':case,'repeat':repeat,'app_apk_sha256':app_hash,'android_test_apk_sha256':test_hash,'reason':reason,'transport_exit':rc,'status_codes':codes,'cause_checkpoint':cause,'stack_witness':failure_stack_witness(output,method)}
         write(out/('restoration-instrumentation-failure.json' if restoring else 'failure.json'),report)
         print('UXM_FULL_CALIBRATION_INSTRUMENTATION_FAILURE '+canonical(report).decode(),file=sys.stderr,flush=True)
         raise ValueError('Full calibration instrumentation '+reason+' '+method+' '+case) from None

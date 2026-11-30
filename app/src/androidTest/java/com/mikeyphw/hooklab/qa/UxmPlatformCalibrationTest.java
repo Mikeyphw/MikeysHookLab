@@ -167,7 +167,7 @@ public final class UxmPlatformCalibrationTest {
                     phase="FULL_VIEWPORT_WRITE";json("viewport.json",result[0]);
                 }finally{b.recycle();}
             }
-        }catch(Exception|AssertionError failure){QaFailureEvidence.record(app(),"fullViewportWitness",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
+        }catch(Exception|AssertionError|LinkageError failure){QaFailureEvidence.record(app(),"fullViewportWitness",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
     }
     /** Neutral full-screen composition. Never a product screenshot or admitted route. */
     private static final class Composition extends View {
@@ -209,11 +209,11 @@ public final class UxmPlatformCalibrationTest {
     @Test public void fullComposition()throws Exception{
         phase="FULL_COMPOSITION_GUARD";
         try{guard();captureFullComposition();}
-        catch(Exception|AssertionError failure){QaFailureEvidence.record(app(),"fullComposition",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
+        catch(Exception|AssertionError|LinkageError failure){QaFailureEvidence.record(app(),"fullComposition",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
     }
     private void captureFullComposition()throws Exception{
         phase="FULL_COMPOSITION_SPEC";
-        JSONObject spec=new JSONObject(java.nio.file.Files.readString(new File(folder(),"full-spec.json").toPath(),StandardCharsets.UTF_8));
+        JSONObject spec=new JSONObject(QaFixtureInput.readUtf8(new File(folder(),"full-spec.json")));
         int w=spec.getInt("width"),h=spec.getInt("height");String theme=spec.getString("theme");
         assertTrue((w==320&&h==720)||(w==360&&h==800)||(w==390&&h==844)||(w==1024&&h==844));assertTrue(theme.equals("dark")||theme.equals("light"));
         int[] screen=ints(spec.getJSONArray("screen_px"),2),insets=ints(spec.getJSONArray("insets_px"),4);
