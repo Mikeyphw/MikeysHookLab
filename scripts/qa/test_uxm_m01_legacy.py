@@ -3,8 +3,10 @@ import copy
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import uxm_m01_legacy as m
+import uxm_m01_baseline as candidate_module
 import uxm_calibration as c
 import native_smoke as n
 from qualification import git
@@ -20,31 +22,52 @@ class LegacySettingsTests(unittest.TestCase):
         new=git(c.ROOT,'show',a['probe_sha']+':'+m.TEST_PATH,raw=True)
         self.assertEqual(new.replace(m.PROBE,b'',1),old)
 
-    def test_bound_acquisition_and_negative_controls(self):
-        source=m.derive(c.ROOT);ident={'source_sha':'a'*40,'source_tree':'b'*40,'run_id':'1','run_attempt':'1'}
-        env={'api':'36','abi':'x86_64','serial':n.SERIAL,'qemu':'1','fingerprint':'test/fingerprint',
-             'emulator_version':'sdk-package:36.1.0','platform_tools_revision':'36.0.0','system_image_revision':'1',
-             'width_px':780,'height_px':1688,'density_dpi':320,'font_scale':1.0,'offline':True,
-             'renderer_profile':n.RENDERER_PROFILE,'hwui_renderer':'skiagl','gles_backend':'swiftshader'}
-        display={'size':['1080x2400','780x1688'],'rotation_state':{'mode':'free','accelerometer':'1','user':'0'},
-                 'viewport':{'source':source['probe_sha'],'hardware_accelerated':True,'density':2,'screen_px':[780,1688],'insets_px':[0,24,0,24],'rotation':0}}
-        row={'source':source['probe_sha'],'unit':'nanoseconds','real_activity':True,'scope':'legacy-m01-settings',
-             'installed_state_unchanged':True,'appearance_unchanged':True,'before_state_sha256':'c'*64,'after_state_sha256':'c'*64,
-             'samples':{op:[100_000_000,200_000_000,210_000_000] for op in m.OPS}}
+    def test_original_hosted_binding_and_frozen_caps(self):
+        original=m.verify_frozen(c.ROOT)
+        self.assertEqual(original['acquisition_identity']['source_sha'],m.ACQUISITION_SHA)
+        self.assertEqual(original['acquisition_identity']['run_id'],m.ACQUISITION_RUN)
+        self.assertEqual(m.frozen_caps(c.ROOT),{'settings-open':1_400_000_000,'settings-back':500_000_000})
         with tempfile.TemporaryDirectory() as temp:
-            out=Path(temp)/'legacy';out.mkdir();candidate=Path(temp)/'candidate';candidate.mkdir()
-            c.write(out/'performance.json',row);original=m.binding(out,ident,source,env,'d'*64,'e'*64,display,display)
-            self.assertEqual(original['caps_ns'],{op:300_000_000 for op in m.OPS});c.write(out/'binding.json',original)
-            self.assertEqual(m.verify(c.ROOT,out,ident),original)
-            for key,value in (('caps_ns',{}),('acquisition_identity',{**ident,'run_id':'2'}),('predecessor',{**source,'probe_sha':'f'*40})):
+            import shutil
+            root=Path(temp);out=root/m.FROZEN_REL
+            shutil.copytree(c.ROOT/m.FROZEN_REL,out)
+            for key,value in (('caps_ns',{'settings-open':9_000_000_000,'settings-back':9_000_000_000}),
+                              ('acquisition_identity',{**original['acquisition_identity'],'run_id':'2'}),
+                              ('candidate_identity',original['acquisition_identity'])):
                 c.write(out/'binding.json',{**original,key:value})
-                with self.assertRaises(ValueError):m.verify(c.ROOT,out,ident)
-            c.write(out/'binding.json',original)
-            for change in (lambda r:r.update(scope='candidate-m01-tasks'),lambda r:r.update(appearance_unchanged=False),lambda r:r.update(source=ident['source_sha']),lambda r:r['samples'].update({'settings-open':[False,1,2]})):
-                altered=copy.deepcopy(row);change(altered);c.write(out/'performance.json',altered)
-                with self.assertRaises(ValueError):m.verify(c.ROOT,out,ident)
+                with self.assertRaisesRegex(ValueError,'digest drift'):m.frozen_caps(root)
+            shutil.copyfile(c.ROOT/m.FROZEN_REL/'binding.json',out/'binding.json')
+            row=c.obj(out/'performance.json');row['samples']['settings-open']=[2_000_000_000]*3
             c.write(out/'performance.json',row)
-            self.assertEqual(m.verify(c.ROOT,out,ident),original)
+            with self.assertRaisesRegex(ValueError,'digest drift'):m.frozen_caps(root)
+
+    def test_bound_comparison_and_negative_controls(self):
+        original=m.verify_frozen(c.ROOT);ident={'source_sha':'a'*40,'source_tree':'b'*40,'run_id':'2','run_attempt':'1'}
+        env=original['environment'];display=original['display_before'];out=c.ROOT/m.FROZEN_REL
+        with tempfile.TemporaryDirectory() as temp:
+            candidate=Path(temp);c.write(candidate/'binding.json',{'test_fixture':True})
+            new={'environment':env,'display_before':{**display,'viewport':{**display['viewport'],'source':ident['source_sha']}},
+                 'observations':{op:{'samples':[200_000_000]*3} for op in m.OPS}}
+            with patch.object(candidate_module,'verify_with_baseline',return_value=new):
+                result=m.compare(c.ROOT,out,candidate,Path(temp),ident)
+                self.assertFalse(result['admission']);self.assertEqual(set(result['results']),set(m.OPS))
+                self.assertEqual(result['identity'],ident)
+                self.assertEqual(result['acquisition_identity'],original['acquisition_identity'])
+                self.assertEqual(result['legacy_binding_sha256'],m.FROZEN_BINDING_SHA)
+                self.assertEqual(result['acquisition_archive_sha256'],m.ACQUISITION_ARCHIVE_SHA)
+                with self.assertRaisesRegex(ValueError,'Only the frozen'):m.compare(c.ROOT,candidate,candidate,Path(temp),ident)
+                new['observations']['settings-open']['samples']=[1_400_000_001]*3
+                with self.assertRaisesRegex(ValueError,'exceeds independent'):m.compare(c.ROOT,out,candidate,Path(temp),ident)
+                new['observations']['settings-open']['samples']=[1_400_000_000]*3
+                new['observations']['settings-back']['samples']=[500_000_001]*3
+                with self.assertRaisesRegex(ValueError,'exceeds independent'):m.compare(c.ROOT,out,candidate,Path(temp),ident)
+                new['observations']['settings-back']['samples']=[500_000_000]*3
+                m.compare(c.ROOT,out,candidate,Path(temp),ident)
+                new['environment']={**env,'fingerprint':'other'}
+                with self.assertRaisesRegex(ValueError,'renderer drift'):m.compare(c.ROOT,out,candidate,Path(temp),ident)
+                new['environment']=env
+                new['display_before']['viewport']['insets_px']=[0,20,0,48]
+                with self.assertRaisesRegex(ValueError,'display drift'):m.compare(c.ROOT,out,candidate,Path(temp),ident)
 
     def test_hosted_workflow_gates_both_modes(self):
         workflow=(c.ROOT/'.github/workflows/hooklab-native-ui.yml').read_text()

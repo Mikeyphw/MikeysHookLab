@@ -1,0 +1,28 @@
+<resources>
+    <string name="uxm_modules">Modules</string>
+    <string name="uxm_modules_intro">Manage independent hooks and their module settings.</string>
+    <string name="uxm_apps_intro">View target apps, scope and related modules.</string>
+    <string name="uxm_search_modules">Search modules or hooks</string>
+    <string name="uxm_search_apps">Search apps</string>
+    <string name="uxm_installed">Installed</string>
+    <string name="uxm_enabled">Enabled</string>
+    <string name="uxm_attention">Needs attention</string>
+    <string name="uxm_updates">Updates</string>
+    <string name="uxm_update_available">Update available</string>
+    <string name="uxm_update_unknown">Update availability unconfirmed</string>
+    <string name="uxm_no_modules">No modules match this filter.</string>
+    <string name="uxm_no_apps">No matching apps</string>
+    <string name="uxm_filter_update_note">Only verified, current signed repository metadata and comparable installed versions are shown as updates.</string>
+    <string name="uxm_preference_summary">%1$d/%2$d enabled · %3$d unknown</string>
+    <string name="uxm_repository">Repository</string>
+    <string name="uxm_repository_intro">Review signed releases and available updates.</string>
+    <string name="uxm_module_workspace">Module workspace</string>
+    <string name="uxm_app_detail">App details</string>
+    <string name="uxm_browse">Browse</string>
+    <string name="uxm_manager_overview">Manager overview</string>
+    <string name="uxm_module_attention_count">%1$d hook configuration(s) require attention</string>
+    <string name="uxm_toggle_theme">Toggle theme</string>
+    <string name="uxm_extensions_eyebrow">Manage your extensions</string>
+    <string name="uxm_apps_eyebrow">Target applications</string>
+    <string name="uxm_quick_access">Quick access</string>
+</resources>

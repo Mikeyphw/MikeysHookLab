@@ -48,6 +48,41 @@ PROBE = b'''    // Test-only predecessor probe: no production source or persiste
 '''
 OPS = ('settings-open', 'settings-back')
 SCHEMA = 'hooklab.uxm.m01-legacy-settings.v1'
+FROZEN_REL = 'design/hooklab/03_UXM/calibration/m01-legacy-settings'
+FROZEN_BINDING_SHA = 'e0c6dea694e5d842adbfd34aac363a728fe88f6a57f5c585dd2ab179a14b73d7'
+FROZEN_PERFORMANCE_SHA = '6cfa8c0ca2406991559ab25ff833603e0645ed5295aa3d817cf5c1d7b3ce2375'
+ACQUISITION_SHA = '3adac06c9f19e21b31fd4a0f0c619f38515d8477'
+ACQUISITION_TREE = '3f3c9c63ad929f34d7806fa0750f2bcab642853b'
+ACQUISITION_RUN = '46655463356'
+ACQUISITION_ATTEMPT = '1'
+ACQUISITION_ARTIFACT = 15493027008
+ACQUISITION_ARCHIVE_SHA = '9f023c158b18c916dd16a5f1ee9d55b62ebef3abf86eb5560eeb2a242b75d265'
+
+
+def frozen_caps(root):
+    """Verify immutable hosted inputs without requiring Git history (shallow workers)."""
+    out=root/FROZEN_REL
+    c.roster(out,('performance.json','binding.json'))
+    require(c.sha(out/'binding.json')==FROZEN_BINDING_SHA and
+            c.sha(out/'performance.json')==FROZEN_PERFORMANCE_SHA,'Frozen Settings evidence digest drift')
+    b=c.obj(out/'binding.json');ident=b['acquisition_identity'];samples=c.obj(out/'performance.json')['samples']
+    require(b['schema']==SCHEMA and b['admission'] is False and
+            ident['source_sha']==ACQUISITION_SHA and ident['source_tree']==ACQUISITION_TREE and
+            ident['repository']=='Mikeyphw/MikeysHookLab' and ident['run_id']==ACQUISITION_RUN and
+            ident['run_attempt']==ACQUISITION_ATTEMPT and b['performance_sha256']==FROZEN_PERFORMANCE_SHA and
+            b['samples']==samples and set(samples)==set(OPS), 'Frozen Settings identity drift')
+    caps={op:performance_proposal(samples[op]) for op in OPS}
+    require(b['caps_ns']==caps,'Frozen Settings cap drift')
+    return caps
+
+
+def verify_frozen(root):
+    """Independently rederive the exact original acquisition; never use the new run identity."""
+    frozen_caps(root)
+    require(git(root,'rev-parse',ACQUISITION_SHA+'^{tree}')==ACQUISITION_TREE,'Acquisition tree drift')
+    git(root,'merge-base','--is-ancestor',ACQUISITION_SHA,'HEAD')
+    out=root/FROZEN_REL
+    return verify(root,out,c.obj(out/'binding.json')['acquisition_identity'])
 
 
 def performance_proposal(samples):
@@ -153,13 +188,38 @@ def verify(root, out, identity):
     return b
 
 
+def compare(root, out, candidate_out, baseline, identity):
+    import uxm_m01_baseline as candidate
+    require(out.resolve()==(root/FROZEN_REL).resolve(),'Only the frozen original acquisition is accepted')
+    b=verify_frozen(root)
+    new=candidate.verify_with_baseline(candidate_out,baseline,identity)
+    require(b['environment']==new['environment'],'Legacy and candidate renderer drift')
+    def display(d):return {**d,'viewport':{k:v for k,v in d['viewport'].items() if k!='source'}}
+    require(display(b['display_before'])==display(new['display_before']),'Legacy and candidate display drift')
+    results={}
+    for op in OPS:
+        observed=max(new['observations'][op]['samples']);cap=b['caps_ns'][op]
+        require(observed<=cap,f'{op} exceeds independent predecessor cap: {observed} > {cap}')
+        results[op]={'max_ns':observed,'cap_ns':cap,'status':'WITHIN_MEASURED_PREDECESSOR_CAP'}
+    return {'schema':'hooklab.uxm.m01-settings-comparison.v1','identity':identity,
+            'acquisition_identity':b['acquisition_identity'], 'acquisition_artifact_id':ACQUISITION_ARTIFACT,
+            'acquisition_archive_sha256':ACQUISITION_ARCHIVE_SHA,
+            'legacy_binding_sha256':FROZEN_BINDING_SHA,'candidate_binding_sha256':c.sha(candidate_out/'binding.json'),
+            'results':results,'admission':False,'visual_approved':False}
+
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('prepare','capture','verify'))
-    for arg in ('checkout','out'):p.add_argument('--'+arg,type=Path)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('prepare','capture','verify','compare'))
+    for arg in ('checkout','out','candidate','baseline','receipt'):p.add_argument('--'+arg,type=Path)
     a=p.parse_args()
     if a.mode=='prepare':require(a.checkout is not None,'Checkout required');prepare(c.ROOT,a.checkout)
     elif a.mode=='capture':require(a.checkout is not None and a.out is not None,'Checkout and output required');capture(c.ROOT,a.checkout,a.out)
     elif a.mode=='verify':
         require(a.out is not None,'Legacy evidence directory required');verify(c.ROOT,a.out,n.expected_identity());print('M01_PREDECESSOR_MEASUREMENTS_REHASHED_NOT_ADMISSION',flush=True)
+    else:
+        require(all(v is not None for v in (a.out,a.candidate,a.baseline,a.receipt)),'Comparison arguments missing')
+        result=compare(c.ROOT,a.out,a.candidate,a.baseline,n.expected_identity());
+        with a.receipt.open('xb') as f:f.write(c.canonical(result)+b'\n')
+        print('M01_SETTINGS_COMPARISON_PASS_NOT_ADMISSION',flush=True)
 
 if __name__=='__main__':main()
