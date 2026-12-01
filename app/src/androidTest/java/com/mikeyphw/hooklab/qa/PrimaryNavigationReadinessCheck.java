@@ -14,6 +14,8 @@ final class PrimaryNavigationReadinessCheck {
     private static void touchControls(){
         check(touch(1,4098,124,144,7,true).valid(4098,500,24));
         check(!touch(1,4098,124,620,7,true).valid(4098,500,24));
+        // Exact observed API36-390 dispatch gap; selected destination is not a waiver.
+        check(!touch(1,4098,124,776,7,true).valid(4098,400,24));
         check(!touch(1,4098,600,144,7,true).valid(4098,500,24));
         check(!touch(1,4098,124,119,7,true).valid(4098,500,24));
         check(!touch(1,8194,124,144,7,true).valid(4098,500,24));
@@ -29,8 +31,31 @@ final class PrimaryNavigationReadinessCheck {
         w=touch(1,4098,124,144,7,true);w.upFinger=false;check(!w.valid(4098,500,24));
         w=touch(1,4098,124,144,7,true);w.upPointer=2;check(!w.valid(4098,500,24));
     }
+    private static void sequenceControls(){
+        final class Transport implements PrimaryNavigationSequence.Transport {
+            String events="";boolean downOk=true,upOk=true,cancelOk=true,abort=false,failUp=false;
+            public boolean down(){events+="D";return downOk;}
+            public void waitUntilUp(){events+="W";}
+            public boolean up(){events+="U";if(failUp)throw new SecurityException("fixture");return upOk;}
+            public boolean cancel(){events+="C";return cancelOk;}
+        }
+        Transport t=new Transport();PrimaryNavigationSequence seq=new PrimaryNavigationSequence();
+        seq.run(t,()->false);check(t.events.equals("DWU")&&seq.returned&&!seq.cleanupAttempted);
+        try{seq.run(t,()->false);throw new AssertionError("replay admitted");}catch(IllegalStateException expected){}
+        check(t.events.equals("DWU"));
+        t=new Transport();t.downOk=false;seq=new PrimaryNavigationSequence();seq.run(t,()->false);
+        check(t.events.equals("DC")&&!seq.returned&&seq.cleanupAttempted&&seq.cleanupAccepted);
+        t=new Transport();t.upOk=false;t.cancelOk=false;seq=new PrimaryNavigationSequence();seq.run(t,()->false);
+        check(t.events.equals("DWUC")&&!seq.returned&&seq.cleanupAttempted&&!seq.cleanupAccepted);
+        t=new Transport();t.failUp=true;seq=new PrimaryNavigationSequence();
+        try{seq.run(t,()->false);throw new AssertionError("security refusal lost");}catch(SecurityException expected){}
+        check(t.events.equals("DWUC")&&seq.cleanupAccepted&&!seq.returned);
+        final Transport interrupted=new Transport();seq=new PrimaryNavigationSequence();seq.run(interrupted,()->interrupted.events.equals("DW"));
+        check(interrupted.events.equals("DWC")&&seq.cleanupAccepted&&!seq.returned);
+        t=new Transport();seq=new PrimaryNavigationSequence();seq.run(t,()->true);check(t.events.isEmpty()&&!seq.attempted);
+    }
     static void verify(){
-        touchControls();
+        touchControls();sequenceControls();
         Object root=new Object(),nav=new Object(),item=new Object(),replacement=new Object();
         PrimaryNavigationReadiness gate=new PrimaryNavigationReadiness();
         PrimaryNavigationReadiness.Sample a=sample(root,nav,item,201,214,427,320);

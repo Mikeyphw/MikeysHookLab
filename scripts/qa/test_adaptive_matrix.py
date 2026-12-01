@@ -125,11 +125,11 @@ class AdaptiveMatrixTests(unittest.TestCase):
   for check in ('root.hasWindowFocus()','item.isAttachedToWindow()','item.isClickable()','bounds.equals(previousBounds)','++stable>=2','i<50','RootMatchers.withDecorView','new PrimaryNavigationTap','a.getWindow().getDecorView()==root'):self.assertIn(check,navigation)
   for prohibited in ('.performClick(','.setSelectedItemId(','.requestFocus('):self.assertNotIn(prohibited,navigation)
   tap=(root/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/PrimaryNavigationTap.java').read_text()
-  for marker in ('readiness.observe(sample(nav,minimum),minimum)','nav.findViewById(destination)','item.getRootView()!=root','item.getGlobalVisibleRect(visible)','item.getLocalVisibleRect(local)','item.getLocationOnScreen(location)','mandatorySystemGestures()','bound.same(sample(nav,minimum))','isDisplayingAtLeast(90)','ui.injectMotionEventSequence','InputDevice.SOURCE_TOUCHSCREEN','touch.valid(InputDevice.SOURCE_TOUCHSCREEN,longPressTimeout,TAP_DURATION_MS)','super.dispatchTouchEvent(event)','window.setCallback(original)'):
+  for marker in ('readiness.observe(sample(nav,minimum),minimum)','nav.findViewById(destination)','item.getRootView()!=root','item.getGlobalVisibleRect(visible)','item.getLocalVisibleRect(local)','item.getLocationOnScreen(location)','mandatorySystemGestures()','bound.same(sample(nav,minimum))','isDisplayingAtLeast(90)','sequence.run(','InputDevice.SOURCE_TOUCHSCREEN','touch.valid(InputDevice.SOURCE_TOUCHSCREEN,longPressTimeout,TAP_DURATION_MS)','super.dispatchTouchEvent(event)','window.setCallback(original)','automation.injectInputEvent(downEvent,false)','automation.injectInputEvent(pairedUp,false)','ui.loopMainThreadForAtLeast(10)','abort.set(true)'):
    self.assertIn(marker,tap)
-  self.assertEqual(tap.count('ui.injectMotionEventSequence'),1)
+  self.assertEqual(tap.count('sequence.run('),1)
   for prohibited in ('.performClick(','.setSelectedItemId(','.requestFocus(','.setText(','.setRotation('):self.assertNotIn(prohibited,tap)
-  self.assertLess(tap.index('bound.same(sample(nav,minimum))'),tap.index('ui.injectMotionEventSequence'))
+  self.assertLess(tap.index('bound.same(sample(nav,minimum))'),tap.index('sequence.run('))
   journey=source.split('phase("OPEN_HOOKS")',1)[1].split('phase("SEARCH_TYPE")',1)[0]
   self.assertEqual(journey.count('tapPrimaryNavigation(s,202)'),1);self.assertIn('awaitCatalogRoot(s);capture(s,"hooks",records)',journey);self.assertIn('RootMatchers.withDecorView',journey);self.assertIn('.perform(scrollTo(),click())',journey);self.assertIn('awaitSearch(s,true,"")',journey)
  def test_navigation_touch_failure_evidence_is_strict_and_source_bound(self):
@@ -140,6 +140,10 @@ class AdaptiveMatrixTests(unittest.TestCase):
    self.assertIsNone(a.navigation_touch('b'*40,a.JOURNEY,'OPEN_HOOKS'));self.assertIsNone(a.navigation_touch('a'*40,a.PERF,'OPEN_HOOKS'));self.assertIsNone(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_DIAGNOSTICS'))
    for key,value in [('destination',203),('before_selected',202),('stable_samples',2),('down',True),('up',101),('cancel',-1),('up_inside','private'),('attempted',False),('extra','private'),('status','DISPATCH_INVALID'),('up_event_ms',1500),('up_source',0),('down_finger',False),('dispatch_duration_ms',500),('cleanup_accepted',True),('order_valid',False),('target',None)]:
     old=row.copy();row[key]=value;self.assertIsNone(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'));row.clear();row.update(old)
+   original=row.copy();row.update(long_press_timeout_ms=400,dispatch_duration_ms=656,up_dispatch_ms=row['down_dispatch_ms']+656,after_selected=202)
+   self.assertIsNone(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'))
+   row.update(returned=False,status='DISPATCH_INVALID');self.assertEqual(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'),row)
+   row.clear();row.update(original)
    row.update(down=0,up=0,down_inside=False,up_inside=False,down_handled=False,up_handled=False,returned=False,status='SEQUENCE_REFUSED',down_finger=False,up_finger=False)
    for key in ('down_event_ms','up_event_ms','down_time_ms','up_down_time_ms','down_dispatch_ms','up_dispatch_ms','event_duration_ms','dispatch_duration_ms','down_source','up_source','down_device','up_device','down_pointer','up_pointer'):row[key]=-1
    self.assertEqual(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'),row)
