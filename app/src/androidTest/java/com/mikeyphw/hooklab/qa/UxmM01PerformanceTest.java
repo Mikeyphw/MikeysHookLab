@@ -1,0 +1,121 @@
+package com.mikeyphw.hooklab.qa;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.SystemClock;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import com.google.android.material.chip.Chip;
+import com.mikeyphw.hooklab.HookLabApp;
+import com.mikeyphw.hooklab.R;
+import com.mikeyphw.hooklab.runtime.pack.PackStore;
+import com.mikeyphw.hooklab.ui.MainActivity;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import java.io.File;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import static androidx.test.espresso.Espresso.closeSoftKeyboard;
+import static androidx.test.espresso.Espresso.onView;
+import static androidx.test.espresso.Espresso.pressBack;
+import static androidx.test.espresso.action.ViewActions.click;
+import static androidx.test.espresso.action.ViewActions.replaceText;
+import static androidx.test.espresso.action.ViewActions.scrollTo;
+import static androidx.test.espresso.matcher.RootMatchers.withDecorView;
+import static androidx.test.espresso.matcher.ViewMatchers.withId;
+import static androidx.test.espresso.matcher.ViewMatchers.withText;
+import static androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom;
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.is;
+import static org.junit.Assert.*;
+import static com.mikeyphw.hooklab.qa.UxmPlatformCalibrationTest.*;
+
+/** Read-only timings of the four-destination candidate; never a legacy baseline or admission. */
+@RunWith(AndroidJUnit4.class)
+@androidx.test.filters.SdkSuppress(minSdkVersion=36,maxSdkVersion=36)
+public final class UxmM01PerformanceTest {
+    private static final String CHATGPT="com.openai.chatgpt", NEO="com.machiav3lli.fdroid", EMPTY="hooklab-no-such-package-fixture";
+    private static final String[] CATALOG_KEYS={"catalog.view","catalog.search","catalog.scroll","catalog.expanded.group","catalog.expanded.app","catalog.search.collapsed","uxm.catalog.apps.query","uxm.catalog.apps.scroll","uxm.catalog.apps.filter","uxm.catalog.modules.query","uxm.catalog.modules.scroll","uxm.catalog.modules.filter"};
+    private String phase="M01_SETUP";
+    private interface Action { void run() throws Exception; }
+    private static Map<String,Object> snapshot(SharedPreferences p){
+        Map<String,Object> copy=new LinkedHashMap<>();
+        for(var e:p.getAll().entrySet()){
+            Object v=e.getValue();
+            if(v instanceof Set<?>){Set<String> values=new HashSet<>();for(Object x:(Set<?>)v){assertTrue(x instanceof String);values.add((String)x);}v=values;}
+            copy.put(e.getKey(),v);
+        }
+        return copy;
+    }
+    private static void restore(SharedPreferences p,Map<String,Object> before){
+        SharedPreferences.Editor edit=p.edit().clear();
+        for(var e:before.entrySet()){
+            String k=e.getKey();Object v=e.getValue();
+            if(v instanceof String)edit.putString(k,(String)v);
+            else if(v instanceof Boolean)edit.putBoolean(k,(Boolean)v);
+            else if(v instanceof Integer)edit.putInt(k,(Integer)v);
+            else if(v instanceof Long)edit.putLong(k,(Long)v);
+            else if(v instanceof Float)edit.putFloat(k,(Float)v);
+            else if(v instanceof Set<?>){Set<String> values=new HashSet<>();for(Object x:(Set<?>)v){assertTrue(x instanceof String);values.add((String)x);}edit.putStringSet(k,values);}
+            else throw new AssertionError("Unsupported appearance preference type");
+        }
+        assertTrue("Appearance restoration commit failed",edit.commit());assertEquals(before,snapshot(p));
+    }
+    private static boolean contains(View view,int label,boolean selected){
+        if(view instanceof TextView&&view.isShown()&&view.getContext().getString(label).contentEquals(((TextView)view).getText())
+                &&(!selected||(view instanceof Chip&&((Chip)view).isChecked())))return true;
+        if(view instanceof ViewGroup){ViewGroup g=(ViewGroup)view;for(int i=0;i<g.getChildCount();i++)if(contains(g.getChildAt(i),label,selected))return true;}
+        return false;
+    }
+    private static boolean apps(View root,String query,boolean keyboard,boolean focus,boolean chat,boolean neo){
+        return catalog(root,204,R.string.apps,query,keyboard,focus)
+                &&(root.findViewWithTag("r02:open:"+CHATGPT)!=null)==chat
+                &&(root.findViewWithTag("r02:open:"+NEO)!=null)==neo
+                &&(!query.equals(EMPTY)||contains(root,R.string.uxm_no_apps,false));
+    }
+    private void timed(Map<String,JSONArray> rows,int i,String op,ActivityScenario<MainActivity> s,Action action,Ready predicate)throws Exception{
+        String key="M01_"+i+"_"+op.replace('-','_').toUpperCase(Locale.ROOT);
+        phase=key+"_ACTION";long start=SystemClock.elapsedRealtimeNanos();action.run();
+        phase=key+"_READY";ready(s,predicate);
+        phase=key+"_FRAME";frame(s);long elapsed=SystemClock.elapsedRealtimeNanos()-start;
+        assertTrue(elapsed>0);rows.computeIfAbsent(op,k->new JSONArray()).put(elapsed);
+    }
+    @Test public void m01CandidatePerformance()throws Exception{
+        phase="M01_SETUP";
+        try{
+            guard();Context ctx=app();SharedPreferences prefs=ctx.getSharedPreferences("appearance",Context.MODE_PRIVATE);
+            Map<String,Object> beforePrefs=snapshot(prefs);PackStore store=new PackStore(new File(ctx.getFilesDir(),"hookpacks").toPath());
+            String before=store.state().reviewDigest(),after=null;Map<String,JSONArray> rows=new LinkedHashMap<>();Throwable primary=null;
+            try{
+                for(int i=1;i<=3;i++){
+                    phase="M01_SETUP";SharedPreferences.Editor edit=prefs.edit();for(String k:CATALOG_KEYS)edit.remove(k);assertTrue(edit.commit());
+                    try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+                        ready(s,r->route(r,201,R.string.app_name));nav(s,202);ready(s,r->catalog(r,"",false,false));
+                        timed(rows,i,"apps-open",s,()->nav(s,204),r->apps(r,"",false,false,true,true));
+                        timed(rows,i,"apps-search",s,()->{View root=ready(s,r->apps(r,"",false,false,true,true));onView(withId(R.id.hooklab_catalog_search)).inRoot(withDecorView(is(root))).perform(scrollTo(),click());ready(s,r->apps(r,"",true,true,true,true));onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(CHATGPT));},r->apps(r,CHATGPT,true,true,true,false));
+                        timed(rows,i,"apps-empty",s,()->onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(EMPTY)),r->apps(r,EMPTY,true,true,false,false));
+                        timed(rows,i,"apps-clear",s,()->{onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(""));closeSoftKeyboard();},r->apps(r,"",false,true,true,true));
+                        timed(rows,i,"apps-recreate",s,s::recreate,r->apps(r,"",false,true,true,true));
+                        phase="M01_SETUP";nav(s,201);ready(s,r->route(r,201,R.string.app_name));
+                        timed(rows,i,"settings-open",s,()->nav(s,205),r->route(r,205,R.string.settings)&&r.findViewWithTag("r04:action:"+R.string.r03_theme)!=null);
+                        timed(rows,i,"settings-back",s,()->androidx.test.espresso.Espresso.pressBack(),r->route(r,201,R.string.app_name));
+                    }
+                }
+            }catch(Exception|AssertionError|LinkageError failure){primary=failure;throw failure;}
+            finally{
+                try{restore(prefs,beforePrefs);after=store.state().reviewDigest();assertEquals(before,after);assertNull(((HookLabApp)ctx.getApplicationContext()).currentService());}
+                catch(Exception|AssertionError|LinkageError cleanup){if(primary==null)throw cleanup;primary.addSuppressed(cleanup);}
+            }
+            phase="M01_WRITE";JSONObject samples=new JSONObject();for(var e:rows.entrySet())samples.put(e.getKey(),e.getValue());
+            json("m01-candidate-performance.json",new JSONObject().put("source",ctx.getString(R.string.hooklab_build_source)).put("unit","nanoseconds").put("real_activity",true).put("scope","candidate-m01-tasks").put("installed_state_unchanged",true).put("appearance_restored",true).put("before_state_sha256",before).put("after_state_sha256",after).put("samples",samples));
+        }catch(Exception|AssertionError|LinkageError failure){QaFailureEvidence.record(app(),"m01CandidatePerformance",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
+    }
+}

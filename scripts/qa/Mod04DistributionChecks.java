@@ -7,6 +7,10 @@ import java.util.Map;
 import java.util.TreeMap;
 import com.mikeyphw.hooklab.packs.distribution.GithubRepository;
 import java.nio.charset.StandardCharsets;
+import com.mikeyphw.hooklab.ui.CatalogUpdates;
+import com.mikeyphw.hooklab.ui.UnifiedCatalog;
+import com.mikeyphw.hooklab.core.TweakSpec;
+import com.mikeyphw.hooklab.runtime.BuiltinRegistry;
 
 /** Independent verifier of the exact signed release bytes and store transaction fixtures. */
 public final class Mod04DistributionChecks {
@@ -50,6 +54,15 @@ public final class Mod04DistributionChecks {
         for(int n=6;n<9;n++){DistributionIndex bad=verify(Path.of(args[n]),key,args[3],inputs);refused(()->bad.successor(next));}
         Map<String,Long> targets=Map.of("com.openai.chatgpt",2632128L,"com.fugo.wowsolitaire",56240403L);
         check(first.newest("chatgpt",targets,null,null)!=null);check(first.newest("chatgpt",Map.of(),null,null)==null);check(first.newest("chatgpt",targets,"1.2.0",null)==null);check(next.newest("chatgpt",targets,"1.2.0","1.2.0")==null);
+        java.util.List<TweakSpec> specs=new java.util.ArrayList<>();
+        for(var hook:BuiltinRegistry.current().hooks())specs.add(new TweakSpec(hook.id,hook.packageName,hook.minVersion,hook.maxVersion));
+        UnifiedCatalog catalog=new UnifiedCatalog(specs);var chat=catalog.module("chatgpt");
+        check(CatalogUpdates.state(first,first.issuedAt,chat,targets,"1.1.0",null)==UnifiedCatalog.Update.AVAILABLE);
+        check(CatalogUpdates.state(first,first.issuedAt,chat,targets,"1.2.0",null)==UnifiedCatalog.Update.NONE);
+        check(CatalogUpdates.state(first,first.expiresAt,chat,targets,"1.1.0",null)==UnifiedCatalog.Update.UNKNOWN);
+        check(CatalogUpdates.state(first,first.issuedAt,chat,Map.of(),"1.1.0",null)==UnifiedCatalog.Update.UNKNOWN);
+        check(CatalogUpdates.state(first,first.issuedAt,chat,targets,null,null)==UnifiedCatalog.Update.UNKNOWN);
+        check(CatalogUpdates.state(next,next.issuedAt,chat,targets,"1.2.0","1.2.0")==UnifiedCatalog.Update.NONE);
         byte[] changed=first.encoded();changed[changed.length/2]^=1;refused(()->DistributionIndex.verify(changed,key,args[3]));
         PackStore store=new PackStore(Path.of(args[9]));store.trust(key,HookPack.signerFingerprint(key),"personal");String initial=store.state().reviewDigest();Map<String,byte[]> original=payloads(first,inputs);store.installBatch(original,initial);check(store.catalog().current.size()==2);refused(()->store.installBatch(original,initial));
         String reviewed=store.state().reviewDigest();store.pin("chatgpt",true,reviewed);Map<String,byte[]> newer=new TreeMap<>();for(DistributionIndex.Entry e:next.entries)if(e.module.equals("chatgpt")&&e.version.equals("1.2.1"))newer.put(e.sha256,bytes(inputs.resolve(e.sha256+".hookpack")));

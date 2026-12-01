@@ -26,8 +26,8 @@ public final class UiLayoutPolicyTest {
         }
     }
     @Test public void adaptiveRailKeepsMoreSpaceForLargeLabels(){
-        assertEquals(88,UiLayoutPolicy.railWidthDp(1f));assertEquals(112,UiLayoutPolicy.railWidthDp(1.6f));assertEquals(144,UiLayoutPolicy.railWidthDp(2f));
-        assertTrue(840-UiLayoutPolicy.railWidthDp(2f)>600);
+        assertEquals(230,UiLayoutPolicy.railWidthDp(1f));assertEquals(230,UiLayoutPolicy.railWidthDp(1.6f));assertEquals(230,UiLayoutPolicy.railWidthDp(2f));
+        assertTrue(840-UiLayoutPolicy.railWidthDp(2f)>=610);
         for(int width:new int[]{600,760,840,1100,2000})for(float scale:new float[]{1f,1.6f,2f}){
             int available=width-(UiLayoutPolicy.useRail(width)?UiLayoutPolicy.railWidthDp(scale):0);
             int expected=UiLayoutPolicy.useRail(width)?Math.min(900,available):available;
@@ -40,8 +40,8 @@ public final class UiLayoutPolicyTest {
     }
     @Test public void guttersStayReadable() {
         assertEquals(12, UiLayoutPolicy.contentInsetDp(320));
-        assertEquals(20, UiLayoutPolicy.contentInsetDp(390));
-        assertEquals(20, UiLayoutPolicy.contentInsetDp(600));
-        assertEquals(32, UiLayoutPolicy.contentInsetDp(760));
+        assertEquals(16, UiLayoutPolicy.contentInsetDp(390));
+        assertEquals(16, UiLayoutPolicy.contentInsetDp(600));
+        assertEquals(28, UiLayoutPolicy.contentInsetDp(760));
     }
 }

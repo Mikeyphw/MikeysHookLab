@@ -286,6 +286,7 @@ class RestorationTests(unittest.TestCase):
                 for name in ('guard','installed_digest'):st.enter_context(patch.object(n,name))
                 st.enter_context(patch.object(n,'expected_identity',return_value=IDENT));st.enter_context(patch.object(n,'one',side_effect=['app','test']));st.enter_context(patch.object(n,'digest',side_effect=[APP,TEST,'e'*64]));adb=st.enter_context(patch.object(n,'adb'))
                 st.enter_context(patch.object(journey,'instrument'));st.enter_context(patch.object(journey,'pull',side_effect=lambda name,path:path.write_text('{"source":"'+'a'*40+'"}')))
+                st.enter_context(patch('uxm_catalog_update_fixture.stage'))
                 st.enter_context(patch.object(journey,'stage_spec',side_effect=ValueError('primary journey failure')))
                 st.enter_context(patch.object(c,'display_snapshot',return_value=SNAPSHOT));restore=st.enter_context(patch.object(c,'restore_display',return_value=SNAPSHOT) if restore_ok else patch.object(c,'restore_display',side_effect=ValueError('restore failed')));configure=st.enter_context(patch.object(c,'configure_viewport',return_value=MEASURED));st.enter_context(patch.object(c,'set_rotation'))
                 with self.assertRaisesRegex(ValueError,'primary journey failure'):journey.capture(out)

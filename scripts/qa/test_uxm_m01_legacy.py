@@ -71,10 +71,12 @@ class LegacySettingsTests(unittest.TestCase):
 
     def test_hosted_workflow_gates_both_modes(self):
         workflow=(c.ROOT/'.github/workflows/hooklab-native-ui.yml').read_text()
-        self.assertIn('  legacy_m01_timing:',workflow)
-        self.assertIn('fetch-depth: 0',workflow[workflow.index('  legacy_m01_timing:'):])
-        self.assertEqual(workflow.count('uxm_m01_legacy.py capture'),1)
-        self.assertEqual(workflow.count('uxm_m01_legacy.py verify'),1)
-        self.assertNotIn('uxm_m01_legacy.py compare',workflow)
+        self.assertIn('needs: [baseline, workspace]',workflow)
+        self.assertIn('test "$BASELINE_RESULT" = success',workflow)
+        self.assertIn('test "$WORKSPACE_RESULT" = skipped',workflow)
+        self.assertNotIn('legacy_m01_timing:',workflow)
+        self.assertNotIn('uxm_m01_legacy.py capture',workflow)
+        self.assertEqual(workflow.count('uxm_m01_legacy.py compare'),1)
+        self.assertIn('compare --out '+m.FROZEN_REL,workflow)
 
 if __name__=='__main__':unittest.main()

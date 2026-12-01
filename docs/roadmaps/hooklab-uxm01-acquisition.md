@@ -9,3 +9,10 @@ This is the bounded external admission prerequisite, not a roadmap hotfix, route
 - `test_uxm_m01_legacy.py` proves deterministic single-test-file derivation, rejects mismatched source, state, roster and limits, and checks workflow integration. Local fixture tests do not substitute for Android results.
 
 Roadmap UX-M01-P01/P02/P03 remain unadmitted; all other roadmap states and previous implementation history are unchanged. The same feature branch can carry the cumulative successor after actual measurements are reviewed; do not merge the acquisition-only branch as if UX-M01 were finished.
+
+## Successor evidence reconciliation (2026-12-01)
+
+- PR #46 acquisition commit `3adac06c9f19e21b31fd4a0f0c619f38515d8477`, tree `3f3c9c63ad929f34d7806fa0750f2bcab642853b`; successful run `46655463356`, attempt 1, artifact `15493027008`, archive SHA-256 `9f023c158b18c916dd16a5f1ee9d55b62ebef3abf86eb5560eeb2a242b75d265`.
+- The exact original binding and performance JSON bytes are frozen under `design/hooklab/03_UXM/calibration/m01-legacy-settings/`. The verifier pins both hashes, recomputes their binding and original test-only source, and checks acquisition ancestry. The acquisition identity is preserved rather than rewritten as the successor run.
+- Settings-open maximum 1,109,606,743 ns gives a fixed 1,400,000,000 ns cap; Settings-back maximum 376,132,505 ns gives a fixed 500,000,000 ns cap. The existing max-plus-25% rule, rounded upward to 50 ms, is unchanged. A later run cannot increase the cap. The independent aggregate requires identical renderer and display witnesses (excluding only source identity), plus candidate exact APK/source binding.
+- The successor removes the redundant predecessor build/emulator job from its routine CI, while retaining the original acquisition code, evidence and independent candidate comparison gate. Neither this review nor successful timing checks approve native visual deltas, goldens or device/release acceptance.

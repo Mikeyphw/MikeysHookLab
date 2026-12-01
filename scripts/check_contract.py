@@ -295,9 +295,11 @@ check('selectedHookId = entry.spec.id' in main_source
     and 'HookDetailRoute.hook(environment.all(), requested) != null' in main_source
     and (r/'app/src/test/java/com/mikeyphw/hooklab/core/HookDetailRouteTest.java').is_file(),
     'UI-04/UI-05 independent hook-ID routing and invalid-selection rejection')
-check('appearance.edit().putInt(UI04_VIEW_KEY, mode).putInt("catalog.scroll",0).apply()' in main_source
-    and 'appearance.edit().putString(UI04_QUERY_KEY, catalogQuery).remove("catalog.search.collapsed").apply()' in main_source
-    and 'HookGroupCatalog.groups(environment.all())' in main_source,
+check('appearance.edit().putString(catalogKey(route,"query"),saved.query)' in main_source
+    and 'catalogStates.put(route,saved)' in main_source
+    and 'unifiedCatalog.searchModules(catalogQuery' in main_source
+    and 'unifiedCatalog.searchApps(catalogQuery' in main_source
+    and 'route==APPS?"apps":"modules"' in main_source,
     'UI-04 local group/app persistence and catalog discovery')
 check((r/'app/src/test/java/com/mikeyphw/hooklab/core/HookGroupCatalogTest.java').is_file(),
     'UI-04 pure Java catalog invariants tested in hosted CI')
@@ -308,10 +310,12 @@ main_ui05 = read('app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java')
 store_ui05 = read('app/src/main/java/com/mikeyphw/hooklab/ui/FrameworkStateStore.java')
 check('HookDetailRoute.hook(environment.all(), selectedHookId)' in main_ui05
       and 'HookDetailRoute.group(HookGroupCatalog.groups(environment.all()), selectedGroupId)' in main_ui05
-      and 'page == APP_DETAIL || page == APPS || page == GROUP_DETAIL || page==PACKAGE_DETAIL ? NAV_APPS' in main_ui05,
+      and 'CatalogNavigation.itemForRoute(page)' in main_ui05
+      and 'unifiedCatalog.target(UnifiedCatalog.Kind.APP,pkg)' in main_ui05
+      and 'workspaceIntent(this,module.descriptor.id)' in main_ui05,
       'UI-05 exact hook/group identity and Hooks nav')
-check('group.packages' in main_ui05 and 'removeScope(expected, pkg)' in main_ui05
-      and 'requestScope(expected, pkg)' in main_ui05
+check('group.packages' in main_ui05 and 'removeScope(expected,pkg)' in main_ui05
+      and 'requestScope(expected,pkg)' in main_ui05
       and 'confirmSafetyLock(s, spec.id, !lock)' in main_ui05,
       'UI-05 independent per-target scope and per-hook safety control')
 check('prefs!=null&&prefs.edit().putBoolean(key, value).commit()' in store_ui05
@@ -319,7 +323,8 @@ check('prefs!=null&&prefs.edit().putBoolean(key, value).commit()' in store_ui05
       and 'environment.app.frameworkCommandsChanged();' in store_ui05 and 'frameworkObserver = ' in main_ui05 and 'stateStore.refresh()' in main_ui05,
       'UI-05 framework remote preference commit/readback source contract')
 check('showGroup(HookGroupCatalog.Group group)' in main_ui05
-      and 'goTo(GROUP_DETAIL,true)' in main_ui05
+      and 'openCatalogGroup(group)' in main_ui05
+      and 'openModule(unifiedCatalog.group(group.id))' in main_ui05
       and 'selectedHookId = entry.spec.id' in main_ui05
       and 'HookDetailRoute.hook(environment.all(), requested) != null' in main_ui05
       and 'new androidx.appcompat.app.AlertDialog.Builder(this)' in main_ui05,
@@ -365,8 +370,8 @@ check('HomeDashboardModel.project(' in home_activity
       and 'diagnosticsStore()' in home_activity
       and 'summary.latestImported == null' in home_activity
       and 'R.string.ui06_import_warning' in home_activity
-      and 'goTo(DIAGNOSTICS)' in home_activity
-      and 'goTo(APPS)' in home_activity,
+      and 'goTo(diagnosticTab)' in home_activity
+      and 'goTo(MODULES)' in home_activity,
       'UI-06 real Home routes and explicit imported-event provenance')
 check('capturePage()' in home_activity and 'R.string.dx02_capture' in home_activity
       and (r/'app/src/test/java/com/mikeyphw/hooklab/ui/HomeDashboardModelTest.java').is_file(),
@@ -456,7 +461,7 @@ check('getPackageInfo(' in ui07_main and 'GET_SIGNING_CERTIFICATES' in ui07_main
       'UI-07 P03 runtime app identity, signing fingerprint, privacy and native Help')
 check('case HELP: helpPage(); break;' in ui07_main
       and 'out.putInt("page", page)' in ui07_main
-      and 'if(page<HOME||page>PRIVACY)page=HOME' in ui07_main
+      and 'if(page<HOME||page>APPS)page=HOME' in ui07_main
       and 'out.putInt("helpReturnPage", helpReturnPage)' in ui07_main
       and 'status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE)' in ui07_mcc
       and (r/'app/src/test/java/com/mikeyphw/hooklab/ui/Ui07ScopeModelTest.java').is_file()

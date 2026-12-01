@@ -163,18 +163,18 @@ public final class FrameworkFixtureTest {
             readyText(s,app,R.string.r03_connected);
             s.onActivity(a->{View root=a.getWindow().getDecorView();assertTrue(count(root,v->v instanceof TextView&&a.getString(R.string.ui06_counts,fixture.all().size(),HookGroupCatalog.groups(fixture.all()).size(),HookGroupCatalog.byPackage(fixture.all()).size()).contentEquals(((TextView)v).getText()))==1);});
             com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"connected-home",201,R.string.app_name);
-            stage="R03_SETTINGS";onView(withId(100)).perform(click());readyText(s,app,R.string.r03_theme);
-            com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"settings",201,R.string.settings);
+            stage="R03_SETTINGS";onView(withId(205)).perform(click());readyText(s,app,R.string.r03_theme);
+            com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"settings",205,R.string.settings);
             // Explicit theme chooser: cancellation and local preference changes are independent of framework commands.
             press(R.string.r03_theme);onView(withText(android.R.string.cancel)).perform(click());assertEquals(androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES,prefs.getInt("night",0));
             stage="R03_SCOPE";press(R.string.r03_scope);readyText(s,app,R.string.scope_remove);
-            com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"scope",201,R.string.r03_scope);
+            com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"scope",205,R.string.r03_scope);
             press(R.string.scope_remove);onView(withText(android.R.string.cancel)).perform(click());assertEquals(Set.of(PKG),fake.scope);assertEquals(0,fake.scopeCalls.get());
             androidx.test.espresso.Espresso.pressBack();
             stage="R03_ABOUT";press(R.string.about);s.onActivity(a->{String source=a.getString(R.string.hooklab_build_source);assertTrue(source.matches("[0-9a-f]{40}"));assertTrue(count(a.getWindow().getDecorView(),v->v instanceof TextView&&a.getString(R.string.r03_source,source).contentEquals(((TextView)v).getText()))==1);});
-            com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"about",201,R.string.about);
-            stage="R03_HELP";press(R.string.ui07_open_help);com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"help",201,R.string.r03_help_bar);
-            stage="R03_PRIVACY";press(R.string.r03_privacy);com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"privacy",201,R.string.r03_privacy);
+            com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"about",205,R.string.about);
+            stage="R03_HELP";press(R.string.ui07_open_help);com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"help",205,R.string.r03_help_bar);
+            stage="R03_PRIVACY";press(R.string.r03_privacy);com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"privacy",205,R.string.r03_privacy);
             s.recreate();readyText(s,app,R.string.r03_privacy_heading);
             androidx.test.espresso.Espresso.pressBack();readyText(s,app,R.string.ui07_help_setup_title);
             androidx.test.espresso.Espresso.pressBack();readyText(s,app,R.string.ui07_about_identity);
@@ -186,7 +186,7 @@ public final class FrameworkFixtureTest {
             androidx.test.espresso.Espresso.pressBack();readyText(s,app,R.string.r03_connected);
             com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"light-home",201,R.string.app_name);
             // AMOLED ignores dynamic palette; prove persistence on real Activity recreation.
-            onView(withId(100)).perform(click());press(R.string.r03_theme);onView(withText(R.string.ui_amoled_theme)).perform(click());
+            onView(withId(205)).perform(click());press(R.string.r03_theme);onView(withText(R.string.ui_amoled_theme)).perform(click());
             await(s,v->v instanceof TextView&&app.getString(R.string.ui_amoled_theme).contentEquals(((TextView)v).getText()));
             s.recreate();s.onActivity(a->{assertEquals(0xff000000,FlatUi.canvas(a));assertEquals(100,prefs.getInt("night",0));});
             assertEquals(0,fake.writes.get());assertEquals(0,fake.scopeCalls.get());assertNull(fake.pending.get());assertNull(app.currentService());
@@ -222,7 +222,8 @@ public final class FrameworkFixtureTest {
             stage="FRAMEWORK_GROUP";
             // Actual native group page uses the supplied presentation catalog.
             int beforeNavigation=replacement.writes.get(),beforeScope=replacement.scopeCalls.get();
-            press(R.string.ui_group_obtainx);
+            androidx.test.espresso.Espresso.pressBack();onView(withId(204)).perform(click());
+            onView(withTagValue(org.hamcrest.Matchers.is((Object)("r02:open:"+PKG)))).perform(scrollTo(),click());
             assertEquals(2,env.entries().size());assertEquals(1,HookGroupCatalog.groups(env.all()).get(0).packages.size());
             await(s,v->v instanceof TextView&&((TextView)v).getText().toString().contains(PKG));
             s.onActivity(a->{View root=a.getWindow().getDecorView();
@@ -250,8 +251,7 @@ public final class FrameworkFixtureTest {
             });
             stage="R02_CATALOG_ROUTES";
             androidx.test.espresso.Espresso.pressBack();
-            onView(withId(202)).perform(click());
-            press(R.string.ui_by_app);
+            onView(withId(204)).perform(click());
             // The catalog may restore a scroll offset from the previous route.
             // Interact with the real stable input, not its hint or an offscreen field.
             stage="R02_CATALOG_SEARCH_REVEAL";
@@ -262,16 +262,16 @@ public final class FrameworkFixtureTest {
             stage="R02_CATALOG_SEARCH_IME";
             onView(withId(R.id.hooklab_catalog_search)).perform(closeSoftKeyboard());
             stage="R02_CATALOG_SEARCH_RESULT";
-            onView(withContentDescription(org.hamcrest.Matchers.startsWith(PKG+", "))).perform(scrollTo(),click());
+            onView(withTagValue(org.hamcrest.Matchers.is((Object)("r02:open:"+PKG)))).perform(scrollTo(),click());
             s.onActivity(a->{View root=a.getWindow().getDecorView();for(TweakEngine.Entry<HookContext> e:env.entries())assertEquals(1,count(root,v->v instanceof TextView&&e.title.contentEquals(((TextView)v).getText())));});
             s.recreate();
             s.onActivity(a->{View root=a.getWindow().getDecorView();for(TweakEngine.Entry<HookContext> e:env.entries())assertEquals(1,count(root,v->v instanceof TextView&&e.title.contentEquals(((TextView)v).getText())));});
             androidx.test.espresso.Espresso.pressBack();
-            onView(withHint(R.string.ui_search_hooks)).check(androidx.test.espresso.assertion.ViewAssertions.matches(withText("Neo Store")));
+            onView(withHint(R.string.uxm_search_apps)).check(androidx.test.espresso.assertion.ViewAssertions.matches(withText("Neo Store")));
             assertEquals(beforeNavigation,replacement.writes.get());assertEquals(beforeScope,replacement.scopeCalls.get());assertEquals(Collections.singleton(PKG),replacement.scope);assertNull(replacement.pending.get());
             stage="HEALTH_EXACT_ROUTE";
             int beforeHealth=replacement.writes.get();
-            onView(withId(203)).perform(click());press(R.string.r01_health);
+            onView(withId(201)).perform(click());onView(withTagValue(org.hamcrest.Matchers.is((Object)("r04:action:"+R.string.ui06_open_diagnostics)))).perform(scrollTo(),click());press(R.string.r01_health);
             for(TweakEngine.Entry<HookContext> e:env.entries()){
                 onView(withText(e.title)).perform(scrollTo(),click());
                 // Only the selected exact hook owns the report and setup route.

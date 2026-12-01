@@ -80,7 +80,7 @@ final class PrimaryNavigationTap implements ViewAction {
         return new PrimaryNavigationReadiness.Sample(root,nav,item,nav.getSelectedItemId(),destination,
             local.left,local.top,local.right,local.bottom,touch.left,touch.top,touch.right,touch.bottom,touch.centerX(),touch.centerY());
     }
-    private int selected(NavigationBarView nav){int value=nav.getSelectedItemId();return value>=201&&value<=203?value:0;}
+    private int selected(NavigationBarView nav){int value=nav.getSelectedItemId();return PrimaryNavigationReadiness.primary(value)?value:0;}
     private void record(){
         try {
             JSONObject json=new JSONObject().put("schema","hooklab.uxr04.navigation-touch.v2")

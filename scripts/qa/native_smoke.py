@@ -102,9 +102,12 @@ def verify(out,expected):
     require(repeat==receipt['repeat_calibration'],'native repeat calibration drift')
     return receipt
 
-def validate_geometry(g,route):
-    require(set(g)=={'route','selected_menu','real_activity','disconnected','density','width_dp','font_scale','insets_px','views','semantic_controls','build_source','theme','framework_fixture','body_controls','palette'},'unexpected native hierarchy metadata')
-    require(g['route']==route and g['selected_menu']==ROUTES[route] and g['real_activity'] is True and g['disconnected'] is DISCONNECTED[route] and g['framework_fixture'] is (not DISCONNECTED[route]) and g['theme']==THEME[route] and re.fullmatch('[0-9a-f]{40}',g['build_source']) and g['width_dp']==390 and g['density']==2 and g['font_scale']==1 and 10<len(g['views'])<=4000,'wrong native geometry')
+def validate_geometry(g,route,root=None):
+    from visual_routes import native_policy
+    expected={'route','selected_menu','real_activity','disconnected','density','width_dp','font_scale','insets_px','views','semantic_controls','build_source','theme','framework_fixture','body_controls','palette'}
+    require(set(g) in (expected,expected|{'navigation_schema'}),'unexpected native hierarchy metadata')
+    menu,_,_,_,_=native_policy(g,route,require_source=True,root=root)
+    require(g['route']==route and g['selected_menu']==menu and g['real_activity'] is True and g['disconnected'] is DISCONNECTED[route] and g['framework_fixture'] is (not DISCONNECTED[route]) and g['theme']==THEME[route] and re.fullmatch('[0-9a-f]{40}',g['build_source']) and g['width_dp']==390 and g['density']==2 and g['font_scale']==1 and 10<len(g['views'])<=4000,'wrong native geometry')
     insets=g['insets_px'];require(isinstance(insets,list) and len(insets)==4 and all(type(x) is int and 0<=x<=200 for x in insets),'invalid system insets')
     for row in g['views']:
         keys={'class','clickable','enabled','focusable','heading','bounds_px','width_dp','height_dp'}
@@ -116,7 +119,7 @@ def validate_geometry(g,route):
     from visual import native_controls
     native_controls(g,route)
 
-def validate_receipt_files(out,receipt):
+def validate_receipt_files(out,receipt,root=None):
     from release_isolation import verify as verify_release
     expected_files={'receipt.json','fixture.json','framework-fixture.json','release-isolation.json','environment.json'}|{n+s for n in ROUTES for s in ('.png','.json','-repeat.png','-repeat.json')}
     require(set(p.name for p in out.iterdir())==expected_files and all(p.is_file() and not p.is_symlink() for p in out.iterdir()),'unexpected native evidence files')
@@ -129,7 +132,7 @@ def validate_receipt_files(out,receipt):
         seen=set();records={}
         for route in ROUTES:
             image=out/(route+suffix+'.png');geo=out/(route+suffix+'.json');require(0<image.stat().st_size<=12*1024*1024 and 0<geo.stat().st_size<=2*1024*1024,'invalid evidence size');h=digest(image);require(h not in seen,'duplicate screenshot');seen.add(h)
-            geometry=json.loads(geo.read_text());validate_geometry(geometry,route);require(geometry['build_source']==receipt['source_sha'],'installed build source drift');records[route]={'png':h,'geometry':digest(geo)}
+            geometry=json.loads(geo.read_text());validate_geometry(geometry,route,root);require(geometry['build_source']==receipt['source_sha'],'installed build source drift');records[route]={'png':h,'geometry':digest(geo)}
         require(records==receipt[field],'native screenshot hash drift')
     require(set(receipt['repeat_calibration'])==set(ROUTES),'repeat calibration missing')
     for result in receipt['repeat_calibration'].values():require(result['ssim']>=.99 and result['changed_pixel_ratio']<=.01,'native repeat not within strict thresholds')

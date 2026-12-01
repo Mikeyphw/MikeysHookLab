@@ -118,7 +118,7 @@ class AdaptiveMatrixTests(unittest.TestCase):
  def test_search_real_route_window_binding(self):
   root=Path(__file__).resolve().parents[2];source=(root/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/AdaptiveUiTest.java').read_text()
   helper=source.split('private View awaitCatalogRoot(',1)[1].split('private void awaitRotatedSearch(',1)[0]
-  for check in ('root.hasWindowFocus()','nav.getSelectedItemId()==202','R.string.ui_hooks','field.isAttachedToWindow()','field.getHeight()','i<50'):
+  for check in ('root.hasWindowFocus()','nav.getSelectedItemId()==202','R.string.uxm_modules','field.isAttachedToWindow()','field.getHeight()','i<50'):
    self.assertIn(check,helper)
   for prohibited in ('.perform(','.requestFocus(','.setText(','.setSelectedItemId(','.setRotation('):self.assertNotIn(prohibited,helper)
   navigation=source.split('private View awaitPrimaryNavTarget(',1)[1].split('private View awaitCatalogRoot(',1)[0]
@@ -194,10 +194,10 @@ class AdaptiveMatrixTests(unittest.TestCase):
   self.assertEqual(journey.count('perform(scrollTo(),click())'),2);self.assertNotIn('.dismiss(',journey)
   self.assertEqual(journey.count('awaitDiagnosticsImportRoot(s)'),2)
   navigation=source.split('phase("OPEN_DIAGNOSTICS")',1)[1].split('phase("IMPORT_OPEN")',1)[0]
-  for marker in ('tapPrimaryNavigation(s,203)','awaitDiagnosticsImportRoot(s);capture(s,"diagnostics",records)'):self.assertIn(marker,navigation)
-  self.assertEqual(navigation.count('tapPrimaryNavigation(s,203)'),1)
+  for marker in ('R.string.ui06_open_diagnostics','awaitDiagnosticsImportRoot(s);capture(s,"diagnostics",records)'):self.assertIn(marker,navigation)
+  self.assertEqual(navigation.count('perform(scrollTo(),click())'),1)
   gate=source.split('private View awaitDiagnosticsImportRoot(',1)[1].split('private View awaitHelpReturn(',1)[0]
-  for marker in ('nav.getSelectedItemId()==203','R.string.diagnostics','R.id.hooklab_diagnostics_import','root.hasWindowFocus()','action.isAttachedToWindow()','action.isClickable()','++stable>=2','i<50','import-readiness.json'):self.assertIn(marker,gate)
+  for marker in ('nav!=null&&!nav.isShown()','R.string.diagnostics','R.id.hooklab_diagnostics_import','root.hasWindowFocus()','action.isAttachedToWindow()','action.isClickable()','++stable>=2','i<50','import-readiness.json'):self.assertIn(marker,gate)
   for prohibited in ('.perform(','.performClick(','.requestFocus(','.setSelectedItemId(','.setText(','.setRotation('):self.assertNotIn(prohibited,gate)
   self.assertIn('imp.setId(R.id.hooklab_diagnostics_import)',activity)
  def test_import_readiness_bound_to_exact_source_phase_and_real_stability(self):
@@ -258,7 +258,13 @@ class AdaptiveMatrixTests(unittest.TestCase):
   self.assertIn('row(shortcuts,R.string.ui06_browse_hooks',activity)
   fixture=(root/'app/src/androidTest/java/com/mikeyphw/hooklab/ui/FrameworkFixtureTest.java').read_text();section=fixture.split('stage="R02_CATALOG_SEARCH_REVEAL"',1)[1].split('stage="HEALTH_EXACT_ROUTE"',1)[0]
   self.assertIn('withId(R.id.hooklab_catalog_search)).perform(scrollTo(),click())',section);self.assertIn('replaceText("Neo Store")',section);self.assertIn('closeSoftKeyboard()',section);self.assertIn('s.recreate()',section);self.assertIn('assertEquals(beforeNavigation,replacement.writes.get())',section)
-  mode=activity.split('private Chip catalogChip',1)[1].split('private boolean searchExpanded',1)[0];self.assertIn('catalogScroll=0;catalogFocusedRow=null',mode);self.assertIn('generation!=userInteractionGeneration',mode);self.assertIn('field!=catalogSearch',mode)
+  mode=activity.split('private void goTo(int target, boolean refreshSamePage)',1)[1].split('protected void onStart',1)[0]
+  self.assertIn('rememberCatalog()',mode);self.assertIn('loadCatalogState(target)',mode)
+  restore=activity.split('private void restoreCatalog()',1)[1].split('private LinearLayout cardTo',1)[0]
+  self.assertIn('generation!=userInteractionGeneration',restore);self.assertIn('field!=catalogSearch',restore)
+  self.assertIn('captureWorkspace(awaitWorkspace("obtainx"),"group",records)',test)
+  self.assertIn('tapPrimaryNavigation(s,204)',test);self.assertIn('tapPrimaryNavigation(s,205)',test)
+  self.assertIn('capture(s,"app-detail",records)',test)
  def test_hierarchy_projection_does_not_export_text(self):
   row='<hierarchy><node package="com.mikeyphw.hooklab" text="PRIVATE" content-desc="PRIVATE" bounds="[0,0][100,100]" clickable="true" enabled="true" focusable="true" checked="false"/></hierarchy>'
   nodes=a.hierarchy(row,a.config('api29-compact'));self.assertEqual(nodes,[{'bounds':[0,0,100,100],'clickable':True,'enabled':True,'focusable':True,'checked':False,'labelled':True}]);self.assertNotIn('PRIVATE',json.dumps(nodes))
@@ -286,7 +292,7 @@ class AdaptiveMatrixTests(unittest.TestCase):
    routes=[]
    for i,route in enumerate(a.ROUTES):
     row={'route':route,'width_dp':320,'height_dp':660,'font_scale':2.,'orientation':1,'headings':1,'actions':2,'focusable':2,'visible_actions':1,'text_contrast_min':5.,'primary_contrast':8.}
-    if route in ('home','hooks','diagnostics'):row['rail']=False
+    if route in ('home','hooks','apps','settings'):row['rail']=False
     routes.append(row)
     image=Image.new('RGB',(cfg['width_px'],cfg['height_px']),(10+i,20,30));image.putpixel((0,0),(255,0,0));image.save(out/(route+'.png'))
     a.dump(out/(route+'.hierarchy.json'),[{'bounds':[0,0,100,100],'clickable':True,'enabled':True,'focusable':True,'checked':False,'labelled':True}])

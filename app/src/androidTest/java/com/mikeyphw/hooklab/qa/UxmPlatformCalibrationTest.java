@@ -66,16 +66,16 @@ public final class UxmPlatformCalibrationTest {
     private static final int HEIGHT=384;
     private static final String[] THEMES={"dark","light"};
     private String phase="SETUP";
-    private static Context app(){return InstrumentationRegistry.getInstrumentation().getTargetContext();}
+    static Context app(){return InstrumentationRegistry.getInstrumentation().getTargetContext();}
     private static File folder(){return new File(app().getFilesDir(),"uxm-calibration");}
-    private static void guard(){
+    static void guard(){
         assertEquals(36,Build.VERSION.SDK_INT);
         assertTrue(Build.HARDWARE.contains("ranchu")||Build.HARDWARE.contains("goldfish"));
         assertTrue((app().getApplicationInfo().flags&ApplicationInfo.FLAG_DEBUGGABLE)!=0);
         assertNull(((HookLabApp)app().getApplicationContext()).currentService());
         assertTrue(folder().isDirectory()||folder().mkdirs());
     }
-    private static void json(String name,JSONObject o)throws Exception{
+    static void json(String name,JSONObject o)throws Exception{
         try(FileOutputStream f=new FileOutputStream(new File(folder(),name))){f.write(o.toString().getBytes(StandardCharsets.UTF_8));}
     }
     private static void png(String name,Bitmap b)throws Exception{
@@ -94,14 +94,14 @@ public final class UxmPlatformCalibrationTest {
             box(a,12,144,w-12,208,16,2);label(a,"Settings",24,169,20,4,true);label(a,"Not a native UI golden",24,193,13,5,false);box(a,w-76,157,w-24,193,18,6);box(a,w-55,161,w-27,189,14,7);
             box(a,12,220,w-12,221,0,3);label(a,"Confirmed",16,247,15,8,false);label(a,"Pending",16,273,15,9,false);label(a,"Failed",16,299,15,10,false);box(a,12,320,w-12,372,16,6);label(a,"Review changes",24,352,15,7,true);a.restore();}
     }
-    private interface Ready { boolean check(View root); }
+    interface Ready { boolean check(View root); }
     private static <T extends View> T find(View v,Class<T> type){
         if(type.isInstance(v))return type.cast(v);
         if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){T found=find(g.getChildAt(i),type);if(found!=null)return found;}}
         return null;
     }
     /** Observe real focused Activity and two consecutive stable samples, without repairing its state. */
-    private static View ready(ActivityScenario<MainActivity> s,Ready predicate){
+    static View ready(ActivityScenario<MainActivity> s,Ready predicate){
         var ins=InstrumentationRegistry.getInstrumentation();View previous=null;
         for(int i=0;i<50;i++){
             ins.waitForIdleSync();final View[] observed={null};s.onActivity(a->{View root=a.getWindow().getDecorView();
@@ -110,23 +110,26 @@ public final class UxmPlatformCalibrationTest {
         }
         throw new AssertionError("Focused hardware Activity or destination not ready");
     }
-    private static boolean route(View root,int menu,int title){
+    static boolean route(View root,int menu,int title){
         NavigationBarView nav=root.findViewById(R.id.hooklab_primary_navigation);MaterialToolbar toolbar=find(root,MaterialToolbar.class);
         return nav!=null&&nav.getSelectedItemId()==menu&&toolbar!=null&&root.getContext().getString(title).contentEquals(toolbar.getTitle()==null?"":toolbar.getTitle());
     }
-    private static boolean catalog(View root,String query,boolean keyboard,boolean focused){
+    static boolean catalog(View root,String query,boolean keyboard,boolean focused){
+        return catalog(root,202,R.string.uxm_modules,query,keyboard,focused);
+    }
+    static boolean catalog(View root,int menu,int title,String query,boolean keyboard,boolean focused){
         EditText field=root.findViewById(R.id.hooklab_catalog_search);NavigationBarView nav=root.findViewById(R.id.hooklab_primary_navigation);
         WindowInsetsCompat insets=ViewCompat.getRootWindowInsets(root);Rect bounds=new Rect();
-        return route(root,202,R.string.ui_hooks)&&field!=null&&field.isAttachedToWindow()&&field.isShown()&&field.isEnabled()&&field.getWidth()>0
+        return route(root,menu,title)&&field!=null&&field.isAttachedToWindow()&&field.isShown()&&field.isEnabled()&&field.getWidth()>0
             &&field.getHeight()>=Math.round(48*root.getResources().getDisplayMetrics().density)&&(!focused||field.getGlobalVisibleRect(bounds))&&query.contentEquals(field.getText())&&(!focused||field.hasFocus())
             &&insets!=null&&insets.isVisible(WindowInsetsCompat.Type.ime())==keyboard&&nav.isShown()==(nav instanceof com.google.android.material.navigationrail.NavigationRailView||!keyboard);
     }
-    private static void nav(ActivityScenario<MainActivity> s,int id){
+    static void nav(ActivityScenario<MainActivity> s,int id){
         View root=ready(s,r->{NavigationBarView bar=r.findViewById(R.id.hooklab_primary_navigation);View item=bar==null?null:bar.findViewById(id);Rect b=new Rect();int min=Math.round(48*r.getResources().getDisplayMetrics().density);
             return item!=null&&item.isAttachedToWindow()&&item.isShown()&&item.isClickable()&&item.isEnabled()&&item.getGlobalVisibleRect(b)&&b.width()>=min&&b.height()>=min;});
         onView(allOf(withId(id),isDescendantOfA(withId(R.id.hooklab_primary_navigation)),isDisplayed())).inRoot(withDecorView(is(root))).perform(click());
     }
-    private static void frame(ActivityScenario<MainActivity> s)throws Exception{
+    static void frame(ActivityScenario<MainActivity> s)throws Exception{
         View observed=ready(s,r->true);CountDownLatch latch=new CountDownLatch(1);
         s.onActivity(a->{View root=a.getWindow().getDecorView();assertSame("Activity changed before frame request",observed,root);
             assertTrue(root.isHardwareAccelerated());android.view.ViewTreeObserver observer=root.getViewTreeObserver();assertTrue(observer.isAlive());
@@ -334,7 +337,9 @@ public final class UxmPlatformCalibrationTest {
             // Isolate only the catalog fixture, outside all measured intervals.
             phase="SETUP";assertTrue(app().getSharedPreferences("appearance",Context.MODE_PRIVATE).edit()
                 .remove("catalog.view").remove("catalog.search").remove("catalog.scroll")
-                .remove("catalog.expanded.group").remove("catalog.expanded.app").remove("catalog.search.collapsed").commit());
+                .remove("catalog.expanded.group").remove("catalog.expanded.app").remove("catalog.search.collapsed")
+                .remove("uxm.catalog.modules.query").remove("uxm.catalog.modules.scroll").remove("uxm.catalog.modules.filter")
+                .remove("uxm.catalog.apps.query").remove("uxm.catalog.apps.scroll").remove("uxm.catalog.apps.filter").commit());
             phase="PERF_"+i+"_LAUNCH_ACTION";
             long start=SystemClock.elapsedRealtimeNanos();try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
                 phase="PERF_"+i+"_LAUNCH_READY";ready(s,r->route(r,201,R.string.app_name));phase="PERF_"+i+"_LAUNCH_FRAME";frame(s);
@@ -344,14 +349,37 @@ public final class UxmPlatformCalibrationTest {
                     ready(s,r->catalog(r,"",true,true));onView(withId(R.id.hooklab_catalog_search)).perform(replaceText("ObtainX"));},r->catalog(r,"ObtainX",true,true));
                 timed(data,i,"search-clear",s,()->{onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(""));closeSoftKeyboard();},r->catalog(r,"",false,true));
                 timed(data,i,"catalog-recreate",s,s::recreate,r->catalog(r,"",false,true));
-                timed(data,i,"diagnostics-open",s,()->nav(s,203),r->route(r,203,R.string.diagnostics));
-                timed(data,i,"home-return",s,()->nav(s,201),r->route(r,201,R.string.app_name));
+                timed(data,i,"diagnostics-open",s,()->{nav(s,201);onView(androidx.test.espresso.matcher.ViewMatchers.withText(R.string.ui06_open_diagnostics)).perform(scrollTo(),click());},r->route(r,201,R.string.diagnostics));
+                timed(data,i,"home-return",s,()->pressBack(),r->route(r,201,R.string.app_name));
                 timed(data,i,"catalog-reopen",s,()->nav(s,202),r->catalog(r,"",false,false));
-                timed(data,i,"group-open",s,()->onView(withTagValue(is((Object)"r02:open:group.obtainx"))).perform(scrollTo(),click()),r->route(r,202,R.string.r02_group_details));
+                phase="PERF_"+i+"_GROUP_OPEN_ACTION";long openStart=SystemClock.elapsedRealtimeNanos();
+                onView(withTagValue(is((Object)"r02:open:obtainx"))).perform(scrollTo(),click());
+                phase="PERF_"+i+"_GROUP_OPEN_READY";View workspace=awaitResumedWorkspace("obtainx");
+                phase="PERF_"+i+"_GROUP_OPEN_FRAME";commitWorkspaceFrame(workspace);data.computeIfAbsent("group-open",k->new JSONArray()).put(SystemClock.elapsedRealtimeNanos()-openStart);
                 timed(data,i,"group-back",s,()->pressBack(),r->catalog(r,"",false,false));
             }
         }
         phase="WRITE_PERFORMANCE";JSONObject samples=new JSONObject();for(Map.Entry<String,JSONArray> e:data.entrySet())samples.put(e.getKey(),e.getValue());json("performance.json",new JSONObject().put("source",app().getString(R.string.hooklab_build_source)).put("unit","nanoseconds").put("real_activity",true).put("samples",samples));
+    }
+
+    private static View awaitResumedWorkspace(String module){
+        var ins=InstrumentationRegistry.getInstrumentation();View previous=null;
+        String selected=app().getString(R.string.mod03_configure)+" · "+app().getString(R.string.mod03_selected);
+        for(int i=0;i<75;i++){
+            ins.waitForIdleSync();final View[] observed={null};ins.runOnMainSync(()->{
+                for(android.app.Activity activity:androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)){
+                    if(!(activity instanceof PackManagerActivity)||!module.equals(activity.getIntent().getStringExtra("module_id")))continue;
+                    View root=activity.getWindow().getDecorView();if(root.hasWindowFocus()&&root.isHardwareAccelerated()&&workspaceControl(root,selected,true))observed[0]=root;
+                }
+            });
+            if(observed[0]!=null&&observed[0]==previous)return observed[0];previous=observed[0];SystemClock.sleep(observed[0]==null?200:16);
+        }
+        throw new AssertionError("Selected workspace not ready");
+    }
+    private static void commitWorkspaceFrame(View root)throws Exception{
+        CountDownLatch latch=new CountDownLatch(1);var ins=InstrumentationRegistry.getInstrumentation();
+        ins.runOnMainSync(()->{assertTrue(root.isAttachedToWindow()&&root.hasWindowFocus()&&root.isHardwareAccelerated());assertTrue(root.getViewTreeObserver().isAlive());root.getViewTreeObserver().registerFrameCommitCallback(latch::countDown);root.invalidate();root.postInvalidateOnAnimation();});
+        assertTrue("Workspace frame commit missing",latch.await(10,TimeUnit.SECONDS));ins.waitForIdleSync();
     }
 
     /** Measure existing module navigation only. These are not migrated route budgets. */

@@ -73,6 +73,8 @@ public final class UxmJourneyTest {
         return 0;
     }
     private static String role(View v){
+        Object action=v.getTag(R.id.hooklab_uxm_action);
+        if(action instanceof String&&(((String)action).startsWith("filter:")||((String)action).startsWith("nav:")))return "button";
         if(v instanceof CompoundButton)return "switch";
         if(v instanceof SeekBar)return "slider";
         if(v instanceof EditText)return "textbox";
@@ -84,14 +86,18 @@ public final class UxmJourneyTest {
     private static JSONArray rect(View v,float d,int left,int top)throws org.json.JSONException{int[] p=new int[2];v.getLocationOnScreen(p);return new JSONArray().put((p[0]-left)/d).put((p[1]-top)/d).put(v.getWidth()/d).put(v.getHeight()/d);}
     private static JSONObject observe(View v,String id,float d,int left,int top)throws Exception{
         String label=v.getContentDescription()!=null?v.getContentDescription().toString():v instanceof TextView?((TextView)v).getText().toString():"";
+        if(v instanceof EditText){CharSequence hint=((EditText)v).getHint();if(hint!=null)label=hint.toString();}
         JSONObject state=new JSONObject();
-        if(v instanceof CompoundButton)state.put("checked",((CompoundButton)v).isChecked());
+        Object action=v.getTag(R.id.hooklab_uxm_action);
+        boolean filter=action instanceof String&&((String)action).startsWith("filter:");
+        boolean nav=action instanceof String&&((String)action).startsWith("nav:");
+        if(v instanceof CompoundButton&&!filter)state.put("checked",((CompoundButton)v).isChecked());
         if(v instanceof EditText)state.put("value",((EditText)v).getText().toString());
         if(v instanceof SeekBar)state.put("value",Integer.toString(((SeekBar)v).getProgress()));
         if(v instanceof android.widget.Spinner)state.put("value",String.valueOf(((android.widget.Spinner)v).getSelectedItem()));
-        if(v.isSelected())state.put("selected",true);
-        Object action=v.getTag(R.id.hooklab_uxm_action);
-        if(action instanceof String && ((String)action).startsWith("filter:")){
+        if(nav&&selected(v))state.put("aria-current","page");
+        else if(!nav&&!filter&&v.isSelected())state.put("selected",true);
+        if(filter){
             assertTrue(v instanceof CompoundButton);
             state.put("aria-pressed",Boolean.toString(((CompoundButton)v).isChecked()));
         }
@@ -127,6 +133,11 @@ public final class UxmJourneyTest {
         String op=step.getString("op");Set<String> keys=new HashSet<>();step.keys().forEachRemaining(keys::add);
         if(op.equals("back")||op.equals("recreate")){assertEquals(Set.of("op"),keys);return;}
         assertTrue(step.get("id") instanceof String);assertTrue(step.getString("id").matches("[A-Za-z0-9][A-Za-z0-9:._ #/-]{0,159}"));
+        if(op.equals("await")){
+            assertEquals(Set.of("op","id","contains"),keys);
+            assertTrue(step.get("contains") instanceof String);String t=step.getString("contains");
+            assertTrue(!t.isEmpty()&&t.length()<=512&&t.indexOf(0)<0);return;
+        }
         if(op.equals("expect")){
             keys.remove("op");keys.remove("id");assertFalse(keys.isEmpty());assertTrue(PREDICATES.containsAll(keys));
             for(String k:keys){Object v=step.get(k);
@@ -148,7 +159,15 @@ public final class UxmJourneyTest {
         String id=step.getString("id");var v=onView(tagged(id));
         switch(op){
             case "click":v.check((view,e)->{if(e!=null)throw e;assertEquals(step.optString("action"),view.getTag(R.id.hooklab_uxm_action));assertTrue(view.isEnabled());});v.perform(click());onView(tagged(step.getString("destination"))).check(matches(isDisplayed()));break;
-            case "text":v.perform(replaceText(step.getString("value")));break;
+            case "text":v.perform(click(),replaceText(step.getString("value")));androidx.test.espresso.Espresso.closeSoftKeyboard();break;
+            case "await":
+                long deadline=android.os.SystemClock.elapsedRealtime()+12000;boolean found=false;
+                String witness=step.getString("contains");
+                while(!found&&android.os.SystemClock.elapsedRealtime()<deadline){
+                    final boolean[] present={false};s.onActivity(a->{List<View> rows=new ArrayList<>();matching(a.getWindow().getDecorView(),id,rows);if(rows.size()==1){View row=rows.get(0);Rect bounds=new Rect();present[0]=row.isShown()&&row.getGlobalVisibleRect(bounds)&&viewText(row).contains(witness);}});
+                    found=present[0];if(!found)android.os.SystemClock.sleep(50);
+                }
+                assertTrue("Timed out awaiting visible source-bound witness "+id,found);break;
             case "check":final boolean[] change={false};v.check((view,e)->{if(e!=null)throw e;assertTrue(view instanceof CompoundButton);change[0]=((CompoundButton)view).isChecked()!=step.optBoolean("value");});if(change[0])v.perform(click());v.check((view,e)->{if(e!=null)throw e;assertEquals(step.optBoolean("value"),((CompoundButton)view).isChecked());});break;
             case "expect":
                 if(step.has("count")){InstrumentationRegistry.getInstrumentation().waitForIdleSync();s.onActivity(a->{List<View> found=new ArrayList<>();matching(a.getWindow().getDecorView(),id,found);assertEquals("UX-M count "+id,step.optInt("count"),found.size());});if(step.length()==3)break;}
@@ -156,38 +175,59 @@ public final class UxmJourneyTest {
             default:throw new AssertionError("Unsupported UX-M operation");
         }
     }
-    /** Real catalog predicate regression, not an admitted UX-M01 screen. */
+    /** Exercise real catalog identity, filter and saved state in isolated readback. */
     @Test public void catalogPredicates()throws Exception{
         guard();try(UxmCatalogFixture fixture=UxmCatalogFixture.open();ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
             onView(withId(202)).perform(click());onView(withId(R.id.hooklab_catalog_search)).check(matches(isDisplayed()));
-            execute(s,new JSONObject().put("op","text").put("id","legacy-search").put("value","zz_no_hook_qa_zz"));
-            execute(s,new JSONObject().put("op","expect").put("id","legacy-group:group.obtainx").put("count",0));
-            execute(s,new JSONObject().put("op","expect").put("id","legacy-search").put("contains","no_hook"));
-            execute(s,new JSONObject().put("op","text").put("id","legacy-search").put("value",""));
-            execute(s,new JSONObject().put("op","expect").put("id","legacy-mode:groups").put("selected",true).put("action","filter:legacy-groups"));
-            execute(s,new JSONObject().put("op","click").put("id","legacy-mode:apps").put("action","filter:legacy-apps").put("destination","legacy-search"));
-            execute(s,new JSONObject().put("op","expect").put("id","legacy-mode:apps").put("selected",true));
-            execute(s,new JSONObject().put("op","click").put("id","legacy-mode:groups").put("action","filter:legacy-groups").put("destination","legacy-search"));
-            execute(s,new JSONObject().put("op","expect").put("id","legacy-group:group.obtainx").put("count",1));
-            s.recreate();execute(s,new JSONObject().put("op","expect").put("id","legacy-mode:groups").put("selected",true));
-            try{validateStep(new JSONObject().put("op","expect").put("id","legacy-search").put("ignored",true));fail("unknown predicate accepted");}catch(AssertionError expected){assertNotEquals("unknown predicate accepted",expected.getMessage());}
+            execute(s,new JSONObject().put("op","text").put("id","search#1").put("value","zz_no_hook_qa_zz"));
+            execute(s,new JSONObject().put("op","expect").put("id","module:obtainx#1").put("count",0));
+            execute(s,new JSONObject().put("op","expect").put("id","search#1").put("contains","no_hook"));
+            execute(s,new JSONObject().put("op","text").put("id","search#1").put("value","Word Master"));
+            execute(s,new JSONObject().put("op","expect").put("id","module:wordmaster#1").put("count",1));
+            execute(s,new JSONObject().put("op","expect").put("id","module:chatgpt#1").put("count",0));
+            androidx.test.espresso.Espresso.closeSoftKeyboard();onView(withId(204)).perform(click());
+            execute(s,new JSONObject().put("op","expect").put("id","search#1").put("text",""));
+            execute(s,new JSONObject().put("op","text").put("id","search#1").put("value","com.openai.chatgpt"));
+            execute(s,new JSONObject().put("op","expect").put("id","app:com.openai.chatgpt#1").put("count",1));
+            androidx.test.espresso.Espresso.closeSoftKeyboard();onView(withId(202)).perform(click());
+            execute(s,new JSONObject().put("op","expect").put("id","search#1").put("text","Word Master"));
+            s.recreate();execute(s,new JSONObject().put("op","expect").put("id","search#1").put("text","Word Master"));
+            androidx.test.espresso.Espresso.closeSoftKeyboard();onView(withId(204)).perform(click());
+            execute(s,new JSONObject().put("op","expect").put("id","search#1").put("text","com.openai.chatgpt"));
+            execute(s,new JSONObject().put("op","expect").put("id","app:com.openai.chatgpt#1").put("count",1));
+            try{validateStep(new JSONObject().put("op","expect").put("id","search#1").put("ignored",true));fail("unknown predicate accepted");}catch(AssertionError expected){assertNotEquals("unknown predicate accepted",expected.getMessage());}
+        }
+    }
+    /** Real Updates filter with an isolated signed archive/index; no activation. */
+    @Test public void signedUpdatesPredicate()throws Exception{
+        guard();try(UxmCatalogFixture fixture=UxmCatalogFixture.openSigned();ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+            onView(withId(202)).perform(click());
+            execute(s,new JSONObject().put("op","click").put("id","filter:Updates#1").put("action","filter:Updates").put("destination","search#1"));
+            long deadline=android.os.SystemClock.elapsedRealtime()+12000;boolean found=false;
+            while(!found&&android.os.SystemClock.elapsedRealtime()<deadline){
+                final boolean[] present={false};s.onActivity(a->{List<View> rows=new ArrayList<>();matching(a.getWindow().getDecorView(),"module:chatgpt#1",rows);present[0]=rows.size()==1;});found=present[0];if(!found)android.os.SystemClock.sleep(50);
+            }
+            assertTrue("Signed update projection did not settle",found);
+            execute(s,new JSONObject().put("op","expect").put("id","module:chatgpt#1").put("visible",true));
+            execute(s,new JSONObject().put("op","expect").put("id","module:wordmaster#1").put("count",0));
+            execute(s,new JSONObject().put("op","expect").put("id","filter:Updates#1").put("selected",true));
         }
     }
     /** Foundation witness uses the existing actual catalog, never a fake migrated screen. */
     @Test public void foundationWitness()throws Exception{
         guard();try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
             onView(withId(202)).perform(click());onView(withId(R.id.hooklab_catalog_search)).check(matches(isDisplayed()));
-            final JSONObject[] evidence={null};s.onActivity(a->{try{View root=a.getWindow().getDecorView();View search=root.findViewById(R.id.hooklab_catalog_search);assertNotNull(search);float d=search.getResources().getDisplayMetrics().density;evidence[0]=new JSONObject().put("route","legacy-catalog").put("real_activity",true).put("source",app().getString(R.string.hooklab_build_source)).put("search",observe(search,"legacy-search",d,0,0));}catch(Exception e){throw new AssertionError(e);}});
+            final JSONObject[] evidence={null};s.onActivity(a->{try{View root=a.getWindow().getDecorView();View search=root.findViewById(R.id.hooklab_catalog_search);assertNotNull(search);float d=search.getResources().getDisplayMetrics().density;evidence[0]=new JSONObject().put("route","unified-modules").put("real_activity",true).put("source",app().getString(R.string.hooklab_build_source)).put("search",observe(search,"search#1",d,0,0));}catch(Exception e){throw new AssertionError(e);}});
             assertTrue(file("").isDirectory()||file("").mkdirs());write("foundation.json",evidence[0].toString().getBytes(StandardCharsets.UTF_8));
         }
     }
     /** An admitted case executes its exact source-bound steps against tagged real views. */
     @Test public void admittedJourney()throws Exception{
         guard();JSONObject spec=new JSONObject(QaFixtureInput.readUtf8(file("case.json")));
-        String fixtureId=spec.getString("fixture");assertTrue(fixtureId.equals("disconnected-debug")||fixtureId.equals("catalog-readback-debug"));
+        String fixtureId=spec.getString("fixture");assertTrue(Set.of("disconnected-debug","catalog-readback-debug","catalog-signed-readback-debug").contains(fixtureId));
         JSONArray viewport=spec.getJSONArray("viewport");int rotation=viewport.getInt(0)>viewport.getInt(1)?1:0;
         assertEquals(rotation,UxmPlatformCalibrationTest.calibrationRotation());UxmPlatformCalibrationTest.prepareCalibrationOrientation(rotation);
-        try(UxmCatalogFixture fixture=fixtureId.equals("catalog-readback-debug")?UxmCatalogFixture.open():null;ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+        try(UxmCatalogFixture fixture=fixtureId.equals("catalog-signed-readback-debug")?UxmCatalogFixture.openSigned():fixtureId.equals("catalog-readback-debug")?UxmCatalogFixture.open():null;ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
             UxmPlatformCalibrationTest.awaitCalibrationOrientation(s,rotation,null);
             JSONArray steps=spec.getJSONArray("steps");for(int i=0;i<steps.length();i++)execute(s,steps.getJSONObject(i));
             var ins=InstrumentationRegistry.getInstrumentation();ins.waitForIdleSync();UiDevice.getInstance(ins).waitForIdle(1000);

@@ -56,6 +56,7 @@ final class PrimaryNavigationReadinessCheck {
     }
     static void verify(){
         touchControls();sequenceControls();
+        check(PrimaryNavigationReadiness.primary(204)&&PrimaryNavigationReadiness.primary(205)&&!PrimaryNavigationReadiness.primary(203));
         Object root=new Object(),nav=new Object(),item=new Object(),replacement=new Object();
         PrimaryNavigationReadiness gate=new PrimaryNavigationReadiness();
         PrimaryNavigationReadiness.Sample a=sample(root,nav,item,201,214,427,320);

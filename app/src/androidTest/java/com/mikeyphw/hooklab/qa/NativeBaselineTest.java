@@ -31,7 +31,7 @@ import static org.junit.Assert.*;
 @androidx.test.filters.SdkSuppress(minSdkVersion = 36, maxSdkVersion = 36)
 @RunWith(AndroidJUnit4.class)
 public final class NativeBaselineTest {
-    private static final int HOME=201, HOOKS=202, DIAGNOSTICS=203;
+    private static final int HOME=201, HOOKS=202, APPS=204, SETTINGS=205;
     private static <T extends View> T find(View v, Class<T> type) {
         if(type.isInstance(v)) return type.cast(v);
         if(v instanceof ViewGroup) {
@@ -90,7 +90,8 @@ public final class NativeBaselineTest {
             case "about": keys=new String[]{"identity","repository","privacy","help"};ids=new int[]{R.string.ui07_about_identity,R.string.r03_repository,R.string.r03_privacy,R.string.ui07_open_help};break;
             case "help": keys=new String[]{"setup","hooks","logs","diagnostics","privacy","manual"};ids=new int[]{R.string.ui07_help_setup_title,R.string.ui07_open_hooks,R.string.ui07_help_logs_title,R.string.ui07_open_diagnostics,R.string.r03_privacy,R.string.ui07_help_mcc_title};break;
             case "privacy": keys=new String[]{"collection","retention","copy-export","framework-logs","diagnostics"};ids=new int[]{R.string.r03_collection,R.string.r03_retention,R.string.r03_copy_export,R.string.r03_framework_logs,R.string.ui07_open_diagnostics};break;
-            case "hooks": case "by-app": keys=new String[]{"groups","by-app"};ids=new int[]{R.string.ui_groups,R.string.ui_by_app};break;
+            case "hooks": keys=new String[]{"installed","enabled","attention","updates","browse"};ids=new int[]{R.string.uxm_installed,R.string.uxm_enabled,R.string.uxm_attention,R.string.uxm_updates,R.string.uxm_browse};break;
+            case "by-app": keys=new String[]{"heading"};ids=new int[]{R.string.apps};break;
             case "group-detail": keys=new String[]{"hooks","scope","evidence"};ids=new int[]{R.string.ui05_group_hooks,R.string.ui05_scope_targets,R.string.dx03_inspect};break;
             case "hook-detail": keys=new String[]{"identity","preference","health","evidence"};ids=new int[]{R.string.ui05_hook_evidence,R.string.ui_tweak_setting,R.string.dx03_view_health,R.string.dx03_inspect};break;
             default:return result;
@@ -105,7 +106,7 @@ public final class NativeBaselineTest {
             assertTrue("Unresolved palette attribute: "+names[i],c.getTheme().resolveAttribute(attrs[i],new android.util.TypedValue(),true));
             result.put(names[i],String.format(java.util.Locale.ROOT,"#%06x",com.google.android.material.color.MaterialColors.getColor(c,attrs[i],0)&0xffffff));
         }
-        result.put("warn",String.format(java.util.Locale.ROOT,"#%06x",c.getColor(R.color.hooklab_warning)&0xffffff));return result;
+        result.put("warn",String.format(java.util.Locale.ROOT,"#%06x",c.getColor(c instanceof MainActivity?R.color.uxm_warn:R.color.hooklab_warning)&0xffffff));return result;
     }
     private static void project(View v, JSONArray rows, float density) throws Exception {
         Rect b=new Rect();
@@ -184,20 +185,21 @@ public final class NativeBaselineTest {
         final JSONObject[] geometry={null};
         scenario.onActivity(a->{try{
             assertEquals("com.mikeyphw.hooklab",a.getPackageName());
-            assertEquals(name.equals("mcc")?com.mikeyphw.hooklab.mcc.MccControlActivity.class:MainActivity.class,a.getClass());
+            assertEquals(name.equals("mcc")?com.mikeyphw.hooklab.mcc.MccControlActivity.class:name.equals("group-detail")?com.mikeyphw.hooklab.packs.PackManagerActivity.class:MainActivity.class,a.getClass());
             assertNull(((HookLabApp)a.getApplication()).currentService());
             View decor=a.getWindow().getDecorView();
             MaterialToolbar toolbar=find(decor,MaterialToolbar.class);assertNotNull(toolbar);
-            assertEquals(a.getString(title),String.valueOf(toolbar.getTitle()));
+            String titleLabel=name.equals("group-detail")?com.mikeyphw.hooklab.runtime.BuiltinRegistry.current().modules().stream().filter(m->"obtainx".equals(m.id)).findFirst().orElseThrow().title:a.getString(title);
+            assertEquals(titleLabel,String.valueOf(toolbar.getTitle()));
             NavigationBarView nav=find(decor,NavigationBarView.class);
-            boolean manual=name.equals("mcc");
-            boolean deep=manual||java.util.Set.of("group-detail","hook-detail","settings","scope","about","help","privacy").contains(name);
-            if(manual){assertNull(nav);assertEquals(0,menu);}else{
-                assertNotNull(nav);assertEquals(3,nav.getMenu().size());assertEquals(menu,nav.getSelectedItemId());assertEquals(!deep,nav.isShown());
+            boolean separate=name.equals("mcc")||name.equals("group-detail");
+            boolean deep=separate||java.util.Set.of("hook-detail","diagnostics","scope","about","help","privacy").contains(name);
+            if(separate){assertNull(nav);assertEquals(0,menu);}else{
+                assertNotNull(nav);assertEquals(4,nav.getMenu().size());assertEquals(menu,nav.getSelectedItemId());assertEquals(!deep,nav.isShown());
             }
             if(deep){assertNotNull(toolbar.getNavigationIcon());assertEquals(a.getString(R.string.ui_back),String.valueOf(toolbar.getNavigationContentDescription()));}
             float density=a.getResources().getDisplayMetrics().density;
-            JSONObject g=new JSONObject(); g.put("route",name);g.put("selected_menu",menu);g.put("real_activity",true);boolean fixture=java.util.Set.of("connected-home","settings","scope","about","help","privacy","light-home").contains(name);
+            JSONObject g=new JSONObject(); g.put("navigation_schema","hooklab.uxm.m01-navigation.v1");g.put("route",name);g.put("selected_menu",menu);g.put("real_activity",true);boolean fixture=java.util.Set.of("connected-home","settings","scope","about","help","privacy","light-home").contains(name);
             g.put("disconnected",!fixture);g.put("framework_fixture",fixture);g.put("density",density);
             g.put("build_source",a.getString(R.string.hooklab_build_source));
             String theme=(a.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES?"dark":"light";
@@ -208,9 +210,9 @@ public final class NativeBaselineTest {
             android.graphics.Insets i=wi.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             g.put("insets_px",new JSONArray().put(i.left).put(i.top).put(i.right).put(i.bottom));
             JSONArray views=new JSONArray();project(decor,views,density);assertTrue(views.length()>10);g.put("views",views);
-            JSONObject controls=new JSONObject();TextView titleView=label(toolbar,a.getString(title));
+            JSONObject controls=new JSONObject();TextView titleView=label(toolbar,titleLabel);
             controls.put("title",semantic(titleView,titleView,density));
-            int[] ids={HOME,HOOKS,DIAGNOSTICS};String[] keys={"home","hooks","diagnostics"};
+            int[] ids={HOME,HOOKS,APPS,SETTINGS};String[] keys={"home","modules","apps","settings"};
             if(!deep)for(int n=0;n<ids.length;n++){
                 View item=nav.findViewById(ids[n]);assertNotNull(item);
                 String nameLabel=String.valueOf(nav.getMenu().findItem(ids[n]).getTitle());
@@ -237,6 +239,15 @@ public final class NativeBaselineTest {
         if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++)if(containsText(group.getChildAt(i),text))return true;}
         return false;
     }
+    static void awaitWorkspace(String module)throws Exception{
+        var ins=InstrumentationRegistry.getInstrumentation();
+        for(int attempt=0;attempt<60;attempt++){
+            final boolean[] found={false};ins.runOnMainSync(()->{
+                for(android.app.Activity a:androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED))
+                    if(a instanceof com.mikeyphw.hooklab.packs.PackManagerActivity && module.equals(a.getIntent().getStringExtra("module_id")) && a.getWindow().getDecorView().hasWindowFocus() && containsText(a.getWindow().getDecorView(),a.getString(R.string.mod03_configure)+" · "+a.getString(R.string.mod03_selected)))found[0]=true;
+            });if(found[0])return;Thread.sleep(200);
+        }throw new AssertionError("Workspace not resumed: "+module);
+    }
     @Test public void realActivityOfflineNavigation() throws Exception {
         String stage="PRECONDITIONS";
         try {
@@ -257,32 +268,34 @@ public final class NativeBaselineTest {
             assertTrue("Disconnected framework did not settle",settled);
             stage="HOME_CAPTURE";capture(s,"home",HOME,R.string.app_name);
             stage="HOOKS_TAP";onView(withId(HOOKS)).perform(click());
-            stage="R02_EXPAND";
-            onView(androidx.test.espresso.matcher.ViewMatchers.withContentDescription(app.getString(R.string.r02_expand,app.getString(R.string.ui_group_obtainx)))).perform(androidx.test.espresso.action.ViewActions.scrollTo(),click());
-            onView(androidx.test.espresso.matcher.ViewMatchers.withContentDescription(app.getString(R.string.r02_collapse,app.getString(R.string.ui_group_obtainx)))).check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()));
-            stage="HOOKS_CAPTURE";capture(s,"hooks",HOOKS,R.string.ui_hooks);
+            stage="R02_EXPAND"; // Historical stage identity retained; the row is now a single workspace action.
+            onView(androidx.test.espresso.matcher.ViewMatchers.withTagValue(org.hamcrest.Matchers.is((Object)"r02:open:obtainx"))).perform(androidx.test.espresso.action.ViewActions.scrollTo());
+            s.onActivity(a->{View row=a.getWindow().getDecorView().findViewWithTag("r02:open:obtainx");assertNotNull(row);assertTrue(row.isClickable());assertNull(a.getWindow().getDecorView().findViewWithTag("r02:expand:group.obtainx"));});
+            stage="HOOKS_CAPTURE";capture(s,"hooks",HOOKS,R.string.uxm_modules);
             stage="R02_GROUP_CAPTURE";
-            // Touch the actual parent action independently of its chevron, then return.
-            onView(androidx.test.espresso.matcher.ViewMatchers.withContentDescription(org.hamcrest.Matchers.startsWith(app.getString(R.string.ui_group_obtainx)+", "))).perform(androidx.test.espresso.action.ViewActions.scrollTo(),new androidx.test.espresso.action.GeneralClickAction(androidx.test.espresso.action.Tap.SINGLE,androidx.test.espresso.action.GeneralLocation.CENTER_LEFT,androidx.test.espresso.action.Press.FINGER));
-            androidx.test.espresso.Espresso.pressBack();
-            onView(androidx.test.espresso.matcher.ViewMatchers.withText(R.string.ui_group_obtainx)).perform(androidx.test.espresso.action.ViewActions.scrollTo(),click());
-            capture(s,"group-detail",HOOKS,R.string.r02_group_details);
+            onView(androidx.test.espresso.matcher.ViewMatchers.withTagValue(org.hamcrest.Matchers.is((Object)"r02:open:obtainx"))).perform(androidx.test.espresso.action.ViewActions.scrollTo(),click());
+            awaitWorkspace("obtainx");androidx.test.espresso.Espresso.pressBack();
+            stage="R02_SINGLE_GROUP";
+            onView(androidx.test.espresso.matcher.ViewMatchers.withTagValue(org.hamcrest.Matchers.is((Object)"r02:open:wordmaster"))).perform(androidx.test.espresso.action.ViewActions.scrollTo(),click());
+            awaitWorkspace("wordmaster");androidx.test.espresso.Espresso.pressBack();
+            stage="R02_BY_APP_CAPTURE";
+            onView(withId(APPS)).perform(click());capture(s,"by-app",APPS,R.string.apps);
             stage="R02_HOOK_CAPTURE";
+            onView(androidx.test.espresso.matcher.ViewMatchers.withTagValue(org.hamcrest.Matchers.is((Object)"r02:open:com.machiav3lli.fdroid"))).perform(androidx.test.espresso.action.ViewActions.scrollTo(),click());
             String neo=com.mikeyphw.hooklab.core.TweakCatalog.entries().stream().filter(e->"neostore.obtainx.manual".equals(e.spec.id)).findFirst().orElseThrow().title;
             onView(androidx.test.espresso.matcher.ViewMatchers.withText(neo)).perform(androidx.test.espresso.action.ViewActions.scrollTo(),click());
-            capture(s,"hook-detail",HOOKS,R.string.r02_hook_configuration);
+            capture(s,"hook-detail",APPS,R.string.r02_hook_configuration);
             androidx.test.espresso.Espresso.pressBack();androidx.test.espresso.Espresso.pressBack();
-            stage="R02_SINGLE_GROUP";
-            onView(androidx.test.espresso.matcher.ViewMatchers.withText(R.string.ui_group_wordmaster)).perform(androidx.test.espresso.action.ViewActions.scrollTo(),click());
-            s.onActivity(a->{MaterialToolbar toolbar=find(a.getWindow().getDecorView(),MaterialToolbar.class);assertEquals(a.getString(R.string.r02_hook_configuration),String.valueOf(toolbar.getTitle()));assertTrue(containsText(a.getWindow().getDecorView(),"wordmaster.night.filter"));});
-            androidx.test.espresso.Espresso.pressBack();
-            stage="R02_BY_APP_CAPTURE";
-            onView(androidx.test.espresso.matcher.ViewMatchers.withText(R.string.ui_by_app)).perform(androidx.test.espresso.action.ViewActions.scrollTo(),click());
-            capture(s,"by-app",HOOKS,R.string.ui_hooks);
-            stage="DIAGNOSTICS_TAP";onView(withId(DIAGNOSTICS)).perform(click());
-            stage="DIAGNOSTICS_CAPTURE";capture(s,"diagnostics",DIAGNOSTICS,R.string.diagnostics);
             stage="HOME_TAP";onView(withId(HOME)).perform(click());
+            stage="DIAGNOSTICS_TAP";onView(androidx.test.espresso.matcher.ViewMatchers.withTagValue(org.hamcrest.Matchers.is((Object)("r04:action:"+R.string.ui06_open_diagnostics)))).perform(androidx.test.espresso.action.ViewActions.scrollTo(),click());
+            stage="DIAGNOSTICS_CAPTURE";capture(s,"diagnostics",HOME,R.string.diagnostics);
+            androidx.test.espresso.Espresso.pressBack();
             stage="HOME_RECREATE";s.recreate();s.onActivity(a->{NavigationBarView n=find(a.getWindow().getDecorView(),NavigationBarView.class);assertNotNull(n);assertEquals(HOME,n.getSelectedItemId());});
+        }
+        stage="R02_GROUP_CAPTURE";
+        try(ActivityScenario<com.mikeyphw.hooklab.packs.PackManagerActivity> workspace=ActivityScenario.launch(com.mikeyphw.hooklab.packs.PackManagerActivity.workspaceIntent(app,"obtainx"))){
+            awaitWorkspace("obtainx");
+            capture(workspace,"group-detail",0,R.string.uxm_module_workspace);
         }
         stage="R03_CONNECTED";
         com.mikeyphw.hooklab.ui.FrameworkFixtureTest.captureWholeApp();
