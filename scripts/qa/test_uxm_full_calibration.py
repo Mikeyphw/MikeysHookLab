@@ -104,7 +104,13 @@ class FullInstrumentationTests(unittest.TestCase):
             text=next(source.rglob(name)).read_text();self.assertIn(fixture,text);self.assertIn('QaFixtureInput.readUtf8(',text)
         self.assertIn('Files.readAllBytes(',next(source.rglob('QaFixtureInput.java')).read_text())
         text=next(source.rglob('UxmPlatformCalibrationTest.java')).read_text()
-        self.assertEqual(text.count('catch(Exception|AssertionError|LinkageError failure)'),2)
+        original, workspace = text.split('private static boolean workspaceControl',1)
+        guard='catch(Exception|AssertionError|LinkageError failure)'
+        self.assertEqual(original.count(guard),2)
+        self.assertEqual(workspace.count(guard),2)
+        self.assertIn('catch(Exception|AssertionError|LinkageError cleanup)',workspace)
+        self.assertIn('primary.addSuppressed(cleanup)',workspace)
+        self.assertIn('QaFailureEvidence.record(app(),"workspacePerformance",phase,failure)',workspace)
     def test_timeout_and_restore_failure_are_separate(self):
         self.run.side_effect=subprocess.TimeoutExpired(['adb'],240,output=b'INSTRUMENTATION_STATUS_CODE: 1\nsecret\n')
         self.query.return_value=None

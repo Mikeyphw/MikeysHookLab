@@ -26,6 +26,11 @@ import androidx.test.uiautomator.UiDevice;
 import com.mikeyphw.hooklab.HookLabApp;
 import com.mikeyphw.hooklab.R;
 import com.mikeyphw.hooklab.ui.MainActivity;
+import com.mikeyphw.hooklab.packs.PackManagerActivity;
+import com.mikeyphw.hooklab.runtime.BuiltinRegistry;
+import com.mikeyphw.hooklab.runtime.pack.PackStore;
+import android.widget.TextView;
+import android.widget.Button;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.Test;
@@ -262,7 +267,7 @@ public final class UxmPlatformCalibrationTest {
         if(spec.has("route_spec_sha256")){
             assertTrue(routeHash.matches("[0-9a-f]{64}"));String raw=QaFixtureInput.readUtf8(new File(folder(),"route-spec.json"));assertEquals(routeHash,NeutralRouteComposition.sha(raw));routeSpec=new JSONObject(raw);
         }else routeSpec=null;
-        assertTrue((w==320&&h==720)||(w==360&&h==800)||(w==390&&h==844)||(w==1024&&h==844)||(routeSpec!=null&&w==360&&h==500));assertTrue(theme.equals("dark")||theme.equals("light"));
+        assertTrue((w==320&&h==720)||(w==360&&h==800)||(w==390&&h==844)||(w==1024&&h==844)||(routeSpec!=null&&w==360&&h==500)||(routeSpec!=null&&NeutralRouteComposition.workspaceViewport(routeSpec.getString("case"),w,h,theme)));assertTrue(theme.equals("dark")||theme.equals("light"));
         int[] screen=ints(spec.getJSONArray("screen_px"),2),insets=ints(spec.getJSONArray("insets_px"),4);
         int rotation=spec.getInt("rotation");assertEquals(w>h?1:0,rotation);assertEquals("Runner and fixture rotation differ",rotation,calibrationRotation());
         int[] bounds=FullViewportPlacement.bounds(screen,insets,w*2,h*2);
@@ -347,5 +352,61 @@ public final class UxmPlatformCalibrationTest {
             }
         }
         phase="WRITE_PERFORMANCE";JSONObject samples=new JSONObject();for(Map.Entry<String,JSONArray> e:data.entrySet())samples.put(e.getKey(),e.getValue());json("performance.json",new JSONObject().put("source",app().getString(R.string.hooklab_build_source)).put("unit","nanoseconds").put("real_activity",true).put("samples",samples));
+    }
+
+    /** Measure existing module navigation only. These are not migrated route budgets. */
+    private static boolean workspaceControl(View v,String label,boolean button){
+        if(v instanceof TextView&&((v instanceof Button)==button)&&v.isAttachedToWindow()&&v.isShown()&&v.isEnabled()&&label.contentEquals(((TextView)v).getText()))return true;
+        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(workspaceControl(g.getChildAt(i),label,button))return true;}
+        return false;
+    }
+    private static View workspaceReady(ActivityScenario<PackManagerActivity> s,String title,int tab){
+        var ins=InstrumentationRegistry.getInstrumentation();View previous=null;String label=app().getString(tab),selected=label+" · "+app().getString(R.string.mod03_selected);
+        for(int i=0;i<75;i++){
+            ins.waitForIdleSync();final View[] observed={null};s.onActivity(a->{View root=a.getWindow().getDecorView();MaterialToolbar toolbar=find(root,MaterialToolbar.class);
+                if(root.isAttachedToWindow()&&root.hasWindowFocus()&&root.isHardwareAccelerated()&&root.getWidth()>0&&root.getHeight()>0&&toolbar!=null&&title.contentEquals(toolbar.getTitle()==null?"":toolbar.getTitle())&&workspaceControl(root,selected,true)&&workspaceControl(root,label,false))observed[0]=root;});
+            if(observed[0]!=null&&observed[0]==previous)return observed[0];previous=observed[0];SystemClock.sleep(observed[0]==null?200:16);
+        }
+        throw new AssertionError("Legacy module tab not ready");
+    }
+    private static void workspaceFrame(ActivityScenario<PackManagerActivity> s,String title,int tab)throws Exception{
+        View observed=workspaceReady(s,title,tab);CountDownLatch latch=new CountDownLatch(1);
+        s.onActivity(a->{View root=a.getWindow().getDecorView();assertSame("Workspace changed before frame request",observed,root);assertTrue(root.isHardwareAccelerated());android.view.ViewTreeObserver observer=root.getViewTreeObserver();assertTrue(observer.isAlive());observer.registerFrameCommitCallback(latch::countDown);root.invalidate();root.postInvalidateOnAnimation();});
+        assertTrue("Workspace frame commit missing",latch.await(10,TimeUnit.SECONDS));InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+    }
+    private void workspaceElapsed(Map<String,JSONArray> data,int sample,String operation,ActivityScenario<PackManagerActivity> s,String title,int tab,long start)throws Exception{
+        String key="WORKSPACE_"+sample+"_"+operation.replace('-','_').toUpperCase(java.util.Locale.ROOT);
+        phase=key+"_READY";workspaceReady(s,title,tab);phase=key+"_FRAME";workspaceFrame(s,title,tab);long elapsed=SystemClock.elapsedRealtimeNanos()-start;assertTrue(elapsed>0);data.computeIfAbsent(operation,k->new JSONArray()).put(elapsed);
+    }
+    private void workspaceAction(Map<String,JSONArray> data,int sample,String operation,ActivityScenario<PackManagerActivity> s,String title,int tab,Action action)throws Exception{
+        phase="WORKSPACE_"+sample+"_"+operation.replace('-','_').toUpperCase(java.util.Locale.ROOT)+"_ACTION";long start=SystemClock.elapsedRealtimeNanos();action.run();workspaceElapsed(data,sample,operation,s,title,tab,start);
+    }
+    private static void workspaceTab(int label){onView(allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(Button.class),androidx.test.espresso.matcher.ViewMatchers.withText(label))).perform(scrollTo(),click());}
+    @Test public void workspacePerformance()throws Exception{
+        phase="WORKSPACE_SETUP";
+        try{
+            guard();PackStore store=new PackStore(new File(app().getFilesDir(),"hookpacks").toPath());String before=store.state().reviewDigest();Map<String,JSONArray> data=new LinkedHashMap<>();String after=null;Throwable primary=null;
+            try{
+                for(String module:new String[]{"chatgpt","wordmaster"}){
+                    String title=null;for(var d:BuiltinRegistry.current().modules())if(d.id.equals(module))title=d.title;assertNotNull(title);final String expected=title;
+                    for(int i=1;i<=3;i++){
+                        phase="WORKSPACE_"+i+"_"+module.toUpperCase(java.util.Locale.ROOT)+"_OPEN_ACTION";long start=SystemClock.elapsedRealtimeNanos();
+                        try(ActivityScenario<PackManagerActivity> s=ActivityScenario.launch(PackManagerActivity.moduleIntent(app(),module))){
+                            workspaceElapsed(data,i,module+"-open",s,expected,R.string.mod03_overview,start);
+                            workspaceAction(data,i,module+"-configure",s,expected,R.string.mod03_configure,()->workspaceTab(R.string.mod03_configure));
+                            workspaceAction(data,i,module+"-recreate",s,expected,R.string.mod03_configure,s::recreate);
+                            workspaceAction(data,i,module+"-logs",s,expected,R.string.mod03_logs,()->workspaceTab(R.string.mod03_logs));
+                            workspaceAction(data,i,module+"-versions",s,expected,R.string.mod03_versions,()->workspaceTab(R.string.mod03_versions));
+                            workspaceAction(data,i,module+"-overview",s,expected,R.string.mod03_overview,()->workspaceTab(R.string.mod03_overview));
+                        }
+                    }
+                }
+            }catch(Exception|AssertionError|LinkageError failure){primary=failure;throw failure;}
+            finally{
+                try{after=store.state().reviewDigest();assertEquals("Read-only module measurements changed installed state",before,after);assertNull(((HookLabApp)app().getApplicationContext()).currentService());}
+                catch(Exception|AssertionError|LinkageError cleanup){if(primary==null)throw cleanup;primary.addSuppressed(cleanup);}
+            }
+            phase="WORKSPACE_WRITE";JSONObject samples=new JSONObject();for(Map.Entry<String,JSONArray> e:data.entrySet())samples.put(e.getKey(),e.getValue());json("workspace-performance.json",new JSONObject().put("source",app().getString(R.string.hooklab_build_source)).put("unit","nanoseconds").put("real_activity",true).put("scope","legacy-module-actions").put("installed_state_unchanged",true).put("before_state_sha256",before).put("after_state_sha256",after).put("samples",samples));
+        }catch(Exception|AssertionError|LinkageError failure){QaFailureEvidence.record(app(),"workspacePerformance",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
     }
 }

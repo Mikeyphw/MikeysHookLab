@@ -70,6 +70,9 @@ def instrument(method,out,ident,app_hash,test_hash,case,repeat=None,restoring=Fa
     if case.startswith('neutral:'):
         from uxm_route_calibration import cases
         neutral=cases().get(case[8:])
+        if neutral is None and case.startswith('neutral:workspace-'):
+            from uxm_workspace_calibration import cases as workspace_cases
+            neutral=workspace_cases().get(case[8:])
     require(case in CASES or neutral is not None or (method=='fullViewportWitness' and (case in ('initial','restore') or re.fullmatch(r'journey:[a-z0-9][a-z0-9-]{0,80}',case) is not None)),'Unknown full calibration case')
     require(repeat in (None,'first','second'),'Unknown full calibration repeat')
     # Snapshot and restoration are passive; do not freeze a free display merely
