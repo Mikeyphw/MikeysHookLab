@@ -1,6 +1,8 @@
 """Prospective M01 journey wiring and refusal controls (not hosted results)."""
 import copy
 import tempfile
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -44,6 +46,32 @@ class CandidateSpecTests(unittest.TestCase):
         self.assertIn('elapsedRealtime()+12000',source)
         self.assertIn('getGlobalVisibleRect(bounds)&&viewText(row).contains(witness)',source)
         self.assertIn('catalog-signed-readback-debug")?UxmCatalogFixture.openSigned()',source)
+    def test_journey_execute_java_scope_compiles_and_old_collision_is_refused(self):
+        # Compile the exact execute method with minimal signature-only test doubles.
+        # This catches Java lexical/type errors without claiming Android compilation.
+        source=(u.ROOT/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/UxmJourneyTest.java').read_text()
+        start=source.index('    private static void execute(')
+        end=source.index('    /** Exercise real catalog identity',start)
+        method=source[start:end]
+        self.assertEqual(method.count('case "await": {'),1)
+        self.assertEqual(method.count('\n            }\n            case "check":'),1)
+        compiler=shutil.which('javac')
+        self.assertIsNotNone(compiler,'JDK compiler required for journey scope regression')
+        fixture=(u.ROOT/'scripts/qa/UxmJourneyScopeFixture.java').read_text()
+        self.assertEqual(fixture.count('/* EXACT_EXECUTE_METHOD */'),1)
+        broken=method.replace('case "await": {','case "await":',1).replace('\n            }\n            case "check":','\n            case "check":',1)
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'UxmJourneyScopeFixture.java'
+            for implementation,expected_ok in ((broken,False),(method,True)):
+                path.write_text(fixture.replace('/* EXACT_EXECUTE_METHOD */',implementation))
+                result=subprocess.run([compiler,'--release','17','-XDrawDiagnostics','-d',folder,str(path)],text=True,capture_output=True,timeout=60)
+                if expected_ok:
+                    self.assertEqual(result.returncode,0,result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode,0)
+                    self.assertIn('compiler.err.already.defined: kindname.variable, found',result.stderr)
+                    self.assertEqual(result.stderr.count('compiler.err.'),1,result.stderr)
+
     def test_native_driver_retains_fixture_and_refuses_cleanup_failure(self):
         import uxm_native as driver
         import native_smoke as n

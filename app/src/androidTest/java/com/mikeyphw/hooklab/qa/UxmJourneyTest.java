@@ -160,7 +160,7 @@ public final class UxmJourneyTest {
         switch(op){
             case "click":v.check((view,e)->{if(e!=null)throw e;assertEquals(step.optString("action"),view.getTag(R.id.hooklab_uxm_action));assertTrue(view.isEnabled());});v.perform(click());onView(tagged(step.getString("destination"))).check(matches(isDisplayed()));break;
             case "text":v.perform(click(),replaceText(step.getString("value")));androidx.test.espresso.Espresso.closeSoftKeyboard();break;
-            case "await":
+            case "await": {
                 long deadline=android.os.SystemClock.elapsedRealtime()+12000;boolean found=false;
                 String witness=step.getString("contains");
                 while(!found&&android.os.SystemClock.elapsedRealtime()<deadline){
@@ -168,6 +168,7 @@ public final class UxmJourneyTest {
                     found=present[0];if(!found)android.os.SystemClock.sleep(50);
                 }
                 assertTrue("Timed out awaiting visible source-bound witness "+id,found);break;
+            }
             case "check":final boolean[] change={false};v.check((view,e)->{if(e!=null)throw e;assertTrue(view instanceof CompoundButton);change[0]=((CompoundButton)view).isChecked()!=step.optBoolean("value");});if(change[0])v.perform(click());v.check((view,e)->{if(e!=null)throw e;assertEquals(step.optBoolean("value"),((CompoundButton)view).isChecked());});break;
             case "expect":
                 if(step.has("count")){InstrumentationRegistry.getInstrumentation().waitForIdleSync();s.onActivity(a->{List<View> found=new ArrayList<>();matching(a.getWindow().getDecorView(),id,found);assertEquals("UX-M count "+id,step.optInt("count"),found.size());});if(step.length()==3)break;}
