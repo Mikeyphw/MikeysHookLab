@@ -17,7 +17,7 @@ ROOT=u.ROOT
 FOLDER=ROOT/u.REL/'review-candidates/f07'
 REVIEW='PENDING_REVIEW'
 # Use the same software raster path in every independent browser acquisition.
-RASTER_ARGS=('--no-sandbox','--disable-gpu','--disable-gpu-compositing','--disable-skia-runtime-opts','--disable-partial-raster','--disable-threaded-animation','--disable-threaded-scrolling','--run-all-compositor-stages-before-draw')
+RASTER_ARGS=ref.RASTER_ARGS
 
 # Real input and real hit-testing, including offscreen actions. Never force-click.
 HIT=r'''e => {
