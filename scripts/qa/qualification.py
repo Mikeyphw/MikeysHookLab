@@ -44,7 +44,7 @@ def verify_priority_result(expected, result, reuse=None):
 
 HEX = re.compile(r'[a-f0-9]{40}\Z')
 DIGITS = re.compile(r'[1-9][0-9]*\Z')
-ID = re.compile(r'(?:MOD-0[0-5]|UX-R0[0-5]|UX-M0[0-6])(?:-F[0-9]{2})?\Z')
+ID = re.compile(r'(?:MOD-0[0-5]|UX-R0[0-5]|UX-M0[0-6])(?:-F[0-9]{2}(?:-HF[0-9]{2})?)?\Z')
 
 def require(condition, reason):
     if not condition:
@@ -196,7 +196,7 @@ def plan(root,head,base,event,run_id,attempt):
     go_present=any(is_go(p) for p in after) or any(is_go(r['path']) for r in changes)
     require(not any((p.endswith('.go') or PurePosixPath(p).name in ('go.mod','go.sum')) and not is_go(p) for p in after),'Unregistered Go module boundary; review required')
     gates,cases,tests=classify(changes,policy,go_present,full_reason=full_reason,intents=intents)
-    value={'schema':SCHEMA,'repository':REPO,'source_sha':head,'source_tree':git(root,'rev-parse',head+'^{tree}'),'base_sha':base_observed,'requested_base':base,'event':event,'run_id':str(run_id),'run_attempt':str(attempt),'policy_sha256':policy_digest,'changes':changes,'overlays':intents,'gates':gates,'adaptive_cases':cases,'functional_tests':tests,'full_reason':full_reason,'physical_device_qualified':False,'release_qualified':False,'visual_approved':False}
+    value={'schema':SCHEMA,'repository':REPO,'source_sha':head,'source_tree':git(root,'rev-parse',head+'^{tree}'),'base_sha':base_observed,'requested_base':base,'event':event,'run_id':str(run_id),'run_attempt':str(attempt),'policy_sha256':policy_digest,'changes':changes,'overlays':intents,'gates':gates,'adaptive_cases':cases,'functional_tests':tests,'visual_partition':'workspace-v1','full_reason':full_reason,'physical_device_qualified':False,'release_qualified':False,'visual_approved':False}
     value['plan_sha256']=sha(canonical(value));return value
 
 def aggregate(expected, observed, jobs, reuse=None):
@@ -216,6 +216,8 @@ def aggregate(expected, observed, jobs, reuse=None):
         require(result==('success' if needed else 'skipped'),'gate '+gate+' expected '+('success' if needed else 'skipped')+' but observed '+str(result))
         rows[gate]={'verdict':'PASS' if needed else 'NOT_APPLICABLE','job_result':result,'reasons':expected['gates'][gate]['reasons']}
     receipt={'schema':RECEIPT,'repository':REPO,'source_sha':expected['source_sha'],'source_tree':expected['source_tree'],'base_sha':expected['base_sha'],'run_id':expected['run_id'],'run_attempt':expected['run_attempt'],'plan_sha256':expected['plan_sha256'],'policy_sha256':expected['policy_sha256'],'gates':rows,'adaptive_cases':expected['adaptive_cases'],'functional_tests':expected['functional_tests'],'overall':'PASS_TARGETED_HOSTED','physical_device_qualified':False,'release_qualified':False,'visual_approved':False}
+    if 'visual_partition' in expected:
+        require(expected['visual_partition']=='workspace-v1','unknown visual partition');receipt['visual_partition']=expected['visual_partition']
     if reuse:
         receipt.update(overall='PASS_TARGETED_HOSTED_WITH_REUSE',tree_reuse=reuse)
     return receipt

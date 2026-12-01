@@ -133,9 +133,13 @@ SWATCH_PHASES = frozenset(('SETUP', *(f'SWATCH_{theme.upper()}_{w}' for theme in
 PERFORMANCE_PHASES = frozenset(('SETUP','WRITE_PERFORMANCE', *(f'PERF_{i}_{op.replace("-","_").upper()}_{step}' for i in range(1,4) for op in OPS for step in ('ACTION','READY','FRAME'))))
 
 
+WORKSPACE_OPS = tuple(module+'-'+op for module in ('chatgpt','wordmaster') for op in ('open','configure','recreate','logs','versions','overview'))
+WORKSPACE_PHASES = frozenset(('WORKSPACE_SETUP','WORKSPACE_WRITE', *(f'WORKSPACE_{i}_{op.replace("-","_").upper()}_{step}' for i in range(1,4) for op in WORKSPACE_OPS for step in ('ACTION','READY','FRAME'))))
+
+
 def instrument(method, out, ident, app_hash, test_hash):
     import native_smoke as n
-    phases={'pairedSwatches':SWATCH_PHASES,'realActivityPerformance':PERFORMANCE_PHASES}
+    phases={'pairedSwatches':SWATCH_PHASES,'realActivityPerformance':PERFORMANCE_PHASES,'workspacePerformance':WORKSPACE_PHASES}
     require(method in phases,'Unknown calibration instrumentation test')
     name=TEST+method;output='';rc=None;reason='CHECKPOINT_CLEAR_FAILED'
     try:
