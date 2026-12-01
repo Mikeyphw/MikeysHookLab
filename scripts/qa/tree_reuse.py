@@ -112,6 +112,9 @@ def provider_jobs(plan, listing, rid, attempt, head):
         adaptive={'adaptive / Adaptive UI / '+c for c in remaining}|{'adaptive / Extended UI / exact matrix aggregate'},
         design={'design / Frozen browser reference and semantic gate'},visual={'visual / Real Activity native visual candidate gate'},
         functional={'functional / Production Activity selected fixtures'})
+    if plan.get('visual_partition')=='workspace-v1':
+        expected['visual'].update({'visual / Workspace calibration on isolated API36 emulator','visual / Exact visual calibration partition aggregate'})
+    else:require(plan.get('visual_partition') is None,'unknown visual partition')
     used=set(BASE_JOBS); jobs={}
     priority_jobs={name for name in actual if name=='adaptive_priority' or name.startswith('adaptive_priority / ')}
     if priority:

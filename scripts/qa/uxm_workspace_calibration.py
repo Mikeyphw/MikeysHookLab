@@ -5,7 +5,7 @@ neutral primitives through the existing F09 hardware canvas; verify every
 original image and restore the exact display state on failure as well as success.
 """
 from __future__ import annotations
-import argparse, re, statistics, subprocess
+import argparse, os, re, shutil, statistics, subprocess
 from pathlib import Path
 from qualification import canonical, require
 from uxm_calibration import obj, read, roster, sha, write, spec as calibration_spec
@@ -164,12 +164,34 @@ def native_records(out,browser_path,ident):
     return records
 
 
+def capture_order(rows):
+    # Fail on the historically troublesome tablet first, then the other large
+    # viewports. Keep identical sizes contiguous; never change the case roster.
+    return sorted(rows.items(),key=lambda row:(0 if row[1]['viewport']==[840,1000] else 1, -row[1]['viewport'][0], -row[1]['viewport'][1], row[0]))
+
+
+def prepare_parallel():
+    """Fresh isolated hosted worker using the exact transferred debug/test APKs."""
+    import native_smoke as n
+    n.expected_identity();n.guard();renderer=n.configure_renderer()
+    require(not any(os.environ.get(k) for k in ('HOOKLAB_SIGNING_KEYSTORE_PATH','HOOKLAB_SIGNING_STORE_PASSWORD','HOOKLAB_SIGNING_KEY_ALIAS','HOOKLAB_SIGNING_KEY_PASSWORD')),'release credentials refused in workspace worker')
+    for name in n.OWNED_PACKAGES:
+        res=subprocess.run(['adb','-s',n.SERIAL,'shell','pm','path',name],capture_output=True,text=True,timeout=20)
+        require(res.returncode in (0,1) and not res.stdout.strip() and not res.stderr.strip(),'preexisting or unobservable app refused')
+    for name,pattern in ((n.PKG,'app/build/outputs/apk/debug/*.apk'),(n.PKG+'.test','app/build/outputs/apk/androidTest/debug/*.apk')):
+        apk=n.one(pattern);n.install_apk(apk);n.installed_digest(name,n.digest(apk))
+    n.adb('shell','wm','size','780x1688');n.adb('shell','wm','density','320');n.adb('shell','settings','put','system','font_scale','1.0');n.adb('shell','cmd','uimode','night','yes')
+    for name in ('window_animation_scale','transition_animation_scale','animator_duration_scale'):n.adb('shell','settings','put','global',name,'0')
+    require(full.display_size()[1]=='780x1688' and re.search(r'(?m)^Override density: 320$',n.txt('shell','wm','density')) and float(n.txt('shell','settings','get','system','font_scale'))==1.0,'Workspace display preparation drift')
+    env=n.environment();require(all(env[k]==v for k,v in renderer.items()),'Workspace renderer drift')
+
+
 def native(out,browser_path):
     import native_smoke as n
     n.guard();ident=n.expected_identity();verify_browser(browser_path,ident);out.mkdir(parents=True,exist_ok=False);app=n.digest(n.one('app/build/outputs/apk/debug/*.apk'));test=n.digest(n.one('app/build/outputs/apk/androidTest/debug/*.apk'));n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test);original=full.display_snapshot(out,ident,app,test);write(out/'original.json',original);(out/'first').mkdir();(out/'second').mkdir();primary=None
     try:
         previous=None;current=None
-        for key,c in sorted(cases().items(),key=lambda row:tuple(row[1]['viewport'])):
+        for key,c in capture_order(cases()):
             size=c['viewport']
             if size!=previous:current=full.configure_viewport(size,out,ident,app,test,'neutral:'+key);previous=size
             capture_case(out,browser_path,ident,app,test,key,c,current)
@@ -218,8 +240,48 @@ def compare(browser_path,native_path,baseline,performance_path,ident):
     return {'schema':'hooklab.uxm.workspace-calibration-report.v1','identity':ident,'browser':b,'native':nr,'apk_sha256':nb['apk_sha256'],'test_apk_sha256':nb['test_apk_sha256'],'cases':records,'legacy_performance':verify_performance(performance_path,baseline,ident),'approval':REVIEW,'admission':False,'raster_limits':None,'performance_budgets':None,'goldens':None}
 
 
+LEGACY_PARTS={'browser','native','f07-browser','route-layouts','route-browser','full-browser','full-native','route-native','report.json','full-report.json','route-report.json'}
+WORKSPACE_PARTS={'workspace-browser','workspace-native','workspace-performance'}
+
+
+def merge_parts(legacy,workspace,baseline,out,ident):
+    """Join disjoint exact-attempt evidence only after independently checking it."""
+    roster(legacy,LEGACY_PARTS);roster(workspace,WORKSPACE_PARTS)
+    for part in (legacy,workspace,baseline):
+        require(not part.is_symlink() and all(not x.is_symlink() for x in part.rglob('*')),'Calibration artifact symlink refused')
+    # The legacy worker must pass independently before this job starts. The
+    # final Android aggregate independently recomputes every legacy receipt.
+    # Check run/attempt and APK identities here without a third legacy raster pass.
+    base=obj(baseline/'receipt.json');require(all(base.get(k)==v for k,v in ident.items()) and base.get('status')=='BASELINE_PASS_NOT_VISUAL_APPROVAL','Workspace join baseline identity drift')
+    for name in ('report.json','full-report.json','route-report.json'):
+        report=obj(legacy/name);require(report.get('identity')==ident and report.get('apk_sha256')==base.get('app_apk_sha256') and report.get('test_apk_sha256')==base.get('android_test_apk_sha256') and report.get('admission') is False,'Legacy partition identity drift ' + name)
+    report=compare(workspace/'workspace-browser',workspace/'workspace-native',baseline,workspace/'workspace-performance',ident)
+    require(not out.exists() and not out.is_symlink(),'Fresh combined calibration output required')
+    out.mkdir(parents=True)
+    try:
+        for part in (legacy,workspace):
+            for item in part.iterdir():
+                require(not item.is_symlink() and all(not x.is_symlink() for x in item.rglob('*')),'Calibration artifact symlink refused')
+                target=out/item.name;require(not target.exists(),'Calibration partition collision')
+                if item.is_dir():shutil.copytree(item,target)
+                else:shutil.copyfile(item,target)
+        write(out/'workspace-report.json',report)
+        require(read(out/'workspace-report.json')==canonical(compare(out/'workspace-browser',out/'workspace-native',baseline,out/'workspace-performance',ident))+b'\n','Workspace independent recomputation drift')
+        roster(out,LEGACY_PARTS|WORKSPACE_PARTS|{'workspace-report.json'})
+    except BaseException:
+        # No combined success artifact may survive a failed join. Original
+        # immutable part artifacts are retained on GitHub for diagnostics.
+        shutil.rmtree(out);raise
+
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('browser','verify-browser','native','performance','compare','verify'));p.add_argument('--out',type=Path,required=True);p.add_argument('--browser-path');p.add_argument('--browser',type=Path);p.add_argument('--native',type=Path);p.add_argument('--baseline',type=Path);p.add_argument('--performance',type=Path);a=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('browser','verify-browser','native','performance','compare','verify','prepare','merge'));p.add_argument('--out',type=Path);p.add_argument('--browser-path');p.add_argument('--browser',type=Path);p.add_argument('--native',type=Path);p.add_argument('--baseline',type=Path);p.add_argument('--performance',type=Path);p.add_argument('--legacy',type=Path);p.add_argument('--workspace',type=Path);a=p.parse_args()
+    if a.mode=='prepare':prepare_parallel();return
+    require(a.out is not None,'Workspace output required')
+    if a.mode=='merge':
+        import native_smoke as n
+        require(a.legacy is not None and a.workspace is not None and a.baseline is not None,'Calibration partition inputs required')
+        merge_parts(a.legacy,a.workspace,a.baseline,a.out,n.expected_identity());return
     if a.mode=='browser':browser(a.out,a.browser_path);return
     import native_smoke as n
     if a.mode=='verify-browser':verify_browser(a.out,None if a.browser_path else n.expected_identity());return

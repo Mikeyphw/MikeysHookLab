@@ -251,6 +251,8 @@ def restore_display(original,out,ident,app_hash,test_hash):
         print('UXM_DISPLAY_RESTORATION_STATE '+canonical(report).decode(),file=sys.stderr,flush=True)
         raise
 
+VIEWPORT_CORRECTION_ATTEMPTS=6
+
 def configure_viewport(expected,out,ident,app_hash,test_hash,case):
     import native_smoke as n
     rotation=expected_rotation(expected);state=locked_state(rotation);observations=[];initial=None;initial_rotation=None;seed=None
@@ -268,7 +270,10 @@ def configure_viewport(expected,out,ident,app_hash,test_hash,case):
         # then independently confirm settings and still require exact geometry.
         if initial_rotation!=state:set_rotation(state)
         require(rotation_state()==state,'Requested calibration rotation policy not retained')
-        for _ in range(3):
+        # Large-screen system-bar insets can change with each measured override.
+        # Allow a bounded fourth/fifth/sixth correction, not a retry of a failed
+        # instrumentation test. Stop early on three identical non-solutions.
+        for _ in range(VIEWPORT_CORRECTION_ATTEMPTS):
             target=target_screen(expected,2,current['insets_px']);natural=natural_size(target,rotation)
             n.adb('shell','wm','size',natural);set_rotation(state);current=probe(out,ident,app_hash,test_hash,case,rotation=rotation)
             observed_size=display_size();observed_rotation=rotation_state()
@@ -280,6 +285,7 @@ def configure_viewport(expected,out,ident,app_hash,test_hash,case):
             if observed_size[1]==natural and current['screen_px']==target and target_screen(expected,2,current['insets_px'])==target:
                 viewport(current['screen_px'],current['density'],current['insets_px'],expected)
                 return current
+            if len(observations)>=3 and observations[-3:]==[observation]*3:break
         raise ValueError('Measured native content viewport mismatch; no resize-to-fit')
     except (ValueError,OSError,subprocess.SubprocessError):
         report={**ident,'schema':'hooklab.uxm.full-calibration-viewport-failure.v1','status':'FAILED_NOT_APPROVAL','app_apk_sha256':app_hash,'android_test_apk_sha256':test_hash,'case':case,'expected_viewport':expected,'requested_rotation':rotation,'seed_natural_size':seed,'initial_viewport':initial,'initial_rotation':initial_rotation,'observations':observations}

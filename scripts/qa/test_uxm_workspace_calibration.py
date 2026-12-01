@@ -40,6 +40,10 @@ class WorkspaceSpec(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             for key,rotation in [('workspace-chatgpt-wide',0),('workspace-unregistered',1)]:
                 with self.assertRaises(ValueError):f.instrument('fullComposition',Path(d),IDENT,APP,TEST,'neutral:'+key,rotation=rotation)
+    def test_priority_order_retains_all_cases_and_groups_sizes(self):
+        rows=c.cases();order=c.capture_order(rows);self.assertEqual(set(k for k,_ in order),set(rows));self.assertEqual(order[0][1]['viewport'],[840,1000]);sizes=[tuple(v['viewport']) for _,v in order]
+        from itertools import groupby
+        groups=[k for k,_ in groupby(sizes)];self.assertEqual(len(groups),len(set(sizes)))
     def test_f09_roster_unchanged(self):self.assertEqual(len(c.route.cases()),15)
     def test_workflow_requires_acquisition_and_independent_verification(self):
         native=(c.ROOT/'.github/workflows/hooklab-native-ui.yml').read_text();aggregate=(c.ROOT/'.github/workflows/android.yml').read_text()
@@ -47,6 +51,41 @@ class WorkspaceSpec(unittest.TestCase):
             self.assertIn('uxm_workspace_calibration.py '+command,native)
         self.assertIn('uxm_workspace_calibration.py verify',aggregate);self.assertIn('uxm-workspace-calibration-receipt.json',aggregate)
         self.assertIn('uxm_route_calibration.py verify',aggregate)
+        self.assertIn('needs: [baseline, workspace]',native);self.assertIn('uxm_workspace_calibration.py merge',native);self.assertIn("needs.workspace.result == 'success'",native)
+
+class ParallelWorker(unittest.TestCase):
+    def test_fresh_worker_preparation_and_preinstalled_refusal(self):
+        from subprocess import CompletedProcess
+        for existing in (False,True):
+            with self.subTest(existing=existing),patch.dict(c.os.environ,{},clear=True),patch.object(n,'expected_identity',return_value=IDENT),patch.object(n,'guard'),patch.object(n,'configure_renderer',return_value={'hwui_renderer':'skiagl'}),patch.object(c.subprocess,'run',return_value=CompletedProcess([],0 if existing else 1,'package:/bad' if existing else '','')),patch.object(n,'one',side_effect=[Path('app.apk'),Path('test.apk')]),patch.object(n,'install_apk') as install,patch.object(n,'digest',side_effect=[APP,TEST]),patch.object(n,'installed_digest') as digest,patch.object(n,'adb'),patch.object(f,'display_size',return_value=('1080x2400','780x1688')),patch.object(n,'txt',side_effect=['Override density: 320','1.0']),patch.object(n,'environment',return_value={'hwui_renderer':'skiagl'}):
+                if existing:
+                    with self.assertRaisesRegex(ValueError,'preexisting'):c.prepare_parallel()
+                    install.assert_not_called()
+                else:
+                    c.prepare_parallel();self.assertEqual(install.call_count,2);self.assertEqual([a.args for a in digest.call_args_list],[(n.PKG,APP),(n.PKG+'.test',TEST)])
+
+class PartitionJoin(unittest.TestCase):
+    def test_merge_exact_roster_and_fail_closed(self):
+        for fault in ('none','missing','wrong-identity','symlink','changed-recompute'):
+            with self.subTest(fault=fault),tempfile.TemporaryDirectory() as d:
+                root=Path(d);legacy=root/'legacy';workspace=root/'workspace';base=root/'base';out=root/'out'
+                for p in (legacy,workspace,base):p.mkdir()
+                for k in c.LEGACY_PARTS:
+                    if k.endswith('.json'):c.write(legacy/k,{'identity':IDENT,'apk_sha256':APP,'test_apk_sha256':TEST,'admission':False})
+                    else:(legacy/k).mkdir()
+                for k in c.WORKSPACE_PARTS:(workspace/k).mkdir()
+                c.write(base/'receipt.json',{**IDENT,'status':'BASELINE_PASS_NOT_VISUAL_APPROVAL','app_apk_sha256':APP,'android_test_apk_sha256':TEST})
+                if fault=='missing':(workspace/'workspace-native').rmdir()
+                if fault=='wrong-identity':c.write(legacy/'report.json',{'identity':{}})
+                if fault=='symlink':(workspace/'workspace-native'/'unsafe').symlink_to(base/'receipt.json')
+                report={'identity':IDENT,'admission':False}
+                with patch.object(c,'compare',side_effect=[report,{'changed':True} if fault=='changed-recompute' else report]):
+                    if fault=='none':
+                        c.merge_parts(legacy,workspace,base,out,IDENT);self.assertEqual(set(x.name for x in out.iterdir()),c.LEGACY_PARTS|c.WORKSPACE_PARTS|{'workspace-report.json'})
+                    else:
+                        with self.assertRaises(ValueError):c.merge_parts(legacy,workspace,base,out,IDENT)
+                        self.assertFalse(out.exists())
+                self.assertTrue(legacy.exists() and workspace.exists())
 
 class WorkspacePerformance(unittest.TestCase):
     def test_read_only_evidence_and_refusals(self):

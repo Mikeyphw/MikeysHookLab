@@ -152,6 +152,18 @@ class RestorationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp,patch.object(n,'adb'),patch.object(c,'probe',return_value=INITIAL),patch.object(c,'set_rotation'),patch.object(c,'rotation_state',return_value=PORTRAIT),patch.object(c,'display_size',return_value=ORIGINAL),redirect_stderr(io.StringIO()):
             with self.assertRaisesRegex(ValueError,'viewport mismatch'):c.configure_viewport([320,720],Path(temp),IDENT,APP,TEST,'dark-320')
             report=c.read(Path(temp)/'viewport-failure.json');self.assertEqual(len(report['observations']),3);self.assertEqual(report['status'],'FAILED_NOT_APPROVAL');self.assertEqual(report['source_sha'],IDENT['source_sha'])
+    def test_hosted_tablet_one_pixel_converges_on_fourth_correction(self):
+        # Replay three actual observations; fourth is a controlled fixture.
+        values=[(786,1845,93,48),(1680,2141,114,48),(1680,2162,115,64),(1680,2179,116,64),(1680,2180,116,64)]
+        witnesses=[{**INITIAL,'screen_px':[w,h],'insets_px':[0,t,0,b]} for w,h,t,b in values]
+        with tempfile.TemporaryDirectory() as temp,patch.object(n,'adb') as adb,patch.object(c,'probe',side_effect=witnesses),patch.object(c,'set_rotation'),patch.object(c,'rotation_state',return_value=PORTRAIT),patch.object(c,'display_size',side_effect=[('1080x2400',f'{w}x{h}') for w,h,_,_ in values[1:]]):
+            self.assertEqual(c.configure_viewport([840,1000],Path(temp),IDENT,APP,TEST,'workspace-chatgpt-tablet'),witnesses[-1]);self.assertEqual(adb.call_count,4);adb.assert_called_with('shell','wm','size','1680x2180')
+    def test_nonconverging_insets_stop_at_bound(self):
+        initial={**INITIAL,'screen_px':[1680,2180],'insets_px':[0,116,0,64]}
+        values=[{**initial,'screen_px':[1680,2180+i%2],'insets_px':[0,117-i%2,0,64]} for i in range(c.VIEWPORT_CORRECTION_ATTEMPTS)]
+        with tempfile.TemporaryDirectory() as temp,patch.object(n,'adb') as adb,patch.object(c,'probe',side_effect=[initial,*values]),patch.object(c,'set_rotation'),patch.object(c,'rotation_state',return_value=PORTRAIT),patch.object(c,'display_size',side_effect=[('1080x2400',f"1680x{v['screen_px'][1]}") for v in values]),redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(ValueError,'viewport mismatch'):c.configure_viewport([840,1000],Path(temp),IDENT,APP,TEST,'fixture')
+            self.assertEqual(adb.call_count,c.VIEWPORT_CORRECTION_ATTEMPTS);self.assertEqual(len(c.read(Path(temp)/'viewport-failure.json')['observations']),c.VIEWPORT_CORRECTION_ATTEMPTS)
     def test_rail_requires_real_landscape_and_natural_display_override(self):
         first={**INITIAL,'screen_px':[2048,1688],'insets_px':[40,90,48,0],'rotation':1}
         second={**first,'screen_px':[2136,1778],'insets_px':[40,92,48,0]}
@@ -367,7 +379,7 @@ with tempfile.TemporaryDirectory() as folder:
         assert not out.exists()
 suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(cls) for cls in (tests.FullInstrumentationTests, tests.RestorationTests, tests.PurePlacementTests))
 result = unittest.TextTestRunner(verbosity=2).run(suite)
-assert result.wasSuccessful() and result.testsRun == 31
+assert result.wasSuccessful() and result.testsRun == 33
 print('NATIVE_WITHOUT_PLAYWRIGHT_PASS', flush=True)
 """
         run = subprocess.run([sys.executable, '-B', '-c', script], cwd=Path(__file__).resolve().parent,

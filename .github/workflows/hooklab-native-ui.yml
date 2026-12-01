@@ -92,7 +92,9 @@ jobs:
           python3 -B scripts/qa/uxm_f07.py browser --out "$RUNNER_TEMP/hooklab-uxm-calibration/f07-browser" --neutral-layouts "$RUNNER_TEMP/hooklab-uxm-calibration/route-layouts"
           python3 -B scripts/qa/uxm_route_calibration.py browser --out "$RUNNER_TEMP/hooklab-uxm-calibration/route-browser" --layouts "$RUNNER_TEMP/hooklab-uxm-calibration/route-layouts" --reference "$RUNNER_TEMP/hooklab-uxm-calibration/f07-browser"
           python3 -B scripts/qa/uxm_full_calibration.py browser --out "$RUNNER_TEMP/hooklab-uxm-calibration/full-browser"
-          python3 -B scripts/qa/uxm_workspace_calibration.py browser --out "$RUNNER_TEMP/hooklab-uxm-calibration/workspace-browser"
+          if [[ "${{ inputs.shared_apks }}" != "true" ]]; then
+            python3 -B scripts/qa/uxm_workspace_calibration.py browser --out "$RUNNER_TEMP/hooklab-uxm-calibration/workspace-browser" || exit $?
+          fi
           python3 -B scripts/qa/visual_image_checks.py
           python3 -B scripts/qa/visual_report_checks.py --reference "$RUNNER_TEMP/hooklab-comparison-reference/first"
       - uses: actions/setup-go@v6
@@ -132,8 +134,9 @@ jobs:
             && python3 -B scripts/qa/uxm_calibration.py native --out "$RUNNER_TEMP/hooklab-uxm-calibration/native"
             && python3 -B scripts/qa/uxm_full_calibration.py native --out "$RUNNER_TEMP/hooklab-uxm-calibration/full-native"
             && python3 -B scripts/qa/uxm_route_calibration.py native --out "$RUNNER_TEMP/hooklab-uxm-calibration/route-native" --layouts "$RUNNER_TEMP/hooklab-uxm-calibration/route-layouts" --reference "$RUNNER_TEMP/hooklab-uxm-calibration/f07-browser" --browser "$RUNNER_TEMP/hooklab-uxm-calibration/route-browser"
-            && python3 -B scripts/qa/uxm_workspace_calibration.py performance --out "$RUNNER_TEMP/hooklab-uxm-calibration/workspace-performance"
-            && python3 -B scripts/qa/uxm_workspace_calibration.py native --out "$RUNNER_TEMP/hooklab-uxm-calibration/workspace-native" --browser "$RUNNER_TEMP/hooklab-uxm-calibration/workspace-browser"
+            && (if [ "${{ inputs.shared_apks }}" != "true" ]; then
+            python3 -B scripts/qa/uxm_workspace_calibration.py performance --out "$RUNNER_TEMP/hooklab-uxm-calibration/workspace-performance"
+            && python3 -B scripts/qa/uxm_workspace_calibration.py native --out "$RUNNER_TEMP/hooklab-uxm-calibration/workspace-native" --browser "$RUNNER_TEMP/hooklab-uxm-calibration/workspace-browser"; fi)
             && python3 -B scripts/qa/mod02_hosted_packs.py art --out "$RUNNER_TEMP/mod02-packs" --evidence "$RUNNER_TEMP/mod02-art.json"
             && python3 -B scripts/qa/mod03_visual.py capture --out "$RUNNER_TEMP/mod03-visual" --fixture "$RUNNER_TEMP/mod03-private-fixture"
       - uses: actions/upload-artifact@v7.0.2
@@ -183,10 +186,19 @@ jobs:
             python3 -B scripts/qa/uxm_calibration.py "$mode" --browser "$root/browser" --native "$root/native" --baseline "$RUNNER_TEMP/hooklab-native-smoke" --report "$root/report.json"
             python3 -B scripts/qa/uxm_full_calibration.py "$mode" --browser "$root/full-browser" --native "$root/full-native" --baseline "$RUNNER_TEMP/hooklab-native-smoke" --out "$root/full-report.json"
             python3 -B scripts/qa/uxm_route_calibration.py "$mode" --layouts "$root/route-layouts" --reference "$root/f07-browser" --browser "$root/route-browser" --native "$root/route-native" --baseline "$RUNNER_TEMP/hooklab-native-smoke" --out "$root/route-report.json"
-            python3 -B scripts/qa/uxm_workspace_calibration.py "$mode" --browser "$root/workspace-browser" --native "$root/workspace-native" --baseline "$RUNNER_TEMP/hooklab-native-smoke" --performance "$root/workspace-performance" --out "$root/workspace-report.json"
+            if [[ "${{ inputs.shared_apks }}" != "true" ]]; then
+              python3 -B scripts/qa/uxm_workspace_calibration.py "$mode" --browser "$root/workspace-browser" --native "$root/workspace-native" --baseline "$RUNNER_TEMP/hooklab-native-smoke" --performance "$root/workspace-performance" --out "$root/workspace-report.json" || exit $?
+            fi
           done
       - uses: actions/upload-artifact@v7.0.2
-        if: always()
+        if: always() && inputs.shared_apks
+        with:
+          name: hooklab-uxm-calibration-legacy-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hooklab-uxm-calibration/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v7.0.2
+        if: always() && !inputs.shared_apks
         with:
           name: hooklab-uxm-calibration-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/hooklab-uxm-calibration/
@@ -219,4 +231,118 @@ jobs:
           name: hooklab-native-reference-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/hooklab-comparison-reference/
           if-no-files-found: warn
+          retention-days: 14
+  workspace:
+    name: Workspace calibration on isolated API36 emulator
+    if: ${{ inputs.shared_apks }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools'
+      - uses: ./.github/actions/hooklab-sdk-cache
+        with:
+          group: build
+      - uses: ./.github/actions/hooklab-sdk-cache
+        with:
+          group: api36
+      - name: Require KVM, space and exact source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA" || exit 1
+          test -c /dev/kvm || exit 1
+          sudo chmod a+rw /dev/kvm || exit 1
+          test -r /dev/kvm && test -w /dev/kvm || exit 1
+          mkdir -p "${ANDROID_AVD_HOME:-$HOME/.android/avd}" || exit 1
+          test "$(df -Pk "${ANDROID_AVD_HOME:-$HOME/.android/avd}" | awk 'END {print $4}')" -ge 4194304
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          name: hooklab-matrix-apks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/matrix-apks
+      - uses: actions/download-artifact@v8
+        with:
+          name: hooklab-shared-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/shared-release
+      - name: Verify exact shared APKs and restore workspace inputs
+        run: python3 -B scripts/qa/shared_native_apks.py restore --apks "$RUNNER_TEMP/matrix-apks" --release "$RUNNER_TEMP/shared-release"
+      - name: Acquire both workspace browser passes
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y fonts-roboto && fc-cache -f || exit 1
+          fc-match Roboto -f '%{family}\n' | grep -F Roboto || exit 1
+          python -m pip install 'playwright==1.57.0' 'Pillow==11.3.0' 'numpy==2.3.5' || exit 1
+          python -m playwright install --with-deps chromium || exit 1
+          python3 -B scripts/qa/uxm_workspace_calibration.py browser --out "$RUNNER_TEMP/hooklab-uxm-workspace/workspace-browser"
+      - name: Acquire exact large viewport and workspace evidence on isolated emulator
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 2
+          ram-size: 2048M
+          disk-size: 3072M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: >-
+            python3 -B scripts/qa/uxm_workspace_calibration.py prepare
+            && python3 -B scripts/qa/uxm_workspace_calibration.py native --out "$RUNNER_TEMP/hooklab-uxm-workspace/workspace-native" --browser "$RUNNER_TEMP/hooklab-uxm-workspace/workspace-browser"
+            && python3 -B scripts/qa/uxm_workspace_calibration.py performance --out "$RUNNER_TEMP/hooklab-uxm-workspace/workspace-performance"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: hooklab-uxm-calibration-workspace-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hooklab-uxm-workspace/
+          if-no-files-found: error
+          retention-days: 14
+  calibration_aggregate:
+    name: Exact visual calibration partition aggregate
+    needs: [baseline, workspace]
+    if: ${{ inputs.shared_apks && needs.baseline.result == 'success' && needs.workspace.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'Pillow==11.3.0' 'numpy==2.3.5'
+      - uses: actions/download-artifact@v8
+        with:
+          name: hooklab-uxm-calibration-legacy-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/legacy-calibration
+      - uses: actions/download-artifact@v8
+        with:
+          name: hooklab-uxm-calibration-workspace-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/workspace-calibration
+      - uses: actions/download-artifact@v8
+        with:
+          name: hooklab-native-baseline-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-baseline
+      - name: Independently recompute workspace metrics and join exact evidence
+        run: python3 -B scripts/qa/uxm_workspace_calibration.py merge --legacy "$RUNNER_TEMP/legacy-calibration" --workspace "$RUNNER_TEMP/workspace-calibration" --baseline "$RUNNER_TEMP/native-baseline" --out "$RUNNER_TEMP/combined-calibration"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: hooklab-uxm-calibration-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/combined-calibration/
+          if-no-files-found: error
           retention-days: 14

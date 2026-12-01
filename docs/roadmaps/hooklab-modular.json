@@ -577,8 +577,8 @@
       "parent_id": "UX-M00"
     },
     {
-      "acceptance": "PENDING",
-      "blocker": "Hosted acquisition, independent raster/region and platform-delta review and performance budget approval remain pending; no route admitted.",
+      "acceptance": "PARTIALLY_VERIFIED",
+      "blocker": "PR #45 run 46554645763 attempt 1: all ten adaptive cases and 24 CI24 shards passed; native workspace tablet exact viewport missed by one pixel; required visual and final aggregate failed; successor F10-HF01 required.",
       "counted": false,
       "dependencies": [
         "UX-M00-F09-HF02"
@@ -591,10 +591,23 @@
     },
     {
       "acceptance": "PENDING",
+      "blocker": "Fresh hosted partition, exact geometry, full adaptive and CI24 acceptance required; independent calibration/visual/device/release approval pending.",
+      "counted": false,
+      "dependencies": [
+        "UX-M00-F10"
+      ],
+      "id": "UX-M00-F10-HF01",
+      "implementation": "SOURCE_COMPLETE",
+      "kind": "HOTFIX",
+      "name": "Exact tablet viewport convergence and parallel native calibration",
+      "parent_id": "UX-M00"
+    },
+    {
+      "acceptance": "PENDING",
       "blocker": "Before native implementation, independent review of exact per-case/region calibration and platform deltas and performance budgets required; no native route admission or golden approval.",
       "counted": true,
       "dependencies": [
-        "UX-M00-F10"
+        "UX-M00-F10-HF01"
       ],
       "id": "UX-M01",
       "implementation": "PLANNED",
@@ -778,5 +791,5 @@
   ],
   "repository": "Mikeyphw/MikeysHookLab",
   "scope": "19 combined UX + modular overlays only; noncounted historical references retained; project-wide denominator unknown",
-  "version": "2.10-UX-M00-F10"
+  "version": "2.11-UX-M00-F10-HF01"
 }
