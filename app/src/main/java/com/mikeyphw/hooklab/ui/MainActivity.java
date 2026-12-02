@@ -1361,6 +1361,7 @@ public final class MainActivity extends AppCompatActivity {
         UiEnvironment.Port expected=service();Boolean approved=snapshot.ready()?snapshot.inScope(pkg):null;
         summary.addView(text(getString(approved==null?R.string.ui_scope_unknown:approved?R.string.ui_scope_approved:R.string.ui_scope_needed),14));
         if(ready(expected)&&approved!=null)button(summary,approved?R.string.scope_remove:R.string.scope_add,v->{if(approved)removeScope(expected,pkg);else requestScope(expected,pkg);}).setEnabled(!stateStore.pendingScope(pkg));
+        if(stateStore.pendingScope(pkg))summary.addView(WorkspaceUi.notice(this,getString(R.string.ui_saving)));
         for(UnifiedCatalog.Module module:unifiedCatalog.ownersOfApp(pkg))compactDiagnosticRow(summary,module.descriptor.title,getString(R.string.uxm_module_workspace),pkg,v->openModule(module));
         for(TweakSpec spec:members){TweakEngine.Entry<HookContext> entry=entryForId(spec.id);if(entry!=null)catalogCard(body,entry);}
     }
@@ -1380,6 +1381,16 @@ public final class MainActivity extends AppCompatActivity {
         TweakSpec spec = entry.spec;
         UiEnvironment.Port s = service();
         heading(R.string.ui_app_configuration);
+        LinearLayout tweakCard = card(getString(R.string.ui_tweak_setting),getString(R.string.ui_status_caution));
+        MaterialSwitch sw=WorkspaceUi.preference(this,getString(R.string.ui_enable_tweak));
+        sw.setText(R.string.ui_enable_tweak);sw.setContentDescription(null);sw.setSingleLine(false);sw.setTag("uxm02:preference:"+spec.id);
+        WorkspaceHookState preference=WorkspaceHookState.project(spec,snapshot,stateStore.pendingPreference(spec.id),ready(s));
+        WorkspaceUi.bindPreference(sw,preference,wanted->saveTweak(s,spec.id,wanted));
+        tweakCard.addView(sw,new ViewGroup.LayoutParams(-1,-2));
+        TextView preferenceStatus=text(WorkspaceUi.preferenceStatus(this,preference),14);
+        preferenceStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);tweakCard.addView(preferenceStatus);
+        if(Boolean.TRUE.equals(preference.locked))tweakCard.addView(WorkspaceUi.notice(this,getString(R.string.ui_safety_locked)));
+
         LinearLayout overview = card(entry.title, entry.description);
         LinearLayout iconLine = horizontal();
         iconLine.addView(hostIcon(spec.packageName));
@@ -1396,16 +1407,13 @@ public final class MainActivity extends AppCompatActivity {
             compactDiagnosticRow(overview,groupName(owningGroup),getString(R.string.r02_group_context),null,v->showGroup(owningGroup));
         }
         UnifiedCatalog.Module module=unifiedCatalog.owner(spec.id);
-        if(module!=null)button(overview,R.string.mod03_module_details,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.moduleIntent(this,module.descriptor.id)));
+        if(module!=null){button(overview,R.string.mod03_module_details,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.workspaceIntent(this,module.descriptor.id)));
+            button(overview,R.string.uxm02_runtime_evidence,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.activityIntent(this,module.descriptor.id)));}
         FrameworkSnapshot.Flag observedFlag = snapshot.flag(spec.id);
         String versionText = observedFlag == null || observedFlag.installedVersion == null
                 ? getString(R.string.ui05_version_unknown)
                 : Long.toString(observedFlag.installedVersion);
-        LinearLayout safety = card(getString(R.string.ui05_hook_evidence),
-                getString(R.string.ui05_hook_identity, spec.id, spec.packageName) + "\n" +
-                getString(R.string.ui05_version_observed, versionText) + "\n" +
-                getString(R.string.ui05_main_process_only) + "\n" +
-                getString(R.string.ui_host_log_note));
+        LinearLayout safety = card(getString(R.string.ui05_hook_evidence),getString(R.string.ui05_version_observed,versionText)+" · "+getString(preference.compatibility==WorkspaceHookState.Compatibility.UNKNOWN?R.string.mod03_unknown:preference.compatibility==WorkspaceHookState.Compatibility.COMPATIBLE?R.string.mod03_compatible:R.string.mod03_incompatible));
         if (observedFlag == null || observedFlag.locked == null || !ready(s)) {
             safety.addView(text(getString(R.string.ui05_safety_unknown), 14));
         } else {
@@ -1436,27 +1444,6 @@ public final class MainActivity extends AppCompatActivity {
             }
         }
 
-        LinearLayout tweakCard = card(getString(R.string.ui_tweak_setting), entry.description);
-        MaterialSwitch sw = new MaterialSwitch(this);
-        sw.setText(R.string.ui_enable_tweak);
-        sw.setMinimumHeight(dp(DesignTokens.ROW_DP));
-        sw.setSingleLine(false);
-        FrameworkSnapshot.Flag tweakFlag = snapshot.flag(spec.id);
-        boolean available = ready(s) && tweakFlag != null && tweakFlag.enabled != null
-                && !stateStore.pendingPreference(spec.id);
-        sw.setChecked(Boolean.TRUE.equals(tweakFlag == null ? null : tweakFlag.enabled));
-        sw.setVisibility(tweakFlag == null || tweakFlag.enabled == null
-                ? View.GONE : View.VISIBLE); // Unknown is not a false OFF state.
-        sw.setEnabled(available);
-        sw.setOnCheckedChangeListener((view, wanted) -> {
-            sw.setOnCheckedChangeListener(null);
-            sw.setChecked(Boolean.TRUE.equals(tweakFlag.enabled));
-            sw.setEnabled(false);
-            saveTweak(s, spec.id, wanted);
-        });
-        tweakCard.addView(sw, new ViewGroup.LayoutParams(-1, -2));
-        if (!available) tweakCard.addView(text(getString(stateStore.pendingPreference(spec.id)
-                ? R.string.ui_saving : R.string.settings_unavailable), 14));
         if (MccIds.DIAMOND_MANUAL.equals(spec.id)) {
             button(tweakCard, R.string.mcc_open_control, v ->
                     startActivity(new Intent(this, MccControlActivity.class)));
@@ -1469,6 +1456,9 @@ public final class MainActivity extends AppCompatActivity {
                 getString(R.string.ui_restart_target));
         next.addView(text(getString(R.string.ui_host_log_note), 14));
         button(next,R.string.dx03_inspect,v->{diagnosticState.filter=new DiagnosticTimeline.Filter();diagnosticState.filter.hookId=spec.id;diagnosticState.groupId="";diagnosticState.pageIndex=0;diagnosticState.scroll[0]=0;goTo(DIAGNOSTICS);});
+        LinearLayout technical=card(getString(R.string.uxm02_technical),null);
+        TextView details=text(getString(R.string.ui05_hook_identity,spec.id,spec.packageName)+"\n"+getString(R.string.ui05_main_process_only)+"\n"+getString(R.string.ui_host_log_note),14);
+        details.setVisibility(View.GONE);button(technical,R.string.uxm02_technical,v->details.setVisibility(details.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));technical.addView(details);
     }
 
     private void home() {

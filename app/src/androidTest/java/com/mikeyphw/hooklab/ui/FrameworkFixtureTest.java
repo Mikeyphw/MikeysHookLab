@@ -123,7 +123,7 @@ public final class FrameworkFixtureTest {
         if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)result+=count(g.getChildAt(i),p);}
         return result;
     }
-    private static void await(ActivityScenario<MainActivity> s,Predicate<View> condition)throws Exception{
+    private static void await(ActivityScenario<? extends android.app.Activity> s,Predicate<View> condition)throws Exception{
         long until=android.os.SystemClock.elapsedRealtime()+12000;
         do {final boolean[] ok={false};s.onActivity(a->ok[0]=find(a.getWindow().getDecorView(),condition)!=null);if(ok[0])return;Thread.sleep(50);}while(android.os.SystemClock.elapsedRealtime()<until);
         fail("Production view condition did not settle");
@@ -142,6 +142,68 @@ public final class FrameworkFixtureTest {
     private static android.graphics.Bitmap iconPixels(android.graphics.drawable.Drawable drawable){
         android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(64,64,android.graphics.Bitmap.Config.ARGB_8888);
         drawable.setBounds(0,0,64,64);drawable.draw(new android.graphics.Canvas(image));return image;
+    }
+    private static void m02Flag(ActivityScenario<com.mikeyphw.hooklab.packs.PackManagerActivity> s,String id,boolean expected)throws Exception{
+        await(s,v->v instanceof MaterialSwitch&&("uxm02:preference:"+id).equals(v.getTag())&&v.isEnabled()&&((MaterialSwitch)v).isChecked()==expected);
+    }
+    public static void m02WorkspacePreferences()throws Exception{
+        HookLabApp app=(HookLabApp)InstrumentationRegistry.getInstrumentation().getTargetContext().getApplicationContext();assertNull(app.currentService());
+        FakePort port=new FakePort(app,"m02-preferences");FixtureEnvironment env=new FixtureEnvironment(app,port);
+        try(AutoCloseable lease=UiEnvironmentFactory.installInstrumentationFixture(env);
+            ActivityScenario<com.mikeyphw.hooklab.packs.PackManagerActivity> s=ActivityScenario.launch(com.mikeyphw.hooklab.packs.PackManagerActivity.workspaceIntent(app,"obtainx"))){
+            m02Flag(s,NEO,false);m02Flag(s,DROID,false);assertEquals(0,port.writes.get());
+            var neo=withTagValue(org.hamcrest.Matchers.is((Object)("uxm02:preference:"+NEO)));
+            s.onActivity(a->{View root=a.getWindow().getDecorView();assertEquals(1,count(root,v->("uxm02:preference:"+NEO).equals(v.getTag())));assertEquals(1,count(root,v->("uxm02:detail:"+NEO).equals(v.getTag())));});
+            onView(neo).perform(scrollTo(),click());m02Flag(s,NEO,true);m02Flag(s,DROID,false);
+            assertTrue(port.flags.getBoolean(TweakKeys.enabled(NEO),false));assertFalse(port.flags.getBoolean(TweakKeys.enabled(DROID),false));
+            port.denyWrite=true;onView(neo).perform(scrollTo(),click());
+            await(s,v->v instanceof TextView&&((TextView)v).getText().toString().contains(app.getString(R.string.uxm02_write_unconfirmed)));
+            m02Flag(s,NEO,true);assertTrue(port.flags.getBoolean(TweakKeys.enabled(NEO),false));assertEquals(2,port.writes.get());port.denyWrite=false;
+            int writes=port.writes.get();onView(withTagValue(org.hamcrest.Matchers.is((Object)"uxm02:tab:0"))).perform(scrollTo(),click());
+            s.onActivity(a->{View r=a.getWindow().getDecorView();assertEquals(0,count(r,v->v instanceof MaterialSwitch));});
+            onView(withTagValue(org.hamcrest.Matchers.is((Object)"uxm02:tab:1"))).perform(scrollTo(),click());m02Flag(s,NEO,true);m02Flag(s,DROID,false);
+            s.recreate();m02Flag(s,NEO,true);assertEquals(writes,port.writes.get());
+            onView(withTagValue(org.hamcrest.Matchers.is((Object)("uxm02:detail:"+NEO)))).perform(scrollTo(),click());
+            onView(withText(R.string.ui_tweak_setting)).check(matches(isDisplayed()));assertEquals(writes,port.writes.get());
+            androidx.test.espresso.Espresso.pressBack();m02Flag(s,NEO,true);
+            env.port=null;app.frameworkCommandsChanged();await(s,v->v instanceof TextView&&((TextView)v).getText().toString().contains(app.getString(R.string.uxm02_preference_unknown)));
+            s.onActivity(a->assertEquals(0,count(a.getWindow().getDecorView(),v->v instanceof MaterialSwitch)));
+            assertEquals(writes,port.writes.get());assertTrue(port.scope.isEmpty());assertEquals(0,port.scopeCalls.get());assertNull(port.pending.get());
+        }finally{assertTrue(port.flags.edit().clear().commit());assertTrue(port.safety.edit().clear().commit());assertTrue(port.registry.edit().clear().commit());assertNull(app.currentService());}
+    }
+    private static void m02ScopeFrame(ActivityScenario<MainActivity> s,HookLabApp app,int expected)throws Exception{
+        readyText(s,app,expected);var ins=InstrumentationRegistry.getInstrumentation();
+        java.util.concurrent.CountDownLatch latch=new java.util.concurrent.CountDownLatch(1);
+        s.onActivity(a->{View root=a.getWindow().getDecorView();assertTrue(root.isAttachedToWindow()&&root.hasWindowFocus()&&root.isHardwareAccelerated());assertTrue(root.getViewTreeObserver().isAlive());root.getViewTreeObserver().registerFrameCommitCallback(latch::countDown);root.invalidate();root.postInvalidateOnAnimation();});
+        assertTrue("Scope frame commit missing",latch.await(10,java.util.concurrent.TimeUnit.SECONDS));ins.waitForIdleSync();
+        readyText(s,app,expected);
+    }
+    /** Uses only the existing instrumentation fixture port, not a real LSPosed authorization. */
+    public static void m02MeasureScope(Map<String,JSONArray> samples)throws Exception{
+        HookLabApp app=(HookLabApp)InstrumentationRegistry.getInstrumentation().getTargetContext().getApplicationContext();assertNull(app.currentService());
+        FakePort port=new FakePort(app,"m02-timing");FixtureEnvironment env=new FixtureEnvironment(app,port);
+        Throwable primary=null;
+        try(AutoCloseable lease=UiEnvironmentFactory.installInstrumentationFixture(env)){
+            for(int i=1;i<=3;i++){
+                Intent intent=MainActivity.appIntent(app,PKG).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try(ActivityScenario<MainActivity> s=ActivityScenario.launch(intent)){
+                    assertTrue(port.scope.isEmpty());assertNull(port.pending.get());int calls=port.scopeCalls.get();
+                    m02ScopeFrame(s,app,R.string.scope_add);onView(withText(R.string.scope_add)).perform(scrollTo());
+                    long start=android.os.SystemClock.elapsedRealtimeNanos();onView(withText(R.string.scope_add)).perform(click());awaitPending(port);
+                    assertTrue(port.scope.isEmpty());port.answer(true);m02ScopeFrame(s,app,R.string.scope_remove);
+                    assertEquals(Collections.singleton(PKG),port.scope);assertEquals(calls+1,port.scopeCalls.get());assertNull(port.pending.get());
+                    samples.computeIfAbsent("app-scope-grant-confirm",k->new JSONArray()).put(android.os.SystemClock.elapsedRealtimeNanos()-start);
+                    onView(withText(R.string.scope_remove)).perform(scrollTo());start=android.os.SystemClock.elapsedRealtimeNanos();
+                    onView(withText(R.string.scope_remove)).perform(click());onView(withText(android.R.string.ok)).perform(click());m02ScopeFrame(s,app,R.string.scope_add);
+                    assertTrue(port.scope.isEmpty());assertEquals(calls+2,port.scopeCalls.get());assertEquals(0,port.writes.get());assertNull(port.pending.get());
+                    samples.computeIfAbsent("app-scope-remove-confirm",k->new JSONArray()).put(android.os.SystemClock.elapsedRealtimeNanos()-start);
+                }
+            }
+        }catch(Exception|AssertionError|LinkageError failure){primary=failure;throw failure;}finally{
+            try{assertNull(app.currentService());assertTrue(port.scope.isEmpty());assertNull(port.pending.get());assertEquals(0,port.writes.get());
+            assertTrue(port.flags.edit().clear().commit());assertTrue(port.safety.edit().clear().commit());assertTrue(port.registry.edit().clear().commit());}
+            catch(Exception|AssertionError|LinkageError cleanup){if(primary==null)throw cleanup;primary.addSuppressed(cleanup);}
+        }
     }
     private static void press(int id){onView(withText(id)).perform(scrollTo(),click());}
     /** Connected candidate screenshots use full real catalog and synthetic framework

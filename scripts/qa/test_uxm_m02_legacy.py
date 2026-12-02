@@ -59,13 +59,27 @@ class LegacyM02Tests(unittest.TestCase):
             with self.assertRaises(ValueError):m.verify(c.ROOT,folder,ident)
 
     def test_independent_hosted_workflow_and_production_workflow_unchanged(self):
-        import yaml
         p=c.ROOT/'.github/workflows/hooklab-uxm02-acquisition.yml'
-        cfg=yaml.safe_load(p.read_text());job=cfg['jobs']['acquire'];self.assertNotIn('needs',job);self.assertEqual(cfg['permissions'],{'contents':'read','actions':'read'})
-        self.assertEqual(job['runs-on'],'ubuntu-24.04');self.assertIn('fetch-depth: 0',p.read_text())
+        # The successful acquisition workflow is an immutable reviewed input.
+        # Exact bytes enforce permissions, dependency independence, runner and all other settings
+        # without introducing an undeclared PyYAML dependency into the ordinary source job.
+        original=git(c.ROOT,'show','4f70f7208201756b235916b99dac05efa8f536f8:'+str(p.relative_to(c.ROOT)),raw=True)
+        self.assertEqual(p.read_bytes(),original)
+        self.assertIn('fetch-depth: 0',p.read_text())
         self.assertNotIn('continue-on-error',p.read_text());self.assertIn('uxm_m02_legacy.py verify',p.read_text())
         self.assertIn(':app:assembleDebug :app:assembleDebugAndroidTest',p.read_text());self.assertIn('api-level: 36',p.read_text())
-        for name in ('android.yml','hooklab-native-ui.yml','hooklab-ci24.yml'):
+        for name in ('android.yml','hooklab-ci24.yml'):
             path='.github/workflows/'+name;self.assertEqual((c.ROOT/path).read_bytes(),git(c.ROOT,'show','654f1eb4e8a63b6be4e73f70d9ea4d34cf5d0fb4:'+path,raw=True))
+
+    def test_native_workflow_additions_exact(self):
+        import difflib, hashlib
+        path='.github/workflows/hooklab-native-ui.yml'
+        old=git(c.ROOT,'show','654f1eb4e8a63b6be4e73f70d9ea4d34cf5d0fb4:'+path,raw=True).decode()
+        new=(c.ROOT/path).read_text()
+        patch=''.join(difflib.unified_diff(old.splitlines(True),new.splitlines(True),fromfile='before',tofile='after'))
+        expected=(c.ROOT/'scripts/qa/fixtures/m02-native-timing-workflow.patch').read_bytes()
+        self.assertEqual(hashlib.sha256(expected).hexdigest(),'e87fc0fc746d24886d2f371a0b3d5aaf42e3b15cd22c9438dd67bad57a8e2fec')
+        self.assertEqual(patch.encode(),expected)
+        self.assertFalse(any(line.startswith('-') and not line.startswith('---') for line in patch.splitlines()))
 
 if __name__=='__main__':unittest.main()

@@ -89,7 +89,7 @@ public final class Mod03ModuleUiTest {
     }
     private void exercise(String module)throws Exception{
         boolean chat="chatgpt".equals(module);String prefix=chat?"chatgpt-":"",stage=chat?"CHATGPT_":"WORDMASTER_";phase=stage+"LAUNCH";
-        try(ActivityScenario<PackManagerActivity> activity=ActivityScenario.launch(PackManagerActivity.moduleIntent(APP,module))){
+        try(ActivityScenario<PackManagerActivity> activity=ActivityScenario.launch(PackManagerActivity.appsIntent(APP,module))){
             phase=stage+"OVERVIEW";waitFor(R.string.mod03_configure);capture(activity,prefix+"overview",R.string.mod03_overview);
             phase=stage+"CONFIGURE";tap(R.string.mod03_configure);waitFor(R.string.mod03_ui_open);capture(activity,prefix+"configure",R.string.mod03_configure);
             phase=stage+"CANCEL";tap(R.string.mod03_ui_open);onView(withText(android.R.string.cancel)).perform(click());

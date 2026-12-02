@@ -3,10 +3,10 @@
     <string name="mod03_all_modules">All modules</string>
     <string name="mod03_installed">Installed modules</string>
     <string name="mod03_publisher">Publisher trust and import</string>
-    <string name="mod03_overview">Overview</string>
-    <string name="mod03_configure">Configure</string>
-    <string name="mod03_logs">Logs</string>
-    <string name="mod03_versions">Versions</string>
+    <string name="mod03_overview">Apps</string>
+    <string name="mod03_configure">Tweaks</string>
+    <string name="mod03_logs">Activity</string>
+    <string name="mod03_versions">About</string>
     <string name="mod03_selected">Selected</string>
     <string name="mod03_builtin">Built-in available; no signed archive selected</string>
     <string name="mod03_selected_version">Selected archive version %1$s</string>

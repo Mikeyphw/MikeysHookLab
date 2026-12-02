@@ -107,10 +107,13 @@ class FullInstrumentationTests(unittest.TestCase):
         original, workspace = text.split('private static boolean workspaceControl',1)
         guard='catch(Exception|AssertionError|LinkageError failure)'
         self.assertEqual(original.count(guard),2)
-        self.assertEqual(workspace.count(guard),2)
-        self.assertIn('catch(Exception|AssertionError|LinkageError cleanup)',workspace)
-        self.assertIn('primary.addSuppressed(cleanup)',workspace)
-        self.assertIn('QaFailureEvidence.record(app(),"workspacePerformance",phase,failure)',workspace)
+        legacy_workspace, candidate = workspace.split('@Test public void m02CandidatePerformance()',1)
+        for method, body in [('workspacePerformance',legacy_workspace),('m02CandidatePerformance',candidate)]:
+            with self.subTest(method=method):
+                self.assertEqual(body.count(guard),2)
+                self.assertIn('catch(Exception|AssertionError|LinkageError cleanup)',body)
+                self.assertIn('primary.addSuppressed(cleanup)',body)
+                self.assertIn('QaFailureEvidence.record(app(),"'+method+'",phase,failure)',body)
     def test_timeout_and_restore_failure_are_separate(self):
         self.run.side_effect=subprocess.TimeoutExpired(['adb'],240,output=b'INSTRUMENTATION_STATUS_CODE: 1\nsecret\n')
         self.query.return_value=None

@@ -29,7 +29,13 @@ M01_BODY={**BODY,'hooks':{k:{'label':v,'reference_action':None,'reference_argume
     ('installed','Installed'),('enabled','Enabled'),('attention','Needs attention'),('updates','Updates'),('browse','Browse'))},
     'by-app':{'heading':{'label':'Apps','reference_action':None,'reference_argument':None}}}
 
-def successor_source(source,root=None):
+# Keep historical navigation evidence verifiable. The new source has distinct tab labels.
+M02_SCHEMA='hooklab.uxm.m02-navigation.v1'
+M02_BODY={**M01_BODY,'group-detail':{k:{'label':v,'reference_action':None,'reference_argument':None} for k,v in (
+    ('hooks','Independent hooks'),('scope','Apps'),('evidence','Activity'))},
+    'hook-detail':{**M01_BODY['hook-detail'],'preference':{'label':'Activation','reference_action':None,'reference_argument':None}}}
+
+def _source_bytes(source,root=None):
     import subprocess,re
     from pathlib import Path
     if not isinstance(source,str) or re.fullmatch('[0-9a-f]{40}',source) is None:
@@ -39,12 +45,19 @@ def successor_source(source,root=None):
     p=subprocess.run(['git','-C',str(root),'show',source+':scripts/qa/visual_routes.py'],capture_output=True,timeout=20)
     if p.returncode:
         raise ValueError('source-bound navigation schema unavailable')
-    return b"M01_SCHEMA='hooklab.uxm.m01-navigation.v1'" in p.stdout
+    return p.stdout
+
+def successor_source(source,root=None):
+    return b"M01_SCHEMA='hooklab.uxm.m01-navigation.v1'" in _source_bytes(source,root)
 
 def native_policy(g,route,require_source=False,root=None):
     schema=g.get('navigation_schema')
-    if schema not in (None,M01_SCHEMA):raise ValueError('unknown native navigation schema')
-    new=schema==M01_SCHEMA
+    if schema not in (None,M01_SCHEMA,M02_SCHEMA):raise ValueError('unknown native navigation schema')
+    new=schema in (M01_SCHEMA,M02_SCHEMA)
     if require_source and successor_source(g['build_source'],root)!=new:
         raise ValueError('source-bound navigation schema drift')
-    return (M01_NAV[route],M01_TITLE[route],route in M01_DEEP,M01_LABELS,M01_BODY.get(route,{})) if new else (NAV[route],TITLE[route],route in DEEP,{'home':'Home','hooks':'Hooks','diagnostics':'Diagnostics'},BODY.get(route,{}))
+    if require_source and new:
+        expected=M02_SCHEMA if b"M02_SCHEMA='hooklab.uxm.m02-navigation.v1'" in _source_bytes(g['build_source'],root) else M01_SCHEMA
+        if schema!=expected:raise ValueError('source-bound workspace schema drift')
+    body=M02_BODY if schema==M02_SCHEMA else M01_BODY
+    return (M01_NAV[route],M01_TITLE[route],route in M01_DEEP,M01_LABELS,body.get(route,{})) if new else (NAV[route],TITLE[route],route in DEEP,{'home':'Home','hooks':'Hooks','diagnostics':'Diagnostics'},BODY.get(route,{}))

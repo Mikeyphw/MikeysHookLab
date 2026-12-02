@@ -92,7 +92,7 @@ public final class NativeBaselineTest {
             case "privacy": keys=new String[]{"collection","retention","copy-export","framework-logs","diagnostics"};ids=new int[]{R.string.r03_collection,R.string.r03_retention,R.string.r03_copy_export,R.string.r03_framework_logs,R.string.ui07_open_diagnostics};break;
             case "hooks": keys=new String[]{"installed","enabled","attention","updates","browse"};ids=new int[]{R.string.uxm_installed,R.string.uxm_enabled,R.string.uxm_attention,R.string.uxm_updates,R.string.uxm_browse};break;
             case "by-app": keys=new String[]{"heading"};ids=new int[]{R.string.apps};break;
-            case "group-detail": keys=new String[]{"hooks","scope","evidence"};ids=new int[]{R.string.ui05_group_hooks,R.string.ui05_scope_targets,R.string.dx03_inspect};break;
+            case "group-detail": keys=new String[]{"hooks","scope","evidence"};ids=new int[]{R.string.ui05_group_hooks,R.string.mod03_overview,R.string.mod03_logs};break;
             case "hook-detail": keys=new String[]{"identity","preference","health","evidence"};ids=new int[]{R.string.ui05_hook_evidence,R.string.ui_tweak_setting,R.string.dx03_view_health,R.string.dx03_inspect};break;
             default:return result;
         }
@@ -199,7 +199,7 @@ public final class NativeBaselineTest {
             }
             if(deep){assertNotNull(toolbar.getNavigationIcon());assertEquals(a.getString(R.string.ui_back),String.valueOf(toolbar.getNavigationContentDescription()));}
             float density=a.getResources().getDisplayMetrics().density;
-            JSONObject g=new JSONObject(); g.put("navigation_schema","hooklab.uxm.m01-navigation.v1");g.put("route",name);g.put("selected_menu",menu);g.put("real_activity",true);boolean fixture=java.util.Set.of("connected-home","settings","scope","about","help","privacy","light-home").contains(name);
+            JSONObject g=new JSONObject(); g.put("navigation_schema","hooklab.uxm.m02-navigation.v1");g.put("route",name);g.put("selected_menu",menu);g.put("real_activity",true);boolean fixture=java.util.Set.of("connected-home","settings","scope","about","help","privacy","light-home").contains(name);
             g.put("disconnected",!fixture);g.put("framework_fixture",fixture);g.put("density",density);
             g.put("build_source",a.getString(R.string.hooklab_build_source));
             String theme=(a.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES?"dark":"light";

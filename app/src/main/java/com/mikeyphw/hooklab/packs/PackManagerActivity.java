@@ -6,6 +6,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.widget.ImageView;
+import android.widget.HorizontalScrollView;
 import android.view.View;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
@@ -14,6 +15,8 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.DynamicColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.mikeyphw.hooklab.ui.FlatUi;
+import com.mikeyphw.hooklab.ui.WorkspaceUi;
+import com.mikeyphw.hooklab.ui.WorkspaceHookControls;
 import com.mikeyphw.hooklab.ui.MainActivity;
 import com.mikeyphw.hooklab.ui.UnifiedCatalog;
 import com.mikeyphw.hooklab.core.TweakCatalog;
@@ -70,7 +73,12 @@ public final class PackManagerActivity extends AppCompatActivity {
     private static final String EXTRA_MODULE="module_id";
     private static final String EXTRA_TAB="module_tab";
     private String moduleId="";
-    private int tab=0;
+    // Keep saved numeric tab identities compatible with existing Activities.
+    private int tab=1;
+    private LinearLayout hero,tabs;
+    private HorizontalScrollView tabStrip;
+    private ScrollView workspaceScroll;
+    private WorkspaceHookControls hookControls;
     private MaterialToolbar toolbar;
     private Model latest;
     private ModuleConfig.ProfileDocument<?,?> exportDraft;
@@ -79,8 +87,10 @@ public final class PackManagerActivity extends AppCompatActivity {
     private boolean visible;
     private ModuleConfig.ProfileDocument<?,?> restoredDraft;
     private String restoredBase="",restoredProfile="";
-    public static Intent moduleIntent(Context context,String module){return new Intent(context,PackManagerActivity.class).setAction(ACTION_MODULE).putExtra(EXTRA_MODULE,module);}
-    public static Intent workspaceIntent(Context context,String module){return moduleIntent(context,module).putExtra(EXTRA_TAB,1);}
+    public static Intent moduleIntent(Context context,String module){return new Intent(context,PackManagerActivity.class).setAction(ACTION_MODULE).putExtra(EXTRA_MODULE,module).putExtra(EXTRA_TAB,1);}
+    public static Intent workspaceIntent(Context context,String module){return moduleIntent(context,module);}
+    public static Intent appsIntent(Context context,String module){return moduleIntent(context,module).putExtra(EXTRA_TAB,0);}
+    public static Intent activityIntent(Context context,String module){return moduleIntent(context,module).putExtra(EXTRA_TAB,2);}
     private static final class CatalogHolder {
         static final UnifiedCatalog INSTANCE=new UnifiedCatalog(TweakCatalog.all());
     }
@@ -95,12 +105,14 @@ public final class PackManagerActivity extends AppCompatActivity {
         boolean amoled=night==100;if(amoled){setTheme(R.style.Theme_HookLab_Amoled);night=AppCompatDelegate.MODE_NIGHT_YES;}
         getDelegate().setLocalNightMode(night);super.onCreate(saved);
         if(Build.VERSION.SDK_INT>=31&&!amoled&&appearance.getBoolean("dynamicColors",true))try{DynamicColors.applyToActivityIfAvailable(this);}catch(RuntimeException ignored){}
-        app=(HookLabApp)getApplication();store=new PackStore(getFilesDir().toPath().resolve("hookpacks"));
-        if(saved!=null){String id=saved.getString(EXTRA_MODULE,"");if(descriptor(id)!=null)moduleId=id;tab=Math.max(0,Math.min(3,saved.getInt("tab")));try{String draft=saved.getString("configDraft","");if(!draft.isEmpty()){restoredDraft=ModuleConfig.parseDocument(draft.getBytes(StandardCharsets.UTF_8));restoredBase=saved.getString("configBase","");restoredProfile=saved.getString("configProfile","");}String export=saved.getString("exportDraft","");if(!export.isEmpty())exportDraft=ModuleConfig.parseDocument(export.getBytes(StandardCharsets.UTF_8));}catch(RuntimeException ignored){restoredDraft=null;exportDraft=null;}}
-        else if(ACTION_MODULE.equals(getIntent().getAction()))try{String id=getIntent().getStringExtra(EXTRA_MODULE);if(descriptor(id)!=null){moduleId=id;int requested=getIntent().getIntExtra(EXTRA_TAB,0);tab=requested>=0&&requested<=3?requested:0;}}catch(RuntimeException ignored){}
+        app=(HookLabApp)getApplication();store=new PackStore(getFilesDir().toPath().resolve("hookpacks"));hookControls=new WorkspaceHookControls(app);
+        if(saved!=null){String id=saved.getString(EXTRA_MODULE,"");if(descriptor(id)!=null)moduleId=id;tab=Math.max(0,Math.min(3,saved.getInt("tab",1)));try{String draft=saved.getString("configDraft","");if(!draft.isEmpty()){restoredDraft=ModuleConfig.parseDocument(draft.getBytes(StandardCharsets.UTF_8));restoredBase=saved.getString("configBase","");restoredProfile=saved.getString("configProfile","");}String export=saved.getString("exportDraft","");if(!export.isEmpty())exportDraft=ModuleConfig.parseDocument(export.getBytes(StandardCharsets.UTF_8));}catch(RuntimeException ignored){restoredDraft=null;exportDraft=null;}}
+        else if(ACTION_MODULE.equals(getIntent().getAction()))try{String id=getIntent().getStringExtra(EXTRA_MODULE);if(descriptor(id)!=null){moduleId=id;int requested=getIntent().getIntExtra(EXTRA_TAB,1);tab=requested>=0&&requested<=3?requested:1;}}catch(RuntimeException ignored){}
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(FlatUi.canvas(this));
         toolbar=new MaterialToolbar(this);FlatUi.toolbar(toolbar);toolbar.setTitle(R.string.pack_title);root.addView(toolbar,new LinearLayout.LayoutParams(-1,-2));
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);int pad=dp(16);body.setPadding(pad,pad,pad,pad);scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        hero=WorkspaceUi.column(this);root.addView(hero,new LinearLayout.LayoutParams(-1,-2));
+        tabStrip=new HorizontalScrollView(this);tabStrip.setHorizontalScrollBarEnabled(false);tabStrip.setFillViewport(true);tabs=new LinearLayout(this);tabs.setOrientation(LinearLayout.HORIZONTAL);tabStrip.addView(tabs,new android.widget.FrameLayout.LayoutParams(-2,-2));root.addView(tabStrip,new LinearLayout.LayoutParams(-1,-2));hero.setVisibility(View.GONE);tabStrip.setVisibility(View.GONE);
+        ScrollView scroll=new ScrollView(this);workspaceScroll=scroll;scroll.setFillViewport(true);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);int pad=dp(16);body.setPadding(pad,pad,pad,pad);scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         status=new TextView(this);status.setText(R.string.pack_reading);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(status);
         controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);body.addView(controls);setContentView(root);
         WindowCompat.setDecorFitsSystemWindows(getWindow(),false);
@@ -111,12 +123,12 @@ public final class PackManagerActivity extends AppCompatActivity {
         }
         refresh();
     }
-    @Override protected void onStart(){super.onStart();visible=true;app.addDiagnosticObserver(diagnosticObserver);if(latest!=null&&!busy)refresh();}
-    @Override protected void onStop(){visible=false;destroyImported();if(provider!=null)provider.pause();app.removeDiagnosticObserver(diagnosticObserver);super.onStop();}
+    @Override protected void onStart(){super.onStart();visible=true;hookControls.start();app.addDiagnosticObserver(diagnosticObserver);if(latest!=null&&!busy)refresh();}
+    @Override protected void onStop(){visible=false;hookControls.stop();destroyImported();if(provider!=null)provider.pause();app.removeDiagnosticObserver(diagnosticObserver);super.onStop();}
     @Override protected void onResume(){super.onResume();activityResumed=true;if(provider!=null)provider.resume();}
     @Override protected void onPause(){activityResumed=false;destroyImported();if(provider!=null)provider.pause();super.onPause();}
-    @Override protected void onDestroy(){destroyImported();destroyProvider();super.onDestroy();}
-    @Override protected void onSaveInstanceState(Bundle out){out.putString(EXTRA_MODULE,moduleId);out.putInt("tab",tab);if(provider!=null&&latest!=null&&latest.configuration(provider.draft().module())!=null){out.putString("configDraft",provider.draft().canonical());out.putString("configBase",latest.configuration(provider.draft().module()).current.digest());out.putString("configProfile",provider.profile());}if(exportDraft!=null)out.putString("exportDraft",exportDraft.canonical());super.onSaveInstanceState(out);}
+    @Override protected void onDestroy(){hookControls.close();destroyImported();destroyProvider();super.onDestroy();}
+    @Override protected void onSaveInstanceState(Bundle out){out.putString(EXTRA_MODULE,moduleId);out.putInt("tab",tab);if(provider!=null&&latest!=null&&latest.configuration(provider.draft().module())!=null){out.putString("configDraft",provider.draft().canonical());out.putString("configBase",latest.configuration(provider.draft().module()).current.digest());out.putString("configProfile",provider.profile());}else if(restoredDraft!=null){out.putString("configDraft",restoredDraft.canonical());out.putString("configBase",restoredBase);out.putString("configProfile",restoredProfile);}if(exportDraft!=null)out.putString("exportDraft",exportDraft.canonical());super.onSaveInstanceState(out);}
     private boolean debug(){return (getApplicationInfo().flags&ApplicationInfo.FLAG_DEBUGGABLE)!=0;}
     private boolean alive(){return !isFinishing()&&!isDestroyed();}
     private void busy(boolean value){busy=value;for(Button b:buttons)b.setEnabled(!value);if(provider!=null)provider.busy(value);if(value&&importedProvider!=null)destroyImported();}
@@ -146,7 +158,7 @@ public final class PackManagerActivity extends AppCompatActivity {
     private static final class Preview {final byte[] bytes;final HookPack.Verified pack;Preview(byte[] bytes,HookPack.Verified pack){this.bytes=bytes;this.pack=pack;}}
     private void previewPack(Uri uri){execute(()->{byte[] bytes=read(uri,HookPack.MAX_ARCHIVE);return new Preview(bytes,store.inspect(new ByteArrayInputStream(bytes)));},preview->{
         HookPack.Verified p=preview.pack;if("test".equals(p.channel)&&!debug()){status.setText(R.string.pack_test_refused);return;}
-        new MaterialAlertDialogBuilder(this).setTitle(R.string.pack_import).setMessage(getString(R.string.pack_preview,p.moduleId,p.version,p.channel,p.signer,p.archiveSha256)).setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok,(d,w)->execute(()->{store.install(new ByteArrayInputStream(preview.bytes),p.archiveSha256);return null;},ignored->refresh())).show();
+        WorkspaceUi.preview(this,R.string.pack_import,getString(R.string.pack_preview,p.moduleId,p.version,p.channel,p.signer,p.archiveSha256)).setPositiveButton(android.R.string.ok,(d,w)->execute(()->{store.install(new ByteArrayInputStream(preview.bytes),p.archiveSha256);return null;},ignored->refresh())).show();
     });}
     private static final class Model {
         final PackStore.Catalog catalog;final PackStore.State local;final String remote,generation;
@@ -186,17 +198,48 @@ public final class PackManagerActivity extends AppCompatActivity {
     }
     private void hooks(Model m,HookSdk.ModuleDescriptor module){
         heading(getString(R.string.ui05_group_hooks));
-        for(HookSdk.HookDescriptor h:CatalogHolder.INSTANCE.descriptors(module.id)){
-            heading(h.title);text(hookState(m,h));action(R.string.mod03_hook_controls,()->openHook(h.id));
-            if(m.catalog.current.containsKey(module.id)&&PackPolicy.hooks().containsKey(h.id)){
-                action(R.string.pack_select,()->confirm(R.string.pack_select,R.string.pack_select_prompt,()->execute(()->{FrameworkPackRemote r=new FrameworkPackRemote(app);store.select(h.id,r.scope().contains(h.packageName));return null;},ignored->refresh())));
-                action(R.string.pack_disable,()->confirm(R.string.pack_disable,R.string.pack_disable_prompt,()->stopAndChange(()->{store.disable(h.id);return null;})));
+        UnifiedCatalog.Module entry=CatalogHolder.INSTANCE.module(module.id);
+        if(entry!=null)for(HookSdk.HookDescriptor h:CatalogHolder.INSTANCE.descriptors(module.id)){
+            for(com.mikeyphw.hooklab.core.TweakSpec spec:entry.hooks)if(h.id.equals(spec.id)){
+                controls.addView(hookControls.createRow(this,spec,h.title,()->openHook(h.id)));break;
             }
         }
+        controls.addView(WorkspaceUi.notice(this,getString(R.string.uxm02_execution_unknown)));
+    }
+    private void apps(Model m,HookSdk.ModuleDescriptor module){
+        UnifiedCatalog.Module entry=CatalogHolder.INSTANCE.module(module.id);heading(getString(R.string.ui05_scope_targets));
+        if(entry!=null)for(String pkg:entry.group.packages){
+            String label=pkg;try{label=getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(pkg,0)).toString();}catch(PackageManager.NameNotFoundException|RuntimeException ignored){}
+            controls.addView(hookControls.createAppRow(this,pkg,label,()->startActivity(MainActivity.appIntent(this,pkg))));
+        }
+    }
+    private void selectionControls(Model m,HookSdk.ModuleDescriptor module){
+        for(HookSdk.HookDescriptor h:CatalogHolder.INSTANCE.descriptors(module.id))if(m.catalog.current.containsKey(module.id)&&PackPolicy.hooks().containsKey(h.id)){
+            heading(h.title);text(hookState(m,h));
+            action(R.string.pack_select,()->confirm(R.string.pack_select,R.string.pack_select_prompt,()->execute(()->{FrameworkPackRemote r=new FrameworkPackRemote(app);store.select(h.id,r.scope().contains(h.packageName));return null;},ignored->refresh())));
+            action(R.string.pack_disable,()->confirm(R.string.pack_disable,R.string.pack_disable_prompt,()->stopAndChange(()->{store.disable(h.id);return null;})));
+        }
+    }
+    private void renderHeader(Model m,HookSdk.ModuleDescriptor module){
+        hero.removeAllViews();tabs.removeAllViews();hero.setVisibility(View.VISIBLE);tabStrip.setVisibility(View.VISIBLE);
+        ImageView icon=new ImageView(this);icon.setImageResource(R.drawable.ic_hooklab);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         UnifiedCatalog.Module entry=CatalogHolder.INSTANCE.module(module.id);
-        if(entry!=null){heading(getString(R.string.ui05_scope_targets));for(String pkg:entry.group.packages)action(getString(R.string.uxm_app_detail)+" · "+pkg,()->startActivity(MainActivity.appIntent(this,pkg)));}
-        action(R.string.dx03_inspect,()->startActivity(MainActivity.moduleDiagnosticsIntent(this,module.id)));
-        text(getString(R.string.mod03_restart));
+        if(entry!=null&&entry.group.packages.size()==1)try{icon.setImageDrawable(getPackageManager().getApplicationIcon(entry.group.packages.iterator().next()));}catch(PackageManager.NameNotFoundException|RuntimeException ignored){}
+        boolean compact=getResources().getConfiguration().screenHeightDp<420||getResources().getConfiguration().fontScale>=1.6f;LinearLayout summary=WorkspaceUi.column(this);
+        PackStore.PackMetadata current=m.catalog.current.get(module.id);
+        summary.addView(WorkspaceUi.label(this,current==null?getString(R.string.mod03_builtin):getString(R.string.mod03_selected_version,current.version)+" · "+current.channel,13,false));
+        if(!compact)summary.addView(WorkspaceUi.label(this,m.remote,13,true));
+        summary.addView(WorkspaceUi.label(this,getString(m.generation.isEmpty()?R.string.uxm02_publication_unknown:R.string.uxm02_published),13,true));
+        hero.addView(WorkspaceUi.header(this,icon,summary,compact));
+        int[] names={R.string.mod03_overview,R.string.mod03_configure,R.string.mod03_logs,R.string.mod03_versions};
+        for(int i:new int[]{1,0,2,3}){final int next=i;MaterialButton b=WorkspaceUi.tab(this,getString(names[i])+(tab==i?" · "+getString(R.string.mod03_selected):""),tab==i,()->{if(!busy&&tab!=next){rememberDraft(m);tab=next;render(m);workspaceScroll.scrollTo(0,0);}});b.setTag("uxm02:tab:"+i);tabs.addView(b,new LinearLayout.LayoutParams(-2,-2));buttons.add(b);}
+        tabStrip.post(()->{for(int i=0;i<tabs.getChildCount();i++){View v=tabs.getChildAt(i);if(v.isSelected())tabStrip.smoothScrollTo(Math.max(0,v.getLeft()),0);}});
+    }
+    private void rememberDraft(Model next){
+        if(provider!=null&&latest!=null&&moduleId.equals(provider.draft().module())){
+            FrameworkPackRemote.Configuration before=latest.configuration(moduleId),after=next.configuration(moduleId);
+            if(before!=null&&before.same(after)){restoredDraft=provider.draft();restoredBase=before.current.digest();restoredProfile=provider.profile();}
+        }
     }
     private void logs(Model m,HookSdk.ModuleDescriptor module){
         DiagnosticTimeline.Filter filter=new DiagnosticTimeline.Filter();Set<String> ids=new HashSet<>();for(HookSdk.HookDescriptor h:CatalogHolder.INSTANCE.descriptors(module.id))ids.add(h.id);filter.groupHooks=ids;
@@ -285,30 +328,27 @@ public final class PackManagerActivity extends AppCompatActivity {
         execute(()->{if(!"content".equals(uri.getScheme()))throw new IOException("only document content accepted");try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){if(out==null)throw new IOException("document unavailable");out.write(doc.canonical().getBytes(StandardCharsets.UTF_8));out.flush();}return null;},ignored->status.setText(R.string.mod03_config_exported));
     }
     private void render(Model m){
-        if(provider!=null&&latest!=null&&moduleId.equals(provider.draft().module())&&tab==1){
-            FrameworkPackRemote.Configuration before=latest.configuration(moduleId),after=m.configuration(moduleId);
-            if(before!=null&&before.same(after)){restoredDraft=provider.draft();restoredBase=before.current.digest();restoredProfile=provider.profile();}
-        }
-        destroyProvider();latest=m;controls.removeAllViews();buttons.clear();status.setText(m.remote);action(R.string.pack_refresh,this::refresh);
+        rememberDraft(m);destroyProvider();latest=m;hookControls.clearRows();controls.removeAllViews();buttons.clear();status.setText(m.remote);
         HookSdk.ModuleDescriptor module=descriptor(moduleId);
-        if(module==null){toolbar.setNavigationIcon((android.graphics.drawable.Drawable)null);toolbar.setTitle(R.string.pack_title);heading(getString(R.string.mod03_installed));text(getString(R.string.pack_intro));
-            action(R.string.mod03_all_modules,()->{startActivity(MainActivity.modulesIntent(this));finish();});
-            publisher(m);
+        if(module==null){hero.setVisibility(View.GONE);tabStrip.setVisibility(View.GONE);status.setVisibility(View.VISIBLE);toolbar.setNavigationIcon((android.graphics.drawable.Drawable)null);toolbar.setTitle(R.string.pack_title);heading(getString(R.string.mod03_installed));text(getString(R.string.pack_intro));
+            action(R.string.mod03_all_modules,()->{startActivity(MainActivity.modulesIntent(this));finish();});publisher(m);
         }else{
-            toolbar.setTitle(module.title);toolbar.setNavigationIcon(R.drawable.ic_nav_back);toolbar.setNavigationContentDescription(R.string.ui_back);toolbar.setNavigationOnClickListener(v->finish());action(R.string.mod03_all_modules,()->{startActivity(MainActivity.modulesIntent(this));finish();});
+            toolbar.setTitle(module.title);toolbar.setNavigationIcon(R.drawable.ic_nav_back);toolbar.setNavigationContentDescription(R.string.ui_back);toolbar.setNavigationOnClickListener(v->finish());renderHeader(m,module);
+            // The sticky hero contains publication status; retain the live status view for operation errors.
             int[] names={R.string.mod03_overview,R.string.mod03_configure,R.string.mod03_logs,R.string.mod03_versions};
-            for(int i=0;i<names.length;i++){final int next=i;action(getString(names[i])+(tab==i?" · "+getString(R.string.mod03_selected):""),()->{tab=next;render(m);});}
             heading(getString(names[tab]));PackStore.PackMetadata current=m.catalog.current.get(module.id),previous=m.catalog.previous.get(module.id);
-            switch(tab){case 0:text(module.description);if(current!=null)metadata(current);else text(getString(R.string.mod03_builtin));hooks(m,module);break;
-                case 1:text(getString(R.string.mod03_config_caution));if(ModuleConfig.MODULE.equals(module.id)||ChatGptConfig.MODULE.equals(module.id))configuration(m);customUi(m,module);hooks(m,module);break;
+            switch(tab){case 0:apps(m,module);break;
+                case 1:hooks(m,module);if(ModuleConfig.MODULE.equals(module.id)||ChatGptConfig.MODULE.equals(module.id)){text(getString(R.string.mod03_config_caution));configuration(m);}else text(getString(R.string.uxm02_no_configuration));customUi(m,module);controls.addView(WorkspaceUi.notice(this,getString(R.string.mod03_restart)));break;
                 case 2:logs(m,module);break;
-                case 3:if(current!=null){heading(getString(R.string.mod03_current_archive));metadata(current);}else text(getString(R.string.mod03_builtin));
+                case 3:text(module.description);if(current!=null){heading(getString(R.string.mod03_current_archive));metadata(current);}else text(getString(R.string.mod03_builtin));
                     if(previous!=null){heading(getString(R.string.mod03_previous_archive));metadata(previous);action(R.string.pack_rollback,()->confirm(R.string.pack_rollback,R.string.pack_rollback_prompt,()->execute(()->{store.rollback(module.id);return null;},ignored->refresh())));}
                     if(current!=null)action(R.string.pack_remove,()->confirm(R.string.pack_remove,R.string.pack_remove_prompt,()->stopAndChange(()->{store.remove(module.id);return null;})));
-                    if(PackPolicy.MODULES.contains(module.id)&&m.local.key()!=null)action(R.string.pack_import,()->open(OPEN_PACK));break;
+                    selectionControls(m,module);publisher(m);
+                    LinearLayout technical=WorkspaceUi.column(this);technical.addView(WorkspaceUi.label(this,module.id,13,true));for(HookSdk.HookDescriptor h:CatalogHolder.INSTANCE.descriptors(module.id))technical.addView(WorkspaceUi.label(this,h.id,13,true));technical.setVisibility(View.GONE);action(R.string.uxm02_technical,()->technical.setVisibility(technical.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));controls.addView(technical);break;
                 default:throw new IllegalStateException("module tab");
             }
         }
+        action(R.string.pack_refresh,this::refresh);if(module!=null)action(R.string.mod03_all_modules,()->{startActivity(MainActivity.modulesIntent(this));finish();});
         action(R.string.pack_publish,this::publish);
         action(R.string.mod04_title,()->startActivity(new Intent(this,RepositoryActivity.class)));
         action(R.string.pack_safe,()->confirm(R.string.pack_safe,R.string.pack_safe_prompt,()->execute(()->{PackPublication.stop(new FrameworkPackRemote(app));return null;},ignored->refresh())));

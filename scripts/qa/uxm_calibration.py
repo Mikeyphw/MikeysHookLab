@@ -142,9 +142,11 @@ M01_PHASES = frozenset(('M01_SETUP','M01_WRITE', *(f'M01_{i}_{op.replace("-","_"
 M01_TEST = 'com.mikeyphw.hooklab.qa.UxmM01PerformanceTest#'
 
 
+M02_PHASES = frozenset(("M02_SETUP","M02_CATALOG_SETUP","M02_CATALOG_TO_CONFIGURE","M02_HOOK_DETAIL","M02_SCOPE_FIXTURE","M02_PREFERENCE_FIXTURE"))
+
 def instrument(method, out, ident, app_hash, test_hash):
     import native_smoke as n
-    phases={'pairedSwatches':SWATCH_PHASES,'realActivityPerformance':PERFORMANCE_PHASES,'workspacePerformance':WORKSPACE_PHASES,'m01CandidatePerformance':M01_PHASES}
+    phases={'pairedSwatches':SWATCH_PHASES,'realActivityPerformance':PERFORMANCE_PHASES,'workspacePerformance':WORKSPACE_PHASES,'m01CandidatePerformance':M01_PHASES,'m02CandidatePerformance':M02_PHASES}
     require(method in phases,'Unknown calibration instrumentation test')
     name=(M01_TEST if method=='m01CandidatePerformance' else TEST)+method;output='';rc=None;reason='CHECKPOINT_CLEAR_FAILED'
     try:
