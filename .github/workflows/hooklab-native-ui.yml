@@ -138,6 +138,7 @@ jobs:
             && (if [ "${{ inputs.shared_apks }}" != "true" ]; then
             python3 -B scripts/qa/uxm_m01_baseline.py capture --out "$RUNNER_TEMP/hooklab-uxm-m01-candidate-performance"
             && python3 -B scripts/qa/uxm_m02_candidate.py capture --out "$RUNNER_TEMP/hooklab-uxm-m02-candidate-performance"
+            && python3 -B scripts/qa/uxm_m03_candidate.py capture --out "$RUNNER_TEMP/hooklab-uxm-m03-candidate-performance"
             && python3 -B scripts/qa/uxm_workspace_calibration.py performance --out "$RUNNER_TEMP/hooklab-uxm-calibration/workspace-performance"
             && python3 -B scripts/qa/uxm_workspace_calibration.py native --out "$RUNNER_TEMP/hooklab-uxm-calibration/workspace-native" --browser "$RUNNER_TEMP/hooklab-uxm-calibration/workspace-browser"; fi)
             && python3 -B scripts/qa/mod02_hosted_packs.py art --out "$RUNNER_TEMP/mod02-packs" --evidence "$RUNNER_TEMP/mod02-art.json"
@@ -147,6 +148,16 @@ jobs:
         with:
           name: hooklab-mod03-failure-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/mod03-visual/receipt.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Verify M03 candidate timing caps (standalone)
+        if: ${{ !inputs.shared_apks }}
+        run: python3 -B scripts/qa/uxm_m03_candidate.py verify --out "$RUNNER_TEMP/hooklab-uxm-m03-candidate-performance" --baseline "$RUNNER_TEMP/hooklab-native-smoke"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always() && !inputs.shared_apks
+        with:
+          name: hooklab-uxm-m03-candidate-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hooklab-uxm-m03-candidate-performance/
           if-no-files-found: warn
           retention-days: 14
       - name: Verify M02 candidate timing caps (standalone)
@@ -326,8 +337,18 @@ jobs:
             python3 -B scripts/qa/uxm_workspace_calibration.py prepare
             && python3 -B scripts/qa/uxm_m01_baseline.py capture --out "$RUNNER_TEMP/hooklab-uxm-m01-candidate-performance"
             && python3 -B scripts/qa/uxm_m02_candidate.py capture --out "$RUNNER_TEMP/hooklab-uxm-m02-candidate-performance"
+            && python3 -B scripts/qa/uxm_m03_candidate.py capture --out "$RUNNER_TEMP/hooklab-uxm-m03-candidate-performance"
             && python3 -B scripts/qa/uxm_workspace_calibration.py native --out "$RUNNER_TEMP/hooklab-uxm-workspace/workspace-native" --browser "$RUNNER_TEMP/hooklab-uxm-workspace/workspace-browser"
             && python3 -B scripts/qa/uxm_workspace_calibration.py performance --out "$RUNNER_TEMP/hooklab-uxm-workspace/workspace-performance"
+      - name: Verify M03 candidate timing caps (shared)
+        run: python3 -B scripts/qa/uxm_m03_candidate.py verify --out "$RUNNER_TEMP/hooklab-uxm-m03-candidate-performance"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: hooklab-uxm-m03-candidate-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hooklab-uxm-m03-candidate-performance/
+          if-no-files-found: warn
+          retention-days: 14
       - name: Verify M02 candidate timing caps (shared)
         run: python3 -B scripts/qa/uxm_m02_candidate.py verify --out "$RUNNER_TEMP/hooklab-uxm-m02-candidate-performance"
       - uses: actions/upload-artifact@v7.0.2
@@ -395,6 +416,12 @@ jobs:
           path: ${{ runner.temp }}/m02-candidate-performance
       - name: Independently verify M02 candidate timing caps against baseline
         run: python3 -B scripts/qa/uxm_m02_candidate.py verify --out "$RUNNER_TEMP/m02-candidate-performance" --baseline "$RUNNER_TEMP/native-baseline"
+      - uses: actions/download-artifact@v8
+        with:
+          name: hooklab-uxm-m03-candidate-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/m03-candidate-performance
+      - name: Independently verify M03 candidate timing caps against baseline
+        run: python3 -B scripts/qa/uxm_m03_candidate.py verify --out "$RUNNER_TEMP/m03-candidate-performance" --baseline "$RUNNER_TEMP/native-baseline"
       - name: Independently recompute workspace metrics and join exact evidence
         run: python3 -B scripts/qa/uxm_workspace_calibration.py merge --legacy "$RUNNER_TEMP/legacy-calibration" --workspace "$RUNNER_TEMP/workspace-calibration" --baseline "$RUNNER_TEMP/native-baseline" --out "$RUNNER_TEMP/combined-calibration"
       - uses: actions/upload-artifact@v7.0.2

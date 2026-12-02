@@ -1408,7 +1408,8 @@ public final class MainActivity extends AppCompatActivity {
         }
         UnifiedCatalog.Module module=unifiedCatalog.owner(spec.id);
         if(module!=null){button(overview,R.string.mod03_module_details,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.workspaceIntent(this,module.descriptor.id)));
-            button(overview,R.string.uxm02_runtime_evidence,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.activityIntent(this,module.descriptor.id)));}
+            button(overview,R.string.uxm02_runtime_evidence,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.activityIntent(this,module.descriptor.id)));
+            if(com.mikeyphw.hooklab.sdk.ModuleConfig.MODULE.equals(module.descriptor.id)||com.mikeyphw.hooklab.sdk.ChatGptConfig.MODULE.equals(module.descriptor.id))button(overview,R.string.uxm03_edit_override,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.appProfileIntent(this,module.descriptor.id)));}
         FrameworkSnapshot.Flag observedFlag = snapshot.flag(spec.id);
         String versionText = observedFlag == null || observedFlag.installedVersion == null
                 ? getString(R.string.ui05_version_unknown)

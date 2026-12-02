@@ -81,8 +81,11 @@ class LegacyM03Tests(unittest.TestCase):
         self.assertIn('uxm_m03_legacy.py verify',p.read_text())
         self.assertNotIn('continue-on-error',p.read_text())
         self.assertIn('fetch-depth: 0',p.read_text())
-        for name in ('android.yml','hooklab-ci24.yml','hooklab-native-ui.yml','hooklab-uxm02-acquisition.yml'):
+        for name in ('android.yml','hooklab-ci24.yml','hooklab-uxm02-acquisition.yml'):
             path='.github/workflows/'+name
             self.assertEqual((c.ROOT/path).read_bytes(),git(c.ROOT,'show','d24a105234bc2e53303e53f38ef6eb1a7a5c8dad:'+path,raw=True))
+
+        from test_uxm_m03_candidate import verify_workflow
+        verify_workflow()
 
 if __name__=='__main__':unittest.main()

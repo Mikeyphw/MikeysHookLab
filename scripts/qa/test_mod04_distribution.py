@@ -1,5 +1,8 @@
 """Local exact-byte interop fixtures, not hosted or physical acceptance."""
-import copy, hashlib, json, pathlib, subprocess, tempfile, unittest, zipfile, io
+import copy, hashlib, json, pathlib, subprocess, tempfile, unittest, zipfile, io, sys
+# The native whole-module runner imports by qualified path; discovery adds this
+# directory automatically. Keep the same local fixture imports in both modes.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test_mod02_pack import fixture_dex
 from module_sources import manifest, settings_schema, ROSTER
 from qualification import canonical, CASES, REPO
@@ -43,7 +46,7 @@ class DistributionChecks(unittest.TestCase):
             i=sign('first',base);j=sign('second',{**base,'revision':2,'modules':[a,b,c]});removed=sign('removed',{**base,'revision':3,'modules':[a,b]});equiv=sign('equiv',{**base,'revision':2,'modules':[a,b,c],'issued_at':1001});missing=sign('missing',{**base,'revision':3,'modules':[a,c]})
             sign('duplicate',{**base,'modules':[a,a]},False);sign('wrong-hash',{**base,'modules':[{**a,'sha256':'d'*64}]},False)
             run(cli,'index','verify',i,public);run('java','-cp',f'{classes}:{ROOT/"runtime/src/main/resources"}','Mod04DistributionChecks','fixture',i,public,REPO,inputs,j,removed,equiv,missing,p/'store')
-            bad=p/'tamper.json';x=json.loads(i.read_bytes());x['signature']='A'+x['signature'][1:];bad.write_bytes(canonical(x));run(cli,'index','verify',bad,public,ok=False)
+            bad=p/'tamper.json';x=json.loads(i.read_bytes());x['signature']=('B' if x['signature'][0]=='A' else 'A')+x['signature'][1:];bad.write_bytes(canonical(x));run(cli,'index','verify',bad,public,ok=False)
             print('MOD04_GO_JAVA_INDEX_AND_TRANSACTION_PASS local synthetic payloads')
 
             # Exercise the production release coordinator through a remote boundary

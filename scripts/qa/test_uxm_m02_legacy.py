@@ -75,7 +75,9 @@ class LegacyM02Tests(unittest.TestCase):
         import difflib, hashlib
         path='.github/workflows/hooklab-native-ui.yml'
         old=git(c.ROOT,'show','654f1eb4e8a63b6be4e73f70d9ea4d34cf5d0fb4:'+path,raw=True).decode()
-        new=(c.ROOT/path).read_text()
+        new=git(c.ROOT,'show','d24a105234bc2e53303e53f38ef6eb1a7a5c8dad:'+path,raw=True).decode()
+        from test_uxm_m03_candidate import verify_workflow
+        verify_workflow()
         patch=''.join(difflib.unified_diff(old.splitlines(True),new.splitlines(True),fromfile='before',tofile='after'))
         expected=(c.ROOT/'scripts/qa/fixtures/m02-native-timing-workflow.patch').read_bytes()
         self.assertEqual(hashlib.sha256(expected).hexdigest(),'e87fc0fc746d24886d2f371a0b3d5aaf42e3b15cd22c9438dd67bad57a8e2fec')

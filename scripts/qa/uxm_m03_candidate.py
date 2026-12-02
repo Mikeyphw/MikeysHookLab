@@ -1,0 +1,104 @@
+"""Actual candidate UI and process-restoration evidence; not visual/device admission."""
+from __future__ import annotations
+import argparse
+import re
+import subprocess
+from pathlib import Path
+import native_smoke as n
+import uxm_calibration as c
+import uxm_full_calibration as full
+import uxm_m03_legacy as legacy
+from uxm_m01_baseline import apk_pair
+from qualification import require, git
+
+ACQUISITION='248a9a4167dc3e5b634e0c2102ce2f566d66b27e'
+TREE='4ea4ac70359cd50238076bc1ce024f17253fde63'
+FROZEN=Path('design/hooklab/03_UXM/calibration/m03-legacy-editor')
+BINDING_SHA='f5fed2fa31b027d37cf12d1d089e61b5e333a516a2d09c4fd5f58928342245f2'
+ARCHIVE_SHA='45b3999f00c6f8613d941a51c2de0b9093f4f5af99226c8b425d490d2b24a92c'
+FILES=tuple(f'{phase}-{m}-{i}.json' for m in legacy.MODULES for i in range(1,4) for phase in ('stage','restore'))
+
+def predecessor(root):
+    folder=root/FROZEN
+    require(c.sha(folder/'binding.json')==BINDING_SHA,'M03 frozen binding drift')
+    require(git(root,'rev-parse',ACQUISITION+'^{tree}')==TREE,'M03 acquisition source drift')
+    git(root,'merge-base','--is-ancestor',ACQUISITION,'HEAD')
+    ident=c.obj(folder/'binding.json')['acquisition_identity']
+    require(ident['source_sha']==ACQUISITION and ident['source_tree']==TREE and ident['run_id']=='46941893058' and ident['run_attempt']=='2','M03 acquisition identity drift')
+    return legacy.verify(root,folder,ident)
+
+def records(out,ident,original):
+    row=c.obj(out/'performance.json')
+    flags=('real_activity','synthetic_framework_only','independent_fixture_server_readback','cancel_no_write','installed_state_unchanged','appearance_unchanged')
+    require(set(row)=={'source','unit','scope','before_state_sha256','after_state_sha256','samples',*flags},'M03 candidate fields drift')
+    require(row['source']==ident['source_sha'] and row['unit']=='nanoseconds' and row['scope']=='candidate-m03-synthetic-service' and all(row[k] is True for k in flags) and row['before_state_sha256']==row['after_state_sha256'] and re.fullmatch('[0-9a-f]{64}',row['before_state_sha256']),'M03 candidate identity/state drift')
+    require(set(row['samples'])==set(legacy.OPS)|set(legacy.CONFLICT_OPS),'M03 candidate operation roster drift')
+    samples=dict(row['samples']);pids=[];revisions=[]
+    for module in legacy.MODULES:
+        timings=[]
+        for i in range(1,4):
+            stage=c.obj(out/f'stage-{module}-{i}.json');restore=c.obj(out/f'restore-{module}-{i}.json')
+            expected={'source':ident['source_sha'],'module':module,'nonce':legacy.nonce(ident,module,i),'document_sha256':legacy.reference_digest(module),'editing':'quiet','before_state_sha256':row['before_state_sha256'],'after_state_sha256':row['before_state_sha256']}
+            for record,extra in ((stage,{'pid','revision'}),(restore,{'previous_pid','restored_pid','revision','nanoseconds'})):
+                require(set(record)==set(expected)|extra and all(type(record[k]) is type(v) and record[k]==v for k,v in expected.items()),'M03 candidate restoration identity drift')
+            a,b=stage['pid'],restore['restored_pid'];require(type(a) is int and type(b) is int and a>0 and b>0 and a!=b and type(restore['previous_pid']) is int and restore['previous_pid']==a,'M03 candidate process identity drift')
+            require(re.fullmatch('[0-9a-f]{32}',stage['revision']) and restore['revision']==stage['revision'],'M03 draft revision drift')
+            pids.extend((a,b));revisions.append(stage['revision']);timings.append(restore['nanoseconds'])
+        samples[module+'-draft-process-death-restoration']=timings
+    require(len(set(pids))==len(pids) and len(set(revisions))==len(revisions),'M03 restoration replay')
+    baseline={**original['samples'],**original['neutral_reference']['samples']}
+    caps={**original['synthetic_service_prospective_caps_ns'],**original['neutral_reference']['prospective_caps_ns']}
+    require(set(samples)==set(caps)==set(baseline),'M03 timing roster drift')
+    result={}
+    for op,values in samples.items():
+        legacy.performance_proposal(values);cap=legacy.performance_proposal(baseline[op]);require(cap==caps[op],'M03 baseline cap drift')
+        result[op]={'max_ns':max(values),'cap_ns':cap,'pass':max(values)<=cap,'baseline':'predecessor' if op in legacy.OPS else 'neutral-reference'}
+    return result
+
+def binding(out,ident,env,app,test,before,after):
+    original=predecessor(c.ROOT);n.validate_environment(env)
+    require(env==original['environment'],'M03 renderer drift')
+    require(before==after and set(before)=={'size','rotation_state','viewport'} and full.valid_rotation_state(before['rotation_state']),'M03 display restoration drift')
+    v=before['viewport'];require(set(v)=={'source','hardware_accelerated','density','screen_px','insets_px','rotation'} and v['source']==ident['source_sha'] and v['hardware_accelerated'] is True and v['density']==2 and v['rotation']==0 and v['screen_px']==[env['width_px'],env['height_px']] and full.natural_size(v['screen_px'],v['rotation'])==(before['size'][1] or before['size'][0]),'M03 display witness drift')
+    require(all(re.fullmatch('[0-9a-f]{64}',x) for x in (app,test)),'M03 APK digest drift')
+    return {'schema':'hooklab.uxm.m03-candidate-performance.v1','identity':ident,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'predecessor_binding_sha256':BINDING_SHA,'predecessor_archive_sha256':ARCHIVE_SHA,'file_sha256':{f:c.sha(out/f) for f in ('performance.json',*FILES)},'comparison':records(out,ident,original),'admission':False,'physical_framework_qualified':False}
+
+def capture(out):
+    n.guard();ident=n.expected_identity();env=n.environment();predecessor(c.ROOT);out.mkdir(parents=True,exist_ok=False)
+    app,test=apk_pair();n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test)
+    before=full.display_snapshot(out,ident,app,test)
+    def acquire(method,output,filename,args=()):
+        n.adb('shell','run-as',n.PKG,'rm','-f',full.BASE+output);n.clear_failure_checkpoint();test_id=c.TEST+method
+        p=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',test_id,*args,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=900)
+        try:
+            require(p.returncode==0,'M03 candidate instrumentation transport failed');n.parse_instrumentation(p.stdout,test_id)
+        except ValueError:
+            c.write(out/'failure.json',{'identity':ident,'method':test_id,'returncode':p.returncode,'status':'FAILED_NOT_ADMISSION'});raise
+        (out/filename).write_bytes(full.pull(output))
+    acquire('m03CandidatePerformance','m03-candidate-performance.json','performance.json')
+    for module in legacy.MODULES:
+        for i in range(1,4):
+            args=('-e','m03_module',module,'-e','m03_nonce',legacy.nonce(ident,module,i));name=f'stage-{module}-{i}.json'
+            acquire('m03CandidateDraftStage','m03-candidate-stage.json',name,args);stage=c.obj(out/name)
+            n.adb('shell','am','force-stop',n.PKG)
+            p=subprocess.run(['adb','-s',n.SERIAL,'shell','pidof',n.PKG],capture_output=True,text=True,timeout=20)
+            require(p.returncode==1 and not p.stdout.strip() and not p.stderr.strip(),'M03 candidate process death unproven')
+            acquire('m03CandidateDraftRestore','m03-candidate-restore.json',f'restore-{module}-{i}.json',(*args,'-e','m03_previous_pid',str(stage['pid']),'-e','m03_revision',stage['revision']))
+    after=full.display_snapshot(out,ident,app,test);n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test)
+    c.write(out/'binding.json',binding(out,ident,env,app,test,before,after))
+
+def verify(out,ident,app,test):
+    c.roster(out,('binding.json','performance.json',*FILES));b=c.obj(out/'binding.json')
+    require(b==binding(out,ident,b['environment'],app,test,b['display_before'],b['display_after']),'M03 candidate binding drift')
+    require(all(v['pass'] for v in b['comparison'].values()),'M03 candidate exceeds measured cap: '+str(b['comparison']))
+    return b
+
+def verify_with_baseline(out,baseline,ident):
+    b=c.obj(baseline/'receipt.json');require(all(b[k]==v for k,v in ident.items()) and b['status']=='BASELINE_PASS_NOT_VISUAL_APPROVAL' and c.sha(baseline/'environment.json')==b['environment_sha256'],'M03 baseline binding drift')
+    result=verify(out,ident,b['app_apk_sha256'],b['android_test_apk_sha256']);require(result['environment']==c.obj(baseline/'environment.json'),'M03 baseline renderer drift');return result
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('capture','verify'));p.add_argument('--out',type=Path,required=True);p.add_argument('--baseline',type=Path);a=p.parse_args()
+    if a.mode=='capture':capture(a.out);return
+    ident=n.expected_identity();result=verify_with_baseline(a.out,a.baseline,ident) if a.baseline else verify(a.out,ident,*apk_pair());print('UXM_M03_TIMINGS_PASS_NOT_ADMISSION',result['comparison'],flush=True)
+if __name__=='__main__':main()
