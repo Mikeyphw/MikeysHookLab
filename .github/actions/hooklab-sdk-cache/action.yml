@@ -1,4 +1,5 @@
 name: Prepare verified immutable SDK packages
+description: Resolve, verify and prepare the pinned Android SDK package group
 inputs:
   group:
     description: build, api29 or api36 package group
