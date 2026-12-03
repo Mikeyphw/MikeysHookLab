@@ -8,12 +8,18 @@ public final class Ui08QualityPolicyTest {
         assertFalse(Ui08QualityPolicy.isTouchTargetLargeEnough(48,47));
     }
     @Test public void layoutBoundsRemainValidAtRequiredBreakpoints(){
-        for(int dp:new int[]{320,360,600,839,840,1024,1920}){
-            int content=Ui08QualityPolicy.contentWidth(dp);
-            assertTrue(content>0);assertTrue(content<=dp);
+        // The successor design reserves a 230 dp labelled rail at 760 dp.
+        // Keep independent numeric expectations, rather than deriving them from
+        // the policy under test. The content cap starts at 1130 dp.
+        int[][] cases={{320,320},{360,360},{600,600},{759,759},
+                {760,530},{761,531},{839,609},{840,610},{1024,794},
+                {1129,899},{1130,900},{1131,900},{1920,900}};
+        for(int[] entry:cases){
+            int dp=entry[0],content=Ui08QualityPolicy.contentWidth(dp);
+            assertTrue(content>0);
+            assertTrue(content<=dp-(dp>=760?230:0));
+            assertEquals("Content width at "+dp+" dp",entry[1],content);
         }
-        assertEquals(320,Ui08QualityPolicy.contentWidth(320));
-        assertEquals(752,Ui08QualityPolicy.contentWidth(840));
         assertTrue(UiLayoutPolicy.useRail(760));
         assertFalse(UiLayoutPolicy.useRail(759));
     }
