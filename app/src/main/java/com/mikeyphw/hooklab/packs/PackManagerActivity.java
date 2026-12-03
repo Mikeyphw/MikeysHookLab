@@ -92,7 +92,7 @@ public final class PackManagerActivity extends AppCompatActivity {
     private TextView draftStatus;
     private boolean draftError,openOverride;
     private String configurationNotice="";
-    private final Runnable configurationObserver=()->{if(visible&&alive()&&!busy&&session!=null)refresh();};
+    private final Runnable configurationObserver=this::onConfigurationChanged;
     private ModuleUiProvider importedProvider;private View importedView;private Button importedClose;private boolean importedResumed,activityResumed;
     private boolean visible;
     private ModuleConfig.ProfileDocument<?,?> restoredDraft;
@@ -149,6 +149,7 @@ public final class PackManagerActivity extends AppCompatActivity {
     @Override protected void onSaveInstanceState(Bundle out){out.putString(EXTRA_MODULE,moduleId);out.putInt("tab",tab);if(pendingConfigurationImport!=null)out.putString("pendingConfigurationImport",pendingConfigurationImport.toString());if(pendingConfigurationExport!=null)out.putString("pendingConfigurationExport",pendingConfigurationExport.toString());if(restoredDraft!=null){out.putString("configDraft",restoredDraft.canonical());out.putString("configBase",restoredBase);out.putString("configProfile",restoredProfile);}if(exportDraft!=null)out.putString("exportDraft",exportDraft.canonical());super.onSaveInstanceState(out);}
     private boolean debug(){return (getApplicationInfo().flags&ApplicationInfo.FLAG_DEBUGGABLE)!=0;}
     private boolean alive(){return !isFinishing()&&!isDestroyed();}
+    private void onConfigurationChanged(){if(visible&&alive()&&!busy&&session!=null)refresh();}
     private void busy(boolean value){busy=value;for(Button b:buttons)b.setEnabled(!value);if(provider!=null){provider.busy(value);if(!value&&latest!=null&&!canEdit(latest))provider.pause();}if(value&&importedProvider!=null)destroyImported();updateDraftBar();}
     private <T>void execute(Operation<T> task,Result<T> done){
         if(busy||!alive())return;busy(true);
