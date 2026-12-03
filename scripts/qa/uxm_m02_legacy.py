@@ -2,6 +2,7 @@
 No production migration, native golden approval, or physical LSPosed authorization.
 """
 from __future__ import annotations
+
 import argparse
 import hashlib
 import os
@@ -19,6 +20,8 @@ from uxm_m01_legacy import BASE, TREE, performance_proposal
 METHOD = c.TEST + 'm02LegacyActionsPerformance'
 OPS = ('catalog-row-to-tweaks', 'hook-detail', 'app-scope-grant-confirm', 'app-scope-remove-confirm')
 SCHEMA = 'hooklab.uxm.m02-legacy-actions.v1'
+FROZEN_ACQUISITION = '4f70f7208201756b235916b99dac05efa8f536f8'
+FROZEN_TREE = '954164562e64396bf5062c313596481b7a318ff5'
 FIXTURES = (
     ('app/src/androidTest/java/com/mikeyphw/hooklab/qa/UxmPlatformCalibrationTest.java',
      '0cd1964d4224cd4129fe9fded94760d3b87fd191149555518b3a87e980854e5a',
@@ -28,14 +31,18 @@ FIXTURES = (
      'm02-legacy-scope.java.inc', b'    private static void press(int id)'))
 
 
-def derive(root):
+def derive(root, *, frozen=False):
     require(git(root,'rev-parse',BASE+'^{tree}')==TREE,'M02 predecessor tree drift')
     git(root,'merge-base','--is-ancestor',BASE,'HEAD')
+    if frozen:
+        require(git(root,'rev-parse',FROZEN_ACQUISITION+'^{tree}')==FROZEN_TREE,'M02 frozen acquisition tree drift')
+        git(root,'merge-base','--is-ancestor',FROZEN_ACQUISITION,'HEAD')
     replacements={}
     for path,sha,fixture,anchor in FIXTURES:
         old=git(root,'show',BASE+':'+path,raw=True)
         require(hashlib.sha256(old).hexdigest()==sha and old.count(anchor)==1,'M02 original fixture drift '+path)
-        snippet=(root/'scripts/qa/fixtures'/fixture).read_bytes()
+        relative='scripts/qa/fixtures/'+fixture
+        snippet=git(root,'show',FROZEN_ACQUISITION+':'+relative,raw=True) if frozen else (root/relative).read_bytes()
         require(bool(snippet) and snippet.endswith(b'\n') and snippet not in old,'M02 fixture insertion drift')
         replacements[path]=old.replace(anchor,snippet+anchor,1)
     with tempfile.TemporaryDirectory() as temp:
@@ -43,7 +50,7 @@ def derive(root):
              'GIT_AUTHOR_NAME':'HookLab QA','GIT_AUTHOR_EMAIL':'qa@hooklab.invalid','GIT_COMMITTER_NAME':'HookLab QA','GIT_COMMITTER_EMAIL':'qa@hooklab.invalid',
              'GIT_AUTHOR_DATE':'2026-12-01T00:00:00Z','GIT_COMMITTER_DATE':'2026-12-01T00:00:00Z'}
         def run(*args,data=None):
-            p=subprocess.run(['git','-C',str(root),*args],input=data,capture_output=True,timeout=60,env=env)
+            p=subprocess.run(['git','-C',str(root),*args],input=data,capture_output=True,timeout=60,env=env,check=False)
             require(p.returncode==0,'M02 predecessor derivation failed: '+args[0]);return p.stdout.decode().strip()
         run('read-tree',BASE)
         for path,content in replacements.items():
@@ -80,6 +87,17 @@ def binding(out, identity, source, env, app, test, before, after):
     return {'schema':SCHEMA,'acquisition_identity':identity,'predecessor':source,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'performance_sha256':c.sha(out/'performance.json'),'samples':row['samples'],'prospective_caps_ns':caps,'admission':False,'physical_framework_qualified':False}
 
 
+def safe_failure_frames(output, *classes):
+    """Bounded allowlist of source locations; no arbitrary messages, credentials or UI data."""
+    frames=[]
+    for line in output.splitlines():
+        match=re.fullmatch(r'\s*at com\.mikeyphw\.hooklab\.(qa|ui)\.([A-Za-z0-9_$]+)\.([A-Za-z0-9_$]+)\(([A-Za-z0-9_]+\.java):([1-9][0-9]{0,4})\)\s*',line)
+        if match and match[2].split('$')[0] in classes and match[4]==match[2].split('$')[0]+'.java' and int(match[5])<=10000:
+            value='com.mikeyphw.hooklab.'+match[1]+'.'+match[2]+'.'+match[3]+'('+match[4]+':'+match[5]+')'
+            if value not in frames and len(frames)<32:frames.append(value)
+    return frames
+
+
 def capture(root,checkout,out):
     n.guard();ident=n.expected_identity();hosted_source(root);source=derive(root);out.mkdir(parents=True,exist_ok=False)
     try:capture_impl(root,checkout,out,ident,source)
@@ -92,7 +110,7 @@ def capture_impl(root,checkout,out,ident,source):
     require(not any(os.environ.get(k) for k in ('HOOKLAB_SIGNING_KEYSTORE_PATH','HOOKLAB_SIGNING_STORE_PASSWORD','HOOKLAB_SIGNING_KEY_ALIAS','HOOKLAB_SIGNING_KEY_PASSWORD')),'Release credentials refused')
     renderer=n.configure_renderer()
     for pkg in n.OWNED_PACKAGES:
-        p=subprocess.run(['adb','-s',n.SERIAL,'shell','pm','path',pkg],capture_output=True,text=True,timeout=20)
+        p=subprocess.run(['adb','-s',n.SERIAL,'shell','pm','path',pkg],capture_output=True,text=True,timeout=20,check=False)
         require(p.returncode in (0,1) and not p.stdout.strip() and not p.stderr.strip(),'Preexisting emulator package refused')
     hashes=[]
     for pkg,pattern in ((n.PKG,'app/build/outputs/apk/debug/*.apk'),(n.PKG+'.test','app/build/outputs/apk/androidTest/debug/*.apk')):
@@ -106,13 +124,13 @@ def capture_impl(root,checkout,out,ident,source):
     before=full.display_snapshot(out,probe,app,test)
     n.adb('shell','run-as',n.PKG,'rm','-f',full.BASE+'m02-legacy-actions-performance.json')
     n.clear_failure_checkpoint()
-    p=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',METHOD,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=300)
+    p=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',METHOD,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=300,check=False)
     try:
         require(p.returncode==0,'M02 predecessor instrumentation transport failed');n.parse_instrumentation(p.stdout,METHOD)
     except ValueError:
         phases=set(re.findall(r'(?:^|\n)(?:INSTRUMENTATION_STATUS: stack=|Caused by: )?java\.lang\.AssertionError: CALIBRATION_PHASE_([A-Z0-9_]{1,64})(?:\r?\n|$)',p.stdout))
         allowed={'M02_SETUP','M02_CATALOG_SETUP','M02_CATALOG_TO_CONFIGURE','M02_SCOPE_FIXTURE'}|{f'PERF_{i}_HOOK_DETAIL_{part}' for i in range(1,4) for part in ('ACTION','READY','FRAME')}
-        c.write(out/'instrumentation-failure.json',{'identity':ident,'predecessor':source,'method':METHOD,'returncode':p.returncode,'phases':sorted(phases&allowed),'status':'FAILED_NOT_ADMISSION'})
+        c.write(out/'instrumentation-failure.json',{'identity':ident,'predecessor':source,'method':METHOD,'returncode':p.returncode,'phases':sorted(phases&allowed),'source_frames':safe_failure_frames(p.stdout,'FrameworkFixtureTest','UxmPlatformCalibrationTest'),'status':'FAILED_NOT_ADMISSION'})
         raise
     (out/'performance.json').write_bytes(full.pull('m02-legacy-actions-performance.json'))
     after=full.display_snapshot(out,probe,app,test)
@@ -121,9 +139,9 @@ def capture_impl(root,checkout,out,ident,source):
 
 
 
-def verify(root,out,identity):
+def verify(root,out,identity,*,frozen=False):
     c.roster(out,('performance.json','binding.json'));b=c.obj(out/'binding.json')
-    require(b==binding(out,identity,derive(root),b['environment'],b['app_apk_sha256'],b['test_apk_sha256'],b['display_before'],b['display_after']),'M02 binding drift')
+    require(b==binding(out,identity,derive(root,frozen=frozen),b['environment'],b['app_apk_sha256'],b['test_apk_sha256'],b['display_before'],b['display_after']),'M02 binding drift')
     return b
 
 

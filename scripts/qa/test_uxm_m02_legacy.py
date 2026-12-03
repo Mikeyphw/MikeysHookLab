@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import uxm_m02_legacy as m
-import uxm_m01_legacy as old
 import uxm_calibration as c
+import uxm_m01_legacy as old
+import uxm_m02_legacy as m
 from qualification import git
 
 
@@ -24,6 +24,23 @@ class LegacyM02Tests(unittest.TestCase):
             self.assertEqual(result.replace(snippet,b'',1),original)
             self.assertEqual(a['probe_files'][path],__import__('hashlib').sha256(result).hexdigest())
 
+    def test_frozen_proof_and_new_scope_probe_remain_separate(self):
+        from uxm_m02_candidate import predecessor
+        frozen=predecessor(c.ROOT)
+        self.assertEqual(frozen['predecessor'],m.derive(c.ROOT,frozen=True))
+        self.assertNotEqual(frozen['predecessor']['probe_sha'],m.derive(c.ROOT)['probe_sha'])
+        self.assertFalse(frozen['admission'])
+
+    def test_failure_source_frame_allowlist(self):
+        good='com.mikeyphw.hooklab.ui.FrameworkFixtureTest.m02ScopeFrame(FrameworkFixtureTest.java:125)'
+        output='\n'.join(['    at '+good,'    at '+good,
+            '    at com.mikeyphw.hooklab.ui.FrameworkFixtureTest.m02ScopeFrame(Secret.java:125)',
+            '    at com.mikeyphw.hooklab.ui.FrameworkFixtureTest.m02ScopeFrame(FrameworkFixtureTest.java:99999)',
+            '    at com.mikeyphw.hooklab.ui.Unrelated.hidden(Unrelated.java:1)',
+            'credential=not-a-frame'])
+        self.assertEqual(m.safe_failure_frames(output,'FrameworkFixtureTest'),[good])
+        self.assertEqual(m.safe_failure_frames(output,'UxmM04RepositoryBaselineTest'),[])
+
     def test_hosted_only_and_existing_checkout_refusal(self):
         with tempfile.TemporaryDirectory() as temp:
             out=Path(temp)/'probe'
@@ -32,8 +49,8 @@ class LegacyM02Tests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'HOSTED_ONLY'):m.capture(c.ROOT,out,out)
             self.assertFalse(out.exists())
             out.mkdir()
-            with patch.dict(os.environ,{'GITHUB_ACTIONS':'true','RUNNER_OS':'Linux'},clear=False),patch.object(m.n,'expected_identity',return_value={}):
-                with self.assertRaisesRegex(ValueError,'Existing predecessor checkout refused'):m.prepare(c.ROOT,out)
+            with patch.dict(os.environ,{'GITHUB_ACTIONS':'true','RUNNER_OS':'Linux'},clear=False),patch.object(m.n,'expected_identity',return_value={}),self.assertRaisesRegex(ValueError,'Existing predecessor checkout refused'):
+                m.prepare(c.ROOT,out)
 
     def test_actual_binding_and_mutations(self):
         source=m.derive(c.ROOT)
@@ -72,7 +89,8 @@ class LegacyM02Tests(unittest.TestCase):
             path='.github/workflows/'+name;self.assertEqual((c.ROOT/path).read_bytes(),git(c.ROOT,'show','654f1eb4e8a63b6be4e73f70d9ea4d34cf5d0fb4:'+path,raw=True))
 
     def test_native_workflow_additions_exact(self):
-        import difflib, hashlib
+        import difflib
+        import hashlib
         path='.github/workflows/hooklab-native-ui.yml'
         old=git(c.ROOT,'show','654f1eb4e8a63b6be4e73f70d9ea4d34cf5d0fb4:'+path,raw=True).decode()
         new=git(c.ROOT,'show','d24a105234bc2e53303e53f38ef6eb1a7a5c8dad:'+path,raw=True).decode()

@@ -1,7 +1,22 @@
     private static void m02ScopeFrame(ActivityScenario<MainActivity> s,HookLabApp app,int expected)throws Exception{
-        readyText(s,app,expected);var ins=InstrumentationRegistry.getInstrumentation();
+        var ins=InstrumentationRegistry.getInstrumentation();
         java.util.concurrent.CountDownLatch latch=new java.util.concurrent.CountDownLatch(1);
-        s.onActivity(a->{View root=a.getWindow().getDecorView();assertTrue(root.isAttachedToWindow()&&root.hasWindowFocus()&&root.isHardwareAccelerated());assertTrue(root.getViewTreeObserver().isAlive());root.getViewTreeObserver().registerFrameCommitCallback(latch::countDown);root.invalidate();root.postInvalidateOnAnimation();});
+        String label=app.getString(expected);
+        long deadline=android.os.SystemClock.elapsedRealtime()+30000;
+        View previous=null;boolean registered=false;
+        do {
+            ins.waitForIdleSync();final View last=previous;final View[] observed={null};final boolean[] frame={false};
+            s.onActivity(a->{View root=a.getWindow().getDecorView();
+                if(!root.isAttachedToWindow()||!root.hasWindowFocus()||!root.isHardwareAccelerated()
+                    ||root.getWidth()<=0||root.getHeight()<=0||!root.getViewTreeObserver().isAlive()
+                    ||find(root,v->v instanceof TextView&&label.contentEquals(((TextView)v).getText())&&v.isEnabled())==null)return;
+                observed[0]=root;if(root!=last)return;
+                root.getViewTreeObserver().registerFrameCommitCallback(latch::countDown);root.invalidate();root.postInvalidateOnAnimation();frame[0]=true;
+            });
+            if(frame[0]){registered=true;break;}
+            previous=observed[0];android.os.SystemClock.sleep(previous==null?100:16);
+        }while(android.os.SystemClock.elapsedRealtime()<deadline);
+        assertTrue("Scope focused hardware destination did not settle",registered);
         assertTrue("Scope frame commit missing",latch.await(10,java.util.concurrent.TimeUnit.SECONDS));ins.waitForIdleSync();
         readyText(s,app,expected);
     }

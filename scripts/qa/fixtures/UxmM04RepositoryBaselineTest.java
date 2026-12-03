@@ -63,17 +63,56 @@ public final class UxmM04RepositoryBaselineTest {
         }while(SystemClock.elapsedRealtime()<end);
         throw new AssertionError("M04 control not ready");
     }
+    // Observe the focused, hardware-rendered destination before registering its frame.
+    // Do not repeat the measured action or accept a detached/background window.
+    private static void focusedFrame(java.util.concurrent.Callable<View> resolve) throws Exception {
+        long end=SystemClock.elapsedRealtime()+30000;
+        View previous=null;
+        CountDownLatch latch=new CountDownLatch(1);
+        View committedRoot=null;
+        do {
+            INS.waitForIdleSync();
+            View root=resolve.call();
+            final View last=previous;
+            final boolean[] observed={false},registered={false};
+            INS.runOnMainSync(()->{
+                if(root==null||!root.isAttachedToWindow()||!root.hasWindowFocus()||!root.isHardwareAccelerated()
+                        ||root.getWidth()<=0||root.getHeight()<=0||!root.getViewTreeObserver().isAlive())return;
+                observed[0]=true;
+                if(root!=last)return;
+                root.getViewTreeObserver().registerFrameCommitCallback(latch::countDown);
+                root.invalidate();root.postInvalidateOnAnimation();registered[0]=true;
+            });
+            if(registered[0]){committedRoot=root;break;}
+            previous=observed[0]?root:null;
+            SystemClock.sleep(observed[0]?16:100);
+        }while(SystemClock.elapsedRealtime()<end);
+        assertNotNull("M04 focused hardware destination did not settle",committedRoot);
+        assertTrue("M04 native frame not committed",latch.await(10,TimeUnit.SECONDS));
+        INS.waitForIdleSync();
+        View root=committedRoot;
+        INS.runOnMainSync(()->assertTrue("M04 committed destination lost focus",root.isAttachedToWindow()&&root.hasWindowFocus()&&root.isHardwareAccelerated()));
+    }
+    // Used only by the derived predecessor fullViewportWitness, never production or visual admission.
+    static void viewportFrame(ActivityScenario<com.mikeyphw.hooklab.ui.MainActivity> scenario) throws Exception {
+        focusedFrame(()->{
+            AtomicReference<View> ref=new AtomicReference<>();
+            scenario.onActivity(a->ref.set(a.getWindow().getDecorView()));
+            return ref.get();
+        });
+    }
     private static void committed(Matcher<View> target,boolean scroll) throws Exception {
         waitReady(target,scroll);
-        AtomicReference<View> ref=new AtomicReference<>();
-        onView(target).check((v,e)->{if(e!=null)throw e;ref.set(v.getRootView());});
-        CountDownLatch latch=new CountDownLatch(1);
-        INS.runOnMainSync(()->{
-            View root=ref.get();assertNotNull(root);assertTrue(root.isAttachedToWindow()&&root.hasWindowFocus()&&root.isHardwareAccelerated());
-            var observer=root.getViewTreeObserver();assertTrue(observer.isAlive());
-            observer.registerFrameCommitCallback(latch::countDown);root.invalidate();root.postInvalidateOnAnimation();
+        focusedFrame(()->{
+            AtomicReference<View> ref=new AtomicReference<>();
+            try {
+                onView(target).check((v,e)->{
+                    if(e!=null)throw e;
+                    if(isDisplayed().matches(v)&&v.isEnabled())ref.set(v.getRootView());
+                });
+            } catch(androidx.test.espresso.NoMatchingViewException e){return null;}
+            return ref.get();
         });
-        assertTrue("M04 native frame not committed",latch.await(10,TimeUnit.SECONDS));INS.waitForIdleSync();
     }
     private void measure(String name,Action action,Matcher<View> ready,boolean scroll) throws Exception {
         phase="MEASURE_"+name.toUpperCase(java.util.Locale.ROOT).replace('-','_');

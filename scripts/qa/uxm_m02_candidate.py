@@ -3,14 +3,16 @@
 Hosted capture only. Never treat a synthetic scope callback as physical acceptance.
 """
 from __future__ import annotations
+
 import argparse
 from pathlib import Path
+
 import native_smoke as n
 import uxm_calibration as c
 import uxm_full_calibration as full
 import uxm_m02_legacy as legacy
+from qualification import git, require
 from uxm_m01_baseline import apk_pair
-from qualification import require, git
 
 ACQUISITION='4f70f7208201756b235916b99dac05efa8f536f8'
 TREE='954164562e64396bf5062c313596481b7a318ff5'
@@ -26,7 +28,7 @@ def predecessor(root):
     git(root,'merge-base','--is-ancestor',ACQUISITION,'HEAD')
     identity=c.obj(folder/'binding.json')['acquisition_identity']
     require(identity['source_sha']==ACQUISITION and identity['source_tree']==TREE and str(identity['run_id'])=='46900310416','M02 acquisition identity drift')
-    return legacy.verify(root,folder,identity)
+    return legacy.verify(root,folder,identity,frozen=True)
 
 
 def compare(row, ident, original):

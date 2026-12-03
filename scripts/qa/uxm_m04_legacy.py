@@ -16,11 +16,16 @@ import uxm_catalog_update_fixture as fixture
 import uxm_full_calibration as full
 from qualification import git, require, strict_json
 from uxm_m01_legacy import performance_proposal
+from uxm_m02_legacy import safe_failure_frames
 
 BASE = '1ad243e6fa2da988c00c1e86beb9e9f4b8dc0c69'
 TREE = 'b363641c5910e6a07871f94f82a06e93c118c5f3'
 SOURCE = 'scripts/qa/fixtures/UxmM04RepositoryBaselineTest.java'
 TEST = 'app/src/androidTest/java/com/mikeyphw/hooklab/qa/UxmM04RepositoryBaselineTest.java'
+VIEWPORT_TEST = 'app/src/androidTest/java/com/mikeyphw/hooklab/qa/UxmPlatformCalibrationTest.java'
+VIEWPORT_PIN = '1b7f0d33e4247d1c69ccabb873af84b7e02db2cb302897e3df675ea9041fe395'
+VIEWPORT_FRAME = b'phase="FULL_VIEWPORT_FRAME";frame(s);'
+VIEWPORT_REPAIR = b'phase="FULL_VIEWPORT_FRAME";UxmM04RepositoryBaselineTest.viewportFrame(s);'
 METHOD = 'com.mikeyphw.hooklab.qa.UxmM04RepositoryBaselineTest#predecessorRepositoryPerformance'
 SCHEMA = 'hooklab.uxm.m04-legacy-repository.v1'
 OUTPUT = 'm04-legacy-repository-performance.json'
@@ -46,6 +51,10 @@ def derive(root):
     require(TEST not in git(root, 'ls-tree', '-r', '--name-only', BASE).splitlines(), 'M04 test path collision')
     content = c.read(root/SOURCE)
     require(content.endswith(b'\n'), 'M04 fixture terminator')
+    viewport = git(root, 'show', BASE+':'+VIEWPORT_TEST, raw=True)
+    require(hashlib.sha256(viewport).hexdigest() == VIEWPORT_PIN and viewport.count(VIEWPORT_FRAME) == 1,
+            'M04 original viewport fixture drift')
+    replacements = {TEST: content, VIEWPORT_TEST: viewport.replace(VIEWPORT_FRAME, VIEWPORT_REPAIR, 1)}
     with tempfile.TemporaryDirectory() as tmp:
         env = {**os.environ, 'GIT_INDEX_FILE': str(Path(tmp)/'index'), 'GIT_NO_REPLACE_OBJECTS': '1',
                'GIT_CONFIG_NOSYSTEM': '1', 'GIT_AUTHOR_NAME': 'HookLab QA',
@@ -59,16 +68,19 @@ def derive(root):
             return p.stdout.decode().strip()
 
         run('read-tree', BASE)
-        blob = run('hash-object', '-w', '--stdin', data=content)
-        run('update-index', '--add', '--cacheinfo', '100644', blob, TEST)
+        for path, value in replacements.items():
+            blob = run('hash-object', '-w', '--stdin', data=value)
+            run('update-index', '--add', '--cacheinfo', '100644', blob, path)
         tree = run('write-tree')
         commit = run('-c', 'commit.gpgsign=false', 'commit-tree', tree, '-p', BASE,
                      data=b'M04 test-only predecessor repository and archive timing probe\n')
-    require(git(root, 'diff', '--name-only', BASE, commit) == TEST and
-            git(root, 'rev-parse', commit+'^') == BASE and git(root, 'show', commit+':'+TEST, raw=True) == content,
+    require(set(git(root, 'diff', '--name-only', BASE, commit).splitlines()) == set(replacements) and
+            git(root, 'rev-parse', commit+'^') == BASE and
+            all(git(root, 'show', commit+':'+path, raw=True) == value for path, value in replacements.items()),
             'M04 production predecessor drift')
     return {'base_sha': BASE, 'base_tree': TREE, 'probe_sha': commit, 'probe_tree': tree,
-            'probe_file_sha256': hashlib.sha256(content).hexdigest()}
+            'probe_file_sha256': hashlib.sha256(content).hexdigest(),
+            'viewport_file_sha256': hashlib.sha256(replacements[VIEWPORT_TEST]).hexdigest()}
 
 
 def hosted_source(root):
@@ -168,6 +180,10 @@ def capture(root, checkout, out):
     try:
         capture_impl(root, checkout, out, identity, source)
     except (ValueError, OSError, subprocess.SubprocessError) as failure:
+        if (out/'failure.json').is_file():
+            # The shared calibration helper writes structured, source-bound evidence.
+            # Retain it rather than replacing the only copy with a generic error.
+            (out/'failure.json').replace(out/'viewport-failure.json')
         c.write(out/'failure.json', {'schema': 'hooklab.uxm.m04-legacy-failure.v1', 'identity': identity,
                                      'predecessor': source, 'status': 'FAILED_NOT_ADMISSION', 'error_type': type(failure).__name__})
         raise
@@ -215,7 +231,9 @@ def capture_impl(root, checkout, out, identity, source):
         phases = set(re.findall(r'CALIBRATION_PHASE_([A-Z0-9_]{1,64})', p.stdout))
         allowed = {'SETUP'} | {'MEASURE_'+op.upper().replace('-', '_') for op in OPS}
         c.write(out/'instrumentation-failure.json', {'identity': identity, 'predecessor': source, 'method': METHOD,
-                 'returncode': p.returncode, 'phases': sorted(phases & allowed), 'status': 'FAILED_NOT_ADMISSION'})
+                 'returncode': p.returncode, 'phases': sorted(phases & allowed),
+                 'source_frames': safe_failure_frames(p.stdout, 'UxmM04RepositoryBaselineTest'),
+                 'status': 'FAILED_NOT_ADMISSION'})
         raise
     (out/'performance.json').write_bytes(full.pull(OUTPUT))
     after = full.display_snapshot(out, probe, app, test)

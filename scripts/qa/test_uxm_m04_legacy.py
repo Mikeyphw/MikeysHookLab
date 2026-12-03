@@ -25,7 +25,11 @@ class LegacyM04Tests(unittest.TestCase):
         source = m.derive(c.ROOT)
         self.assertEqual(source, m.derive(c.ROOT))
         self.assertEqual(git(c.ROOT, 'rev-parse', source['probe_sha']+'^'), m.BASE)
-        self.assertEqual(git(c.ROOT, 'diff', '--name-only', m.BASE, source['probe_sha']), m.TEST)
+        self.assertEqual(set(git(c.ROOT, 'diff', '--name-only', m.BASE, source['probe_sha']).splitlines()), {m.TEST, m.VIEWPORT_TEST})
+        viewport = git(c.ROOT, 'show', source['probe_sha']+':'+m.VIEWPORT_TEST, raw=True)
+        original = git(c.ROOT, 'show', m.BASE+':'+m.VIEWPORT_TEST, raw=True)
+        self.assertEqual(viewport.replace(m.VIEWPORT_REPAIR, m.VIEWPORT_FRAME, 1), original)
+        self.assertEqual(source['viewport_file_sha256'], __import__('hashlib').sha256(viewport).hexdigest())
         self.assertEqual(git(c.ROOT, 'show', source['probe_sha']+':'+m.TEST, raw=True), (c.ROOT/m.SOURCE).read_bytes())
 
     def test_hosted_only_and_existing_checkout_refusal(self):
@@ -40,6 +44,24 @@ class LegacyM04Tests(unittest.TestCase):
             out.mkdir()
             with patch.dict(os.environ, {'GITHUB_ACTIONS': 'true', 'RUNNER_OS': 'Linux'}), patch.object(m.n, 'expected_identity', return_value={}), self.assertRaisesRegex(ValueError, 'Existing predecessor checkout refused'):
                 m.prepare(c.ROOT, out)
+
+    def test_viewport_failure_keeps_exact_checkpoint(self):
+        source = m.derive(c.ROOT)
+        checkpoint = {'schema': 'hooklab.uxm.full-calibration-failure.v1',
+                      'reason': 'TEST_FAILED', 'source_sha': source['probe_sha'],
+                      'cause_checkpoint': {'phase': 'FULL_VIEWPORT_FRAME'}}
+        def fail_capture(root, checkout, out, identity, predecessor):
+            c.write(out/'failure.json', checkpoint)
+            raise ValueError('Full calibration instrumentation TEST_FAILED')
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)/'failed'
+            with patch.object(m.n, 'guard'), patch.object(m.n, 'expected_identity', return_value={}), \
+                    patch.object(m, 'hosted_source'), patch.object(m, 'capture_impl', side_effect=fail_capture), \
+                    self.assertRaisesRegex(ValueError, 'TEST_FAILED'):
+                m.capture(c.ROOT, out, out)
+            self.assertEqual(c.obj(out/'viewport-failure.json'), checkpoint)
+            self.assertEqual(c.obj(out/'failure.json')['status'], 'FAILED_NOT_ADMISSION')
+            self.assertFalse((out/'binding.json').exists())
 
     def test_real_fixture_signatures_and_negative_controls(self):
         self.assertEqual(set(self.hashes), set(m.FIXTURE_FILES))
