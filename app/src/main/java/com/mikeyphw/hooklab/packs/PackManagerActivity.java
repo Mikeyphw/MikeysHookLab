@@ -95,6 +95,7 @@ public final class PackManagerActivity extends AppCompatActivity {
     private final Runnable configurationObserver=this::onConfigurationChanged;
     private ModuleUiProvider importedProvider;private View importedView;private Button importedClose;private boolean importedResumed,activityResumed;
     private boolean visible;
+    private androidx.appcompat.app.AlertDialog distributionDialog;
     private ModuleConfig.ProfileDocument<?,?> restoredDraft;
     private String restoredBase="",restoredProfile="";
     public static Intent moduleIntent(Context context,String module){return new Intent(context,PackManagerActivity.class).setAction(ACTION_MODULE).putExtra(EXTRA_MODULE,module).putExtra(EXTRA_TAB,1);}
@@ -142,7 +143,7 @@ public final class PackManagerActivity extends AppCompatActivity {
         refresh();
     }
     @Override protected void onStart(){super.onStart();visible=true;hookControls.start();app.addDiagnosticObserver(diagnosticObserver);app.addObserver(configurationObserver);if(latest!=null&&!busy)refresh();}
-    @Override protected void onStop(){visible=false;hookControls.stop();destroyImported();if(provider!=null)provider.pause();app.removeDiagnosticObserver(diagnosticObserver);app.removeObserver(configurationObserver);super.onStop();}
+    @Override protected void onStop(){visible=false;hookControls.stop();if(distributionDialog!=null){distributionDialog.dismiss();distributionDialog=null;}destroyImported();if(provider!=null)provider.pause();app.removeDiagnosticObserver(diagnosticObserver);app.removeObserver(configurationObserver);super.onStop();}
     @Override protected void onResume(){super.onResume();activityResumed=true;if(provider!=null&&latest!=null&&canEdit(latest))provider.resume();if(latest!=null){updateDraftBar();maybeOpenOverride(latest);maybeConfigurationDocument();}}
     @Override protected void onPause(){activityResumed=false;destroyImported();if(provider!=null)provider.pause();updateDraftBar();super.onPause();}
     @Override protected void onDestroy(){hookControls.close();destroyImported();destroyProvider();super.onDestroy();}
@@ -201,16 +202,31 @@ public final class PackManagerActivity extends AppCompatActivity {
         }catch(Exception|LinkageError ignored){/* local inspection remains available; unavailable flags are unknown */}
         return new Model(catalog,state,generation,scope,enabled,locked,versions,configurations);
     },model->{render(model);Uri share=pendingShare;pendingShare=null;if(share!=null)previewPack(share);});}
-    private void publish(){confirm(R.string.pack_publish,R.string.pack_publish_prompt,()->execute(()->{
-        PackStore.State s=store.state();if("test".equals(s.channel())&&!debug())throw new IllegalStateException("test trust not allowed in release");return PackPublication.publish(store,new FrameworkPackRemote(app));
+    private void publish(){Model reviewed=latest;if(reviewed==null)return;confirmDistribution(R.string.pack_publish,getString(R.string.pack_publish_prompt),()->execute(()->{
+        if("test".equals(reviewed.local.channel())&&!debug())throw new IllegalStateException("test trust not allowed in release");return PackPublication.publishReviewed(store,new FrameworkPackRemote(app),reviewed.local.reviewDigest());
     },ignored->refresh()));}
     /** For destructive local selection changes, stop new migrated-hook loads before mutating the store. */
-    private void stopAndChange(Operation<Void> change){execute(()->{FrameworkPackRemote remote=new FrameworkPackRemote(app);PackPublication.stop(remote);change.run();return null;},ignored->refresh());}
+    private void stopAndChange(Model reviewed,Operation<Void> change){execute(()->{if(!store.state().reviewDigest().equals(reviewed.local.reviewDigest()))throw new IllegalArgumentException("stale review");FrameworkPackRemote remote=new FrameworkPackRemote(app);PackPublication.stop(remote);change.run();return null;},ignored->refresh());}
+    private void showDistribution(MaterialAlertDialogBuilder builder){if(distributionDialog!=null)distributionDialog.dismiss();var dialog=builder.create();distributionDialog=dialog;dialog.setOnDismissListener(d->{if(distributionDialog==dialog)distributionDialog=null;});dialog.show();}
+    private void confirmDistribution(int title,CharSequence message,Runnable yes){showDistribution(new MaterialAlertDialogBuilder(this).setTitle(title).setMessage(message).setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok,(d,w)->{if(visible&&alive()&&!busy)yes.run();}));}
+    private String archiveDetails(PackStore.PackMetadata p){return getString(R.string.mod03_archive,p.version,p.channel,p.archiveSha256)+"\n"+getString(R.string.mod03_provenance,p.signer,p.sourceSha,p.sourceTree,p.runId,p.runAttempt,p.settingsSchema);}
+    private void versionHistory(Model m,HookSdk.ModuleDescriptor module){PackStore.PackMetadata current=m.catalog.current.get(module.id),previous=m.catalog.previous.get(module.id);String message=getString(R.string.mod03_current_archive)+"\n"+(current==null?getString(R.string.mod03_builtin):archiveDetails(current))+"\n\n"+getString(R.string.mod03_previous_archive)+"\n"+(previous==null?getString(R.string.uxm04_no_previous):archiveDetails(previous));
+        MaterialAlertDialogBuilder builder=new MaterialAlertDialogBuilder(this).setTitle(R.string.uxm04_version_history).setMessage(message).setNegativeButton(android.R.string.cancel,null);
+        if(previous!=null&&current!=null)builder.setPositiveButton(R.string.pack_rollback,(d,w)->confirmDistribution(R.string.pack_rollback,getString(R.string.uxm04_rollback_review,current.version,previous.version)+"\n\n"+getString(R.string.pack_rollback_prompt)+"\n"+previous.archiveSha256,()->execute(()->{store.rollbackReviewed(module.id,m.local.reviewDigest());return null;},ignored->refresh())));
+        showDistribution(builder);
+    }
+    private void publisherReview(Model m,HookSdk.ModuleDescriptor module){byte[] key=m.local.key();String message;String fingerprint=null;try{if(key!=null)fingerprint=HookPack.signerFingerprint(key);}catch(Exception failure){status.setText(R.string.pack_bad_key);return;}
+        PackStore.PackMetadata current=m.catalog.current.get(module.id);message=fingerprint==null?getString(R.string.uxm04_no_publisher):getString(R.string.pack_publisher,m.local.channel(),fingerprint);if(current!=null)message+="\n\n"+archiveDetails(current);
+        MaterialAlertDialogBuilder builder=new MaterialAlertDialogBuilder(this).setTitle(R.string.uxm04_publisher_signature).setMessage(message).setNegativeButton(android.R.string.cancel,null);
+        if(fingerprint==null){builder.setPositiveButton(R.string.pack_trust_personal,(d,w)->open(OPEN_PERSONAL));if(debug())builder.setNeutralButton(R.string.pack_trust_test,(d,w)->open(OPEN_TEST));}
+        else{String confirmed=fingerprint;builder.setPositiveButton(R.string.pack_import,(d,w)->open(OPEN_PACK)).setNeutralButton(R.string.pack_revoke,(d,w)->confirmDistribution(R.string.pack_revoke,getString(R.string.pack_revoke_prompt)+"\n"+confirmed,()->stopAndChange(m,()->{store.revokeReviewed(confirmed,m.local.reviewDigest());return null;})));}
+        showDistribution(builder);
+    }
     private void publisher(Model m){
         heading(getString(R.string.mod03_publisher));byte[] key=m.local.key();String fingerprint=null;
         if(key!=null){try{fingerprint=HookPack.signerFingerprint(key);}catch(Exception e){status.setText(R.string.pack_bad_key);return;}text(getString(R.string.pack_publisher,m.local.channel(),fingerprint));}
         if(key==null){action(R.string.pack_trust_personal,()->open(OPEN_PERSONAL));if(debug())action(R.string.pack_trust_test,()->open(OPEN_TEST));}
-        else{String confirmed=fingerprint;action(R.string.pack_import,()->open(OPEN_PACK));action(R.string.pack_revoke,()->confirm(R.string.pack_revoke,R.string.pack_revoke_prompt,()->stopAndChange(()->{store.revoke(confirmed);return null;})));}
+        else{String confirmed=fingerprint;action(R.string.pack_import,()->open(OPEN_PACK));action(R.string.pack_revoke,()->confirmDistribution(R.string.pack_revoke,getString(R.string.pack_revoke_prompt)+"\n"+confirmed,()->stopAndChange(m,()->{store.revokeReviewed(confirmed,m.local.reviewDigest());return null;})));}
     }
     private void metadata(PackStore.PackMetadata p){text(getString(R.string.mod03_archive,p.version,p.channel,p.archiveSha256));text(getString(R.string.mod03_provenance,p.signer,p.sourceSha,p.sourceTree,p.runId,p.runAttempt,p.settingsSchema));}
     private String hookState(Model m,HookSdk.HookDescriptor hook){
@@ -246,8 +262,8 @@ public final class PackManagerActivity extends AppCompatActivity {
     private void selectionControls(Model m,HookSdk.ModuleDescriptor module){
         for(HookSdk.HookDescriptor h:CatalogHolder.INSTANCE.descriptors(module.id))if(m.catalog.current.containsKey(module.id)&&PackPolicy.hooks().containsKey(h.id)){
             heading(h.title);text(hookState(m,h));
-            action(R.string.pack_select,()->confirm(R.string.pack_select,R.string.pack_select_prompt,()->execute(()->{FrameworkPackRemote r=new FrameworkPackRemote(app);store.select(h.id,r.scope().contains(h.packageName));return null;},ignored->refresh())));
-            action(R.string.pack_disable,()->confirm(R.string.pack_disable,R.string.pack_disable_prompt,()->stopAndChange(()->{store.disable(h.id);return null;})));
+            action(R.string.pack_select,()->confirmDistribution(R.string.pack_select,getString(R.string.pack_select_prompt)+"\n"+h.title+"\n"+m.catalog.current.get(module.id).archiveSha256,()->execute(()->{FrameworkPackRemote r=new FrameworkPackRemote(app);store.selectReviewed(h.id,r.scope().contains(h.packageName),m.local.reviewDigest());return null;},ignored->refresh())));
+            action(R.string.pack_disable,()->confirmDistribution(R.string.pack_disable,getString(R.string.pack_disable_prompt)+"\n"+h.title,()->stopAndChange(m,()->{store.disableReviewed(h.id,m.local.reviewDigest());return null;})));
         }
     }
     private void renderHeader(Model m,HookSdk.ModuleDescriptor module){
@@ -481,10 +497,11 @@ public final class PackManagerActivity extends AppCompatActivity {
             switch(tab){case 0:apps(m,module);break;
                 case 1:hooks(m,module);if(ModuleConfig.MODULE.equals(module.id)||ChatGptConfig.MODULE.equals(module.id)){text(getString(R.string.mod03_config_caution));configuration(m);}else text(getString(R.string.uxm02_no_configuration));customUi(m,module);controls.addView(WorkspaceUi.notice(this,getString(R.string.mod03_restart)));break;
                 case 2:logs(m,module);break;
-                case 3:text(module.description);if(current!=null){heading(getString(R.string.mod03_current_archive));metadata(current);}else text(getString(R.string.mod03_builtin));
-                    if(previous!=null){heading(getString(R.string.mod03_previous_archive));metadata(previous);action(R.string.pack_rollback,()->confirm(R.string.pack_rollback,R.string.pack_rollback_prompt,()->execute(()->{store.rollback(module.id);return null;},ignored->refresh())));}
-                    if(current!=null)action(R.string.pack_remove,()->confirm(R.string.pack_remove,R.string.pack_remove_prompt,()->stopAndChange(()->{store.remove(module.id);return null;})));
-                    selectionControls(m,module);publisher(m);
+                case 3:text(module.description);heading(getString(R.string.uxm04_selected));text(current==null?getString(R.string.mod03_builtin):getString(R.string.mod03_selected_version,current.version)+" · "+current.channel);
+                    action(R.string.uxm04_version_history,()->versionHistory(m,module));action(R.string.uxm04_publisher_signature,()->publisherReview(m,module));
+                    heading(getString(R.string.uxm04_recovery));
+                    if(current!=null){String pin=m.local.pins().get(module.id);action(pin==null?R.string.mod04_pin:R.string.mod04_unpin,()->confirmDistribution(pin==null?R.string.mod04_pin:R.string.mod04_unpin,getString(R.string.mod04_module,module.id,current.version,pin==null?"-":pin),()->execute(()->{store.pin(module.id,pin==null,m.local.reviewDigest());return null;},ignored->refresh())));action(R.string.pack_remove,()->confirmDistribution(R.string.pack_remove,getString(R.string.pack_remove_prompt)+"\n"+current.archiveSha256,()->stopAndChange(m,()->{store.removeReviewed(module.id,m.local.reviewDigest());return null;})));}
+                    selectionControls(m,module);controls.addView(WorkspaceUi.notice(this,getString(R.string.mod03_restart)));
                     LinearLayout technical=WorkspaceUi.column(this);technical.addView(WorkspaceUi.label(this,module.id,13,true));for(HookSdk.HookDescriptor h:CatalogHolder.INSTANCE.descriptors(module.id))technical.addView(WorkspaceUi.label(this,h.id,13,true));technical.setVisibility(View.GONE);action(R.string.uxm02_technical,()->technical.setVisibility(technical.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));controls.addView(technical);break;
                 default:throw new IllegalStateException("module tab");
             }
@@ -492,7 +509,7 @@ public final class PackManagerActivity extends AppCompatActivity {
         action(R.string.pack_refresh,this::refresh);if(module!=null)action(R.string.mod03_all_modules,()->{startActivity(MainActivity.modulesIntent(this));finish();});
         action(R.string.pack_publish,this::publish);
         action(R.string.mod04_title,()->startActivity(new Intent(this,RepositoryActivity.class)));
-        action(R.string.pack_safe,()->confirm(R.string.pack_safe,R.string.pack_safe_prompt,()->execute(()->{PackPublication.stop(new FrameworkPackRemote(app));return null;},ignored->refresh())));
+        action(R.string.pack_safe,()->confirmDistribution(R.string.pack_safe,getString(R.string.pack_safe_prompt),()->execute(()->{PackPublication.stop(new FrameworkPackRemote(app));return null;},ignored->refresh())));
         updateDraftBar();maybeOpenOverride(m);maybeConfigurationDocument();
     }
 }

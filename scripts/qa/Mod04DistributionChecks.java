@@ -1,5 +1,8 @@
 import com.mikeyphw.hooklab.runtime.distribution.DistributionIndex;
 import com.mikeyphw.hooklab.runtime.pack.PackStore;
+import com.mikeyphw.hooklab.runtime.pack.PackPublication;
+import com.mikeyphw.hooklab.runtime.pack.PackSnapshot;
+import com.mikeyphw.hooklab.packs.RepositoryPresentation;
 import com.mikeyphw.hooklab.runtime.pack.HookPack;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -68,6 +71,28 @@ public final class Mod04DistributionChecks {
         String reviewed=store.state().reviewDigest();store.pin("chatgpt",true,reviewed);Map<String,byte[]> newer=new TreeMap<>();for(DistributionIndex.Entry e:next.entries)if(e.module.equals("chatgpt")&&e.version.equals("1.2.1"))newer.put(e.sha256,bytes(inputs.resolve(e.sha256+".hookpack")));
         refused(()->store.installBatch(newer,store.state().reviewDigest()));store.pin("chatgpt",false,store.state().reviewDigest());String before=store.state().reviewDigest();Map<String,byte[]> invalid=new TreeMap<>(newer);invalid.put("f".repeat(64),new byte[]{1,2,3});refused(()->store.installBatch(invalid,before));check(before.equals(store.state().reviewDigest()));
         store.installBatch(newer,before);check(store.catalog().current.get("chatgpt").version.equals("1.2.1"));store.rollback("chatgpt");check(store.catalog().current.get("chatgpt").version.equals("1.2.0"));check(store.state().modes().values().stream().noneMatch("pack"::equals));
+        check(RepositoryPresentation.matches("ChatGPT Chat tools","  cHaTgPt ",false,false));
+        check(RepositoryPresentation.matches("ChatGPT Chat tools","TOOLS",true,true));
+        check(!RepositoryPresentation.matches("WordMaster","chatgpt",false,true));
+        check(!RepositoryPresentation.matches("ChatGPT","",true,false));
+        String stale=store.state().reviewDigest();store.pin("chatgpt",true,stale);String pinned=store.state().reviewDigest();
+        refused(()->store.rollbackReviewed("chatgpt",stale));refused(()->store.removeReviewed("chatgpt",stale));
+        String hook="chatgpt.codeblock.copy.probe";refused(()->store.selectReviewed(hook,true,stale));refused(()->store.disableReviewed(hook,stale));
+        refused(()->store.revokeReviewed(HookPack.signerFingerprint(key),stale));
+        PackPublication.Remote untouched=new PackPublication.Remote(){
+            public Map<String,?> state(){throw new AssertionError("stale review remote read");}
+            public java.util.Set<String> scope(){throw new AssertionError("stale review remote scope");}
+            public void write(String name,byte[] data){throw new AssertionError("stale review remote write");}
+            public byte[] read(String name){throw new AssertionError("stale review remote read");}
+            public void commit(PackSnapshot snapshot){throw new AssertionError("stale review remote commit");}
+            public void safeMode(){throw new AssertionError("stale review remote stop");}
+        };
+        refused(()->PackPublication.publishReviewed(store,untouched,stale));check(pinned.equals(store.state().reviewDigest()));
+        store.pin("chatgpt",false,pinned);String current=store.state().reviewDigest();
+        check(current.equals(stale));store.rollbackReviewed("chatgpt",current);check(store.catalog().current.get("chatgpt").version.equals("1.2.1"));
+        String changedReview=store.state().reviewDigest();refused(()->store.rollbackReviewed("chatgpt",current));
+        store.rollbackReviewed("chatgpt",changedReview);check(store.state().reviewDigest().equals(current));
+        refused(()->store.selectReviewed(hook,false,current));check(store.state().reviewDigest().equals(current));
         network(first,key,args[3],Path.of(args[9]).resolve("cache"),inputs);
         System.out.println("MOD04_DISTRIBUTION_FIXTURE_PASS");
     }

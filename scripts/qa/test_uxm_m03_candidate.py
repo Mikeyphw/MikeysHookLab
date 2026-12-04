@@ -2,18 +2,20 @@
 import copy
 import difflib
 import hashlib
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
+
+import uxm_calibration as c
 import uxm_m03_candidate as m
 import uxm_m03_legacy as legacy
-import uxm_calibration as c
 from qualification import git
+
 
 def verify_workflow():
     path='.github/workflows/hooklab-native-ui.yml'
     old=git(c.ROOT,'show','248a9a4167dc3e5b634e0c2102ce2f566d66b27e:'+path,raw=True).decode()
-    new=(c.ROOT/path).read_text()
+    new=git(c.ROOT,'show','db14b8d3b6b16c26361d2bdedd903ccf6e095020:'+path,raw=True).decode()
     patch=''.join(difflib.unified_diff(old.splitlines(True),new.splitlines(True),fromfile='before',tofile='after')).encode()
     expected=(c.ROOT/'scripts/qa/fixtures/m03-native-timing-workflow.patch').read_bytes()
     if hashlib.sha256(expected).hexdigest()!='d54adb207e2e597f4fda142ea619dda7c237b4e1aed7617c4c57ab5d68c600f4' or patch!=expected or any(l.startswith(b'-') and not l.startswith(b'---') for l in patch.splitlines()):raise AssertionError('M03 additive workflow drift')

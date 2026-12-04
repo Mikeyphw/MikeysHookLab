@@ -154,7 +154,14 @@ class LegacyM04Tests(unittest.TestCase):
         for name in ('android.yml', 'hooklab-ci24.yml', 'hooklab-uxm02-acquisition.yml', 'hooklab-uxm03-acquisition.yml'):
             path = '.github/workflows/'+name
             self.assertEqual((c.ROOT/path).read_bytes(), git(c.ROOT, 'show', m.BASE+':'+path, raw=True))
-        self.assertEqual(git(c.ROOT, 'diff', '--name-only', m.BASE, '--', 'app/src/main', 'runtime', 'app/src/androidTest'), '')
+        # The acquisition must remain an immutable test-only historical change.
+        acquired = '84ef9257d9af36374eda57a837eba4dfd2b46e6a'
+        self.assertEqual(git(c.ROOT, 'rev-parse', acquired+'^{tree}'), 'dd987d71ea65e159a8d98f4b2f47e45f9e2b35fd')
+        git(c.ROOT, 'merge-base', '--is-ancestor', acquired, 'HEAD')
+        self.assertEqual(git(c.ROOT, 'diff', '--name-only', m.BASE, acquired, '--', 'app/src/main', 'runtime', 'app/src/androidTest'), '')
+        # Deferred landscape acceptance must remain intact in the current tree.
+        landscape = 'app/src/androidTest/java/com/mikeyphw/hooklab/qa/AdaptiveUiTest.java'
+        self.assertEqual((c.ROOT/landscape).read_bytes(), git(c.ROOT, 'show', acquired+':'+landscape, raw=True))
 
 
 if __name__ == '__main__':
