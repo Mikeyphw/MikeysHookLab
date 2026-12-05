@@ -208,7 +208,7 @@ public final class UxmPlatformCalibrationTest {
             phase="FULL_VIEWPORT_LAUNCH";
             try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
                 phase="FULL_VIEWPORT_ORIENTATION_READY";awaitCalibrationOrientation(s,rotation,null);
-                phase="FULL_VIEWPORT_FRAME";frame(s);
+                phase="FULL_VIEWPORT_FRAME";UxmM04RepositoryCandidateTest.viewportFrame(s);
                 phase="FULL_VIEWPORT_CAPTURE";Bitmap b=ins.getUiAutomation().takeScreenshot();assertNotNull(b);
                 try{
                     JSONObject[] result={null};s.onActivity(a->{try{result[0]=viewportEvidence(a.getWindow().getDecorView(),b);

@@ -63,7 +63,7 @@ class FullInstrumentationTests(unittest.TestCase):
         for method,launch,ready in [('fullViewportWitness','FULL_VIEWPORT_LAUNCH','FULL_VIEWPORT_ORIENTATION_READY'),('captureFullComposition','FULL_COMPOSITION_LAUNCH','FULL_COMPOSITION_ORIENTATION_READY')]:
             body=java[java.index('void '+method+'('):]
             self.assertLess(body.index('prepareCalibrationOrientation(rotation)'),body.index('phase="'+launch+'"'))
-            self.assertLess(body.index('phase="'+ready+'"'),body.index('frame(s)'))
+            self.assertLess(body.index('phase="'+ready+'"'),body.index('UxmM04RepositoryCandidateTest.viewportFrame(s)' if method=='fullViewportWitness' else 'frame(s)'))
         journey=(source/'UxmJourneyTest.java').read_text().split('void admittedJourney()',1)[1]
         self.assertLess(journey.index('prepareCalibrationOrientation(rotation)'),journey.index('ActivityScenario.launch'))
         self.assertLess(journey.index('awaitCalibrationOrientation'),journey.index('execute(s,'))

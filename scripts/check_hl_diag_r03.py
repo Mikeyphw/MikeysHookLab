@@ -14,7 +14,10 @@ assert all(v in service for v in ('extends RootService','Binder.getCallingUid()!
 assert all(v in worker for v in ('Shell::getShell','shell.isRoot()','RootService.bindOrTask(intent,callbackExecutor,this)','shell.execTask(observed)','RootService.unbind(this)','STARTUP_UNCERTAIN.set(true)','connection.ready.await()','binder.linkToDeath','binder.unlinkToDeath','finally {connection.close();ACTIVE.set(false);}','ROOT_PLATFORM_RESULT='))
 assert worker.index('Shell::getShell')<worker.index('connection.prepare(intent,mainExecutor)')<worker.index('shell.execTask(observed)')<worker.index('connection.ready.await()')<worker.index('inspectBinder(binder)')
 assert all(v in worker for v in ('ROOT_PLATFORM_AUTH_TIMEOUT','ROOT_PLATFORM_BIND_SETUP_TIMEOUT','ROOT_PLATFORM_LAUNCH_TIMEOUT','ROOT_PLATFORM_SERVICE_BIND_TIMEOUT','ROOT_PLATFORM_IPC_TIMEOUT','ROOT_PLATFORM_STAGE='))
-assert 'rootInspect.setOnClickListener(v -> new androidx.appcompat.app.AlertDialog.Builder(this)' in ui and 'setPositiveButton(R.string.root_platform_start,(dialog,which) -> inspectRootPlatform())' in ui
+assert 'rootInspect.setOnClickListener(v -> RemainingSurfaceUi.review(new MaterialAlertDialogBuilder(this)' in ui
+review=ui.split('rootInspect.setOnClickListener(',1)[1].split('setNine.setOnClickListener(',1)[0]
+assert 'setNegativeButton(android.R.string.cancel,null)' in review and 'setPositiveButton(R.string.root_platform_start,(dialog,which) -> inspectRootPlatform())' in review
+assert review.count('inspectRootPlatform()')==1 and '.create()))' in review
 assert 'MccManualOperation.shared().start(true,() -> com.mikeyphw.hooklab.root.RootPlatform.inspect(appContext))' in ui
 assert ui.count('RootPlatform.inspect(')==1 and 'rootInspect.setEnabled(!active)' in ui
 for bad in ('nsenter','FLAG_MOUNT_MASTER','setenforce','/data/user/','/data/data/','DiamondBalance','ProcessBuilder(','Runtime.getRuntime(','CATEGORY_DAEMON_MODE','RootService.stop(','Shell.cmd('):

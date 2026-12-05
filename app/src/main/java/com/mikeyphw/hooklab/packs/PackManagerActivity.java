@@ -12,9 +12,9 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
-import com.google.android.material.color.DynamicColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.mikeyphw.hooklab.ui.FlatUi;
+import com.mikeyphw.hooklab.ui.RemainingSurfaceUi;
 import com.mikeyphw.hooklab.ui.WorkspaceUi;
 import com.mikeyphw.hooklab.ui.WorkspaceHookControls;
 import com.mikeyphw.hooklab.ui.MainActivity;
@@ -116,7 +116,7 @@ public final class PackManagerActivity extends AppCompatActivity {
         SharedPreferences appearance=getSharedPreferences("appearance",MODE_PRIVATE);int night=appearance.getInt("night",AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
         boolean amoled=night==100;if(amoled){setTheme(R.style.Theme_HookLab_Amoled);night=AppCompatDelegate.MODE_NIGHT_YES;}
         getDelegate().setLocalNightMode(night);super.onCreate(saved);
-        if(Build.VERSION.SDK_INT>=31&&!amoled&&appearance.getBoolean("dynamicColors",true))try{DynamicColors.applyToActivityIfAvailable(this);}catch(RuntimeException ignored){}
+        RemainingSurfaceUi.palette(this,appearance);
         app=(HookLabApp)getApplication();store=new PackStore(getFilesDir().toPath().resolve("hookpacks"));hookControls=new WorkspaceHookControls(app);drafts=new ConfigurationDraftStore(getFilesDir().toPath().resolve("configuration-drafts"));
         if(saved!=null){String imported=saved.getString("pendingConfigurationImport","");if(!imported.isEmpty())pendingConfigurationImport=Uri.parse(imported);String exported=saved.getString("pendingConfigurationExport","");if(!exported.isEmpty())pendingConfigurationExport=Uri.parse(exported);String id=saved.getString(EXTRA_MODULE,"");if(descriptor(id)!=null)moduleId=id;tab=Math.max(0,Math.min(3,saved.getInt("tab",1)));try{String draft=saved.getString("configDraft","");if(!draft.isEmpty()){restoredDraft=ModuleConfig.parseDocument(draft.getBytes(StandardCharsets.UTF_8));restoredBase=saved.getString("configBase","");restoredProfile=saved.getString("configProfile","");}String export=saved.getString("exportDraft","");if(!export.isEmpty())exportDraft=ModuleConfig.parseDocument(export.getBytes(StandardCharsets.UTF_8));}catch(RuntimeException ignored){restoredDraft=null;exportDraft=null;}}
         else if(ACTION_MODULE.equals(getIntent().getAction()))try{String id=getIntent().getStringExtra(EXTRA_MODULE);if(descriptor(id)!=null){moduleId=id;int requested=getIntent().getIntExtra(EXTRA_TAB,1);tab=requested>=0&&requested<=3?requested:1;}}catch(RuntimeException ignored){}
@@ -126,7 +126,8 @@ public final class PackManagerActivity extends AppCompatActivity {
         toolbar=new MaterialToolbar(this);FlatUi.toolbar(toolbar);toolbar.setTitle(R.string.pack_title);root.addView(toolbar,new LinearLayout.LayoutParams(-1,-2));
         hero=WorkspaceUi.column(this);root.addView(hero,new LinearLayout.LayoutParams(-1,-2));
         tabStrip=new HorizontalScrollView(this);tabStrip.setHorizontalScrollBarEnabled(false);tabStrip.setFillViewport(true);tabs=new LinearLayout(this);tabs.setOrientation(LinearLayout.HORIZONTAL);tabStrip.addView(tabs,new android.widget.FrameLayout.LayoutParams(-2,-2));root.addView(tabStrip,new LinearLayout.LayoutParams(-1,-2));hero.setVisibility(View.GONE);tabStrip.setVisibility(View.GONE);
-        ScrollView scroll=new ScrollView(this);workspaceScroll=scroll;scroll.setFillViewport(true);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);int pad=dp(16);body.setPadding(pad,pad,pad,pad);scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        ScrollView scroll=new ScrollView(this);workspaceScroll=scroll;scroll.setFillViewport(true);LinearLayout body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);int pad=dp(moduleId.isEmpty()?com.mikeyphw.hooklab.ui.UiLayoutPolicy.contentInsetDp(getResources().getConfiguration().screenWidthDp):16);body.setPadding(pad,pad,pad,pad);scroll.addView(body);
+        if(moduleId.isEmpty()){com.mikeyphw.hooklab.ui.AdaptiveContentFrame center=new com.mikeyphw.hooklab.ui.AdaptiveContentFrame(this,com.mikeyphw.hooklab.ui.UiLayoutPolicy.MAX_CONTENT_WIDTH_DP);center.addView(scroll,new android.widget.FrameLayout.LayoutParams(-1,-1));root.addView(center,new LinearLayout.LayoutParams(-1,0,1));}else root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         status=new TextView(this);status.setText(R.string.pack_reading);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);body.addView(status);
         controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);body.addView(controls);
         draftBar=WorkspaceUi.column(this);draftBar.setPadding(pad,dp(4),pad,dp(4));draftBar.setVisibility(View.GONE);draftStatus=WorkspaceUi.label(this,"",13,false);draftStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);draftBar.addView(draftStatus);
@@ -134,8 +135,8 @@ public final class PackManagerActivity extends AppCompatActivity {
         reviewButton=new MaterialButton(this);FlatUi.button((MaterialButton)reviewButton);reviewButton.setText(R.string.uxm03_review);reviewButton.setOnClickListener(v->reviewDraft());
         discardButton=new MaterialButton(this);FlatUi.button((MaterialButton)discardButton);discardButton.setText(R.string.uxm03_discard);discardButton.setOnClickListener(v->discardDraft());
         reviewActions.addView(discardButton,new LinearLayout.LayoutParams(0,-2,1));reviewActions.addView(reviewButton,new LinearLayout.LayoutParams(0,-2,1));draftBar.addView(reviewActions);root.addView(draftBar,new LinearLayout.LayoutParams(-1,-2));setContentView(root);
-        WindowCompat.setDecorFitsSystemWindows(getWindow(),false);
-        ViewCompat.setOnApplyWindowInsetsListener(root,(view,insets)->{Insets safe=insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars()|WindowInsetsCompat.Type.displayCutout());view.setPadding(safe.left,safe.top,safe.right,safe.bottom);return WindowInsetsCompat.CONSUMED;});ViewCompat.requestApplyInsets(root);
+        if(moduleId.isEmpty())RemainingSurfaceUi.insets(this,root);else {WindowCompat.setDecorFitsSystemWindows(getWindow(),false);
+        ViewCompat.setOnApplyWindowInsetsListener(root,(view,insets)->{Insets safe=insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars()|WindowInsetsCompat.Type.displayCutout());view.setPadding(safe.left,safe.top,safe.right,safe.bottom);return WindowInsetsCompat.CONSUMED;});ViewCompat.requestApplyInsets(root);}
         // Exported share entry only stages a preview; no trust, install, publish, or activation on arrival.
         if(saved==null&&Intent.ACTION_SEND.equals(getIntent().getAction())){
             if("application/vnd.hooklab.pack".equals(getIntent().getType()))pendingShare=getIntent().getParcelableExtra(Intent.EXTRA_STREAM);

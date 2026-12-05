@@ -85,7 +85,9 @@ public final class MainActivity extends AppCompatActivity {
     private boolean diagnosticRoute(int route){return diagnosticRoot(route)||route==HEALTH_REPORT||route==EVENT_REPORT;}
     private final Runnable diagnosticObserver=()->{
         if(!isFinishing()&&!isDestroyed()&&(diagnosticRoute(page)||page==HOME)){
-            int previous=scroll.getScrollY();render();scroll.post(()->scroll.scrollTo(0,previous));
+            int previous=scroll.getScrollY();int target=page;
+            if(page==DIAGNOSTICS&&diagnosticRows!=null)renderDiagnosticRows();else render();
+            scroll.post(()->{if(page==target)scroll.scrollTo(0,previous);});
         }
     };
     private String selectedGroupId;
@@ -136,8 +138,10 @@ public final class MainActivity extends AppCompatActivity {
     private boolean staticFocusRoute(){return page==SETTINGS||page==ABOUT||page==HELP||page==PRIVACY;}
     private String staticFocusKey(){
         View current=body==null?null:body.findFocus();
-        if(!staticFocusRoute()||current==null||!(current.getTag() instanceof String))return null;
-        String tag=(String)current.getTag();return tag.matches("r04:action:[0-9]+")?tag:null;
+        if(current==null||!(current.getTag() instanceof String))return null;
+        String tag=(String)current.getTag();
+        if(staticFocusRoute()&&tag.matches("r04:action:[0-9]+"))return tag;
+        return (page==SCOPE||page==HEALTH)&&tag.startsWith("uxm05:")?tag:null;
     }
     private View uniqueFocusTarget(View node,String key){
         java.util.List<View> matches=new java.util.ArrayList<>();collectFocusTargets(node,key,matches);
@@ -148,7 +152,7 @@ public final class MainActivity extends AppCompatActivity {
         if(node instanceof ViewGroup){ViewGroup group=(ViewGroup)node;for(int i=0;i<group.getChildCount();i++)collectFocusTargets(group.getChildAt(i),key,matches);}
     }
     private void restoreStaticFocus(String key,int target){
-        if(key==null||!staticFocusRoute())return;
+        if(key==null||!(staticFocusRoute()||page==SCOPE||page==HEALTH))return;
         scroll.post(()->{if(page==target&&!isFinishing()&&!isDestroyed()){View match=uniqueFocusTarget(body,key);if(match!=null)match.requestFocus();}});
     }
     private static final int MAX_RESTORED_SCROLL=1_000_000;
@@ -444,7 +448,10 @@ public final class MainActivity extends AppCompatActivity {
 
     // DX-01: SAF import/export only. Imported log lines are immediately normalized
     // into a bounded redacted in-memory store; no implicit log access or root.
-    private LinearLayout diagnosticRows;
+    private LinearLayout diagnosticRows,diagnosticEventRows;
+    private MaterialButton diagnosticFilter,diagnosticPrevious,diagnosticNext;
+    private TextView diagnosticCounts,diagnosticEmpty,diagnosticPageLabel;
+    private final java.util.LinkedHashMap<String,LinearLayout> diagnosticEventViews=new java.util.LinkedHashMap<>();
     private static final int DX01_PAGE_SIZE = 30;
     private final androidx.activity.result.ActivityResultLauncher<String[]> diagnosticImportLauncher =
             registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
@@ -457,12 +464,25 @@ public final class MainActivity extends AppCompatActivity {
     private static final int DX02_MAX_CHOICES=32;
     private final android.os.Handler captureDeadlineHandler =
             new android.os.Handler(android.os.Looper.getMainLooper());
+    private TextView captureElapsedStatus;
+    private MaterialButton captureImportAction,captureStopAction;
+    private void refreshCaptureActions(){
+        boolean available=!captureApp().captureImportRunning()&&!diagnosticState.pickerPending();
+        if(page==CAPTURE&&captureImportAction!=null)captureImportAction.setEnabled(available);
+        if(page==CAPTURE&&captureStopAction!=null)captureStopAction.setEnabled(!captureApp().captureImportRunning());
+    }
+    private CaptureSession captureStatusOwner;
     private final Runnable captureDeadlineRefresh = () -> {
         if(isFinishing()||isDestroyed())return;
         CaptureSession current=captureApp().capture();
         if(current!=null && current.expireIfNeeded(captureClock(),CaptureSession.latestOrdinal(diagnosticsStore()))!=CaptureSession.State.ACTIVE)captureApp().closeCapture();
-        if(page==CAPTURE)render();
-        else scheduleCaptureDeadline();
+        if(page==CAPTURE){
+            if(current!=null&&current==captureStatusOwner&&current.state()==CaptureSession.State.ACTIVE&&captureElapsedStatus!=null){
+                captureElapsedStatus.setText(getString(R.string.dx02_state,current.state().name(),current.source,current.elapsed(captureClock())/1000));
+                refreshCaptureActions();
+                scheduleCaptureDeadline();
+            }else render();
+        }else scheduleCaptureDeadline();
     };
     private void scheduleCaptureDeadline(){
         captureDeadlineHandler.removeCallbacks(captureDeadlineRefresh);
@@ -470,7 +490,8 @@ public final class MainActivity extends AppCompatActivity {
         if(active==null)return;
         long now=captureClock();
         if(active.expireIfNeeded(now,CaptureSession.latestOrdinal(diagnosticsStore()))!=CaptureSession.State.ACTIVE){captureApp().closeCapture();return;}
-        captureDeadlineHandler.postDelayed(captureDeadlineRefresh,Math.max(1,CaptureSession.MAX_DURATION_MS-active.elapsed(now)));
+        long remaining=Math.max(1,CaptureSession.MAX_DURATION_MS-active.elapsed(now));
+        captureDeadlineHandler.postDelayed(captureDeadlineRefresh,page==CAPTURE?Math.min(1000,remaining):remaining);
     }
     private final androidx.activity.result.ActivityResultLauncher<String> captureExportLauncher =
             registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip"),
@@ -602,11 +623,12 @@ public final class MainActivity extends AppCompatActivity {
         LinearLayout header=card(capture.targetHookId.isEmpty()?capture.targetPackage:capture.targetHookId,
                 getString(R.string.dx02_state,capture.state().name(),capture.source,
                         capture.elapsed(now)/1000));
+        captureElapsedStatus=(TextView)header.getChildAt(1);captureStatusOwner=capture;
         header.addView(text(capture.probeSummary(),13));
         header.addView(text(getString(R.string.dx02_metadata_only),14));
         scheduleCaptureDeadline();
         if(state==com.mikeyphw.hooklab.diagnostics.CaptureSession.State.ACTIVE){
-            button(header,R.string.dx02_import,v -> {
+            captureImportAction=button(header,R.string.dx02_import,v -> {
                 if(captureApp().captureImportRunning()){toast(R.string.dx02_import_pending);return;}
                 launchDiagnosticImport(capture.source,capture);
             });
@@ -618,12 +640,12 @@ public final class MainActivity extends AppCompatActivity {
                 com.mikeyphw.hooklab.diagnostics.CaptureSession.MarkerCode.APP_RESTARTED));
             button(header,R.string.dx02_mark_permission,v -> captureMarker(
                 com.mikeyphw.hooklab.diagnostics.CaptureSession.MarkerCode.PERMISSION_PROMPT));
-            MaterialButton stop=button(header,R.string.dx02_stop,v -> {
+            captureStopAction=button(header,R.string.dx02_stop,v -> {
                 if(captureApp().captureImportRunning()){toast(R.string.dx02_import_pending);return;}
                 capture.stop(captureClock(),com.mikeyphw.hooklab.diagnostics.CaptureSession.latestOrdinal(diagnosticsStore()));
                 captureApp().closeCapture();render();
             });
-            stop.setId(R.id.hooklab_capture_stop);stop.setEnabled(!captureApp().captureImportRunning());
+            captureStopAction.setId(R.id.hooklab_capture_stop);refreshCaptureActions();
             button(header,R.string.dx02_cancel,v ->
                 new androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle(R.string.dx02_cancel).setMessage(R.string.dx02_cancel_warning)
@@ -662,16 +684,16 @@ public final class MainActivity extends AppCompatActivity {
         if(diagnosticState.pickerPending()){toast(R.string.r01_picker_pending);return;}
         if(capture!=null && (capture!=captureApp().capture()||!capture.canImport(captureClock(),CaptureSession.latestOrdinal(diagnosticsStore()))
                 ||!captureApp().beginCaptureImport())){toast(R.string.dx02_import_pending);return;}
-        diagnosticState.pendingImport=new DiagnosticWorkspaceState.ImportRequest(source,capture);
+        diagnosticState.pendingImport=new DiagnosticWorkspaceState.ImportRequest(source,capture);refreshCaptureActions();
         try{diagnosticImportLauncher.launch(new String[]{"text/plain","application/octet-stream"});}
-        catch(RuntimeException failed){diagnosticState.pendingImport=null;if(capture!=null)captureApp().endCaptureImport();toast(R.string.dx01_import_failed);}
+        catch(RuntimeException failed){diagnosticState.pendingImport=null;if(capture!=null)captureApp().endCaptureImport();refreshCaptureActions();toast(R.string.dx01_import_failed);}
     }
     private void importDiagnosticDocument(android.net.Uri uri){
         final DiagnosticWorkspaceState.ImportRequest request=diagnosticState.pendingImport;
         diagnosticState.pendingImport=null;
         if(request==null){if(uri!=null)toast(R.string.r01_stale_request);return;}
         final CaptureSession current=request.capture;
-        if(uri==null){if(current!=null)captureApp().endCaptureImport();return;}
+        if(uri==null){if(current!=null)captureApp().endCaptureImport();refreshCaptureActions();return;}
         final HookLabApp app=captureApp();
         final DiagnosticTimeline store=diagnosticsStore();
         final android.content.ContentResolver resolver=getContentResolver();
@@ -771,27 +793,44 @@ public final class MainActivity extends AppCompatActivity {
     }
     private void renderDiagnosticRows(){
         if(diagnosticRows==null||page!=DIAGNOSTICS)return;
-        diagnosticRows.removeAllViews();DiagnosticTimeline store=diagnosticsStore();
+        DiagnosticTimeline store=diagnosticsStore();
         DiagnosticTimeline.Selection projection=store.select(diagnosticState.filter);
         List<DiagnosticTimeline.Event> visible=projection.events;
-        diagnosticRows.addView(text(getString(R.string.dx01_event_counts,visible.size(),projection.total,projection.dropped),14));
-        if(visible.isEmpty()){diagnosticState.pageIndex=0;diagnosticRows.addView(text(getString(R.string.dx01_no_imports),16));return;}
-        int pages=(visible.size()+DX01_PAGE_SIZE-1)/DX01_PAGE_SIZE;
+        diagnosticFilter.setText(getString(R.string.r01_filter_count,diagnosticState.filter.activeCount()));
+        diagnosticCounts.setText(getString(R.string.dx01_event_counts,visible.size(),projection.total,projection.dropped));
+        int pages=Math.max(1,(visible.size()+DX01_PAGE_SIZE-1)/DX01_PAGE_SIZE);
         diagnosticState.pageIndex=Math.max(0,Math.min(diagnosticState.pageIndex,pages-1));
         int begin=diagnosticState.pageIndex*DX01_PAGE_SIZE,end=Math.min(visible.size(),begin+DX01_PAGE_SIZE);
-        for(int i=begin;i<end;i++){
-            DiagnosticTimeline.Event e=visible.get(i);
-            compactDiagnosticRow(diagnosticRows,e.code,(e.timestamp.isEmpty()?getString(R.string.dx01_clock_unknown):e.timestamp)
-                +" · "+e.severity+" · "+e.source+" · "+getString(R.string.r01_import_qualifier),null,v->showDiagnosticDetail(e.id()));
+        java.util.LinkedHashSet<String> wanted=new java.util.LinkedHashSet<>();
+        for(int i=begin;i<end;i++)wanted.add(visible.get(i).id());
+        // A retained event's ID binds immutable redacted data. Never recycle its view for another event.
+        java.util.Iterator<java.util.Map.Entry<String,LinearLayout>> iterator=diagnosticEventViews.entrySet().iterator();
+        boolean lostFocus=false;
+        while(iterator.hasNext()){
+            java.util.Map.Entry<String,LinearLayout> entry=iterator.next();
+            if(!wanted.contains(entry.getKey())){lostFocus|=entry.getValue().hasFocus();diagnosticEventRows.removeView(entry.getValue());iterator.remove();}
         }
-        LinearLayout pagination=actionGroup();
-        MaterialButton previous=new MaterialButton(this);previous.setText(R.string.dx01_previous);FlatUi.button(previous);
-        previous.setEnabled(diagnosticState.pageIndex>0);previous.setOnClickListener(v->{diagnosticState.pageIndex--;renderDiagnosticRows();scroll.smoothScrollTo(0,0);});
-        addAction(pagination,previous);
-        pagination.addView(text(getString(R.string.r01_page,diagnosticState.pageIndex+1,pages),13));
-        MaterialButton next=new MaterialButton(this);next.setText(R.string.dx01_next);FlatUi.button(next);
-        next.setEnabled(diagnosticState.pageIndex<pages-1);next.setOnClickListener(v->{diagnosticState.pageIndex++;renderDiagnosticRows();scroll.smoothScrollTo(0,0);});
-        addAction(pagination,next);diagnosticRows.addView(pagination);
+        for(int i=begin;i<end;i++){
+            DiagnosticTimeline.Event e=visible.get(i);LinearLayout row=diagnosticEventViews.get(e.id());
+            if(row==null){row=compactDiagnosticRow(diagnosticEventRows,e.code,(e.timestamp.isEmpty()?getString(R.string.dx01_clock_unknown):e.timestamp)
+                +" · "+e.severity+" · "+e.source+" · "+getString(R.string.r01_import_qualifier),null,v->showDiagnosticDetail(e.id()));
+                row.setTag("uxm05:event:"+e.id());diagnosticEventViews.put(e.id(),row);}
+            int index=i-begin;if(diagnosticEventRows.indexOfChild(row)!=index){
+                // Only a moved row detaches. Its original action and identity remain bound.
+                boolean focused=row.hasFocus();diagnosticEventRows.removeView(row);diagnosticEventRows.addView(row,index);
+                if(focused)row.requestFocus();
+            }
+        }
+        diagnosticEmpty.setVisibility(visible.isEmpty()?View.VISIBLE:View.GONE);
+        diagnosticPageLabel.setText(getString(R.string.r01_page,diagnosticState.pageIndex+1,pages));
+        diagnosticPrevious.setEnabled(diagnosticState.pageIndex>0);diagnosticNext.setEnabled(diagnosticState.pageIndex<pages-1);
+        diagnosticPrevious.setVisibility(visible.isEmpty()?View.GONE:View.VISIBLE);diagnosticNext.setVisibility(visible.isEmpty()?View.GONE:View.VISIBLE);
+        diagnosticPageLabel.setVisibility(visible.isEmpty()?View.GONE:View.VISIBLE);
+        if(lostFocus)diagnosticFilter.requestFocus();
+    }
+    private void applyDiagnosticFilter(DiagnosticTimeline.Filter filter,String group){
+        diagnosticState.filter=filter;diagnosticState.groupId=group;diagnosticState.pageIndex=0;
+        renderDiagnosticRows();scroll.scrollTo(0,0);
     }
     private void diagnosticHeader(int current){
         heading(R.string.diagnostics);
@@ -799,7 +838,7 @@ public final class MainActivity extends AppCompatActivity {
         final int[] routes={DIAGNOSTICS,HEALTH,CAPTURE};final int[] labels={R.string.r01_timeline,R.string.r01_health,R.string.dx02_capture};
         for(int i=0;i<routes.length;i++){
             int route=routes[i];Chip chip=new Chip(this);chip.setId(route==CAPTURE?R.id.hooklab_capture_tab:View.generateViewId());chip.setText(labels[i]);
-            chip.setCheckable(true);FlatUi.chip(chip);tabs.addView(chip);chip.setChecked(current==route);
+            chip.setCheckable(true);FlatUi.chip(chip);chip.setChipMinHeight(dp(50));tabs.addView(chip);chip.setChecked(current==route);
             chip.setOnClickListener(v->goTo(route));
         }
         body.addView(tabs,new LinearLayout.LayoutParams(-1,-2));
@@ -825,7 +864,7 @@ public final class MainActivity extends AppCompatActivity {
     private void showDiagnosticFilters(){
         final DiagnosticTimeline.Filter initial=diagnosticState.filter.copy();
         com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
-        ScrollView sc=new ScrollView(this);LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(18),dp(16),dp(18),dp(24));sc.addView(panel);sheet.setContentView(sc);
+        ScrollView sc=new ScrollView(this);LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);int gutter=UiLayoutPolicy.contentInsetDp(getResources().getConfiguration().screenWidthDp);panel.setPadding(dp(gutter),dp(16),dp(gutter),dp(24));sc.setFillViewport(true);sc.addView(panel);sheet.setContentView(sc);
         TextView title=text(getString(R.string.r01_filters),20);FlatUi.sectionHeading(title);panel.addView(title);
         android.widget.EditText query=filterInput(panel,R.string.dx01_filter_search,initial.query);
         android.widget.EditText pkg=filterInput(panel,R.string.dx01_filter_package,initial.packageName);
@@ -846,16 +885,18 @@ public final class MainActivity extends AppCompatActivity {
             if(g>0){Set<String> members=new HashSet<>();for(TweakSpec spec:groups.get(g-1).members)members.add(spec.id);next.groupHooks=java.util.Collections.unmodifiableSet(members);}
             try{next.afterUtc=filterTime(after);next.beforeUtc=filterTime(before);if(next.afterUtc>0&&next.beforeUtc>0&&next.afterUtc>next.beforeUtc)throw new IllegalArgumentException("range");}
             catch(RuntimeException invalid){after.setError(getString(R.string.r01_bad_time));return;}
-            diagnosticState.groupId=groupIds[g];diagnosticState.filter=next;diagnosticState.pageIndex=0;sheet.dismiss();render();scroll.scrollTo(0,0);
+            sheet.dismiss();applyDiagnosticFilter(next,groupIds[g]);
         });
-        button(panel,R.string.r01_clear,v->{diagnosticState.filter=new DiagnosticTimeline.Filter();diagnosticState.groupId="";diagnosticState.pageIndex=0;sheet.dismiss();render();scroll.scrollTo(0,0);});
-        button(panel,android.R.string.cancel,v->sheet.dismiss());sheet.show();
+        button(panel,R.string.r01_clear,v->{sheet.dismiss();applyDiagnosticFilter(new DiagnosticTimeline.Filter(),"");});
+        button(panel,android.R.string.cancel,v->sheet.dismiss());
         sheet.getBehavior().setSkipCollapsed(true);sheet.getBehavior().setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
+        if(sheet.getWindow()!=null)sheet.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        sheet.show();
     }
     private void showImportSheet(){
         if(diagnosticState.pickerPending()){toast(R.string.r01_picker_pending);return;}
         com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
-        ScrollView sc=new ScrollView(this);LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(18),dp(16),dp(18),dp(24));sc.addView(panel);sheet.setContentView(sc);
+        ScrollView sc=new ScrollView(this);LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);int gutter=UiLayoutPolicy.contentInsetDp(getResources().getConfiguration().screenWidthDp);panel.setPadding(dp(gutter),dp(16),dp(gutter),dp(24));sc.setFillViewport(true);sc.addView(panel);sheet.setContentView(sc);
         TextView title=text(getString(R.string.dx01_choose_source),20);FlatUi.sectionHeading(title);panel.addView(title);
         final String[] types={"LSPOSED_MODULE","LSPOSED_FRAMEWORK","ANDROID_LOGCAT_IMPORT"};final int[] labels={R.string.dx01_module,R.string.dx01_framework,R.string.dx01_logcat_import};
         for(int i=0;i<types.length;i++){String type=types[i];button(panel,labels[i],v->{sheet.dismiss();launchDiagnosticImport(type,null);});}
@@ -868,10 +909,20 @@ public final class MainActivity extends AppCompatActivity {
     private void diagnosticsTimelinePage(){
         body.addView(text(getString(R.string.dx01_import_only),14));
         LinearLayout actions=actionGroup();MaterialButton imp=new MaterialButton(this);imp.setId(R.id.hooklab_diagnostics_import);imp.setText(R.string.dx01_import);FlatUi.button(imp);imp.setOnClickListener(v->showImportSheet());addAction(actions,imp);
-        MaterialButton filter=new MaterialButton(this);filter.setText(getString(R.string.r01_filter_count,diagnosticState.filter.activeCount()));FlatUi.button(filter);filter.setOnClickListener(v->showDiagnosticFilters());addAction(actions,filter);body.addView(actions);
+        diagnosticFilter=new MaterialButton(this);FlatUi.button(diagnosticFilter);diagnosticFilter.setTag("uxm05:filter");diagnosticFilter.setOnClickListener(v->showDiagnosticFilters());addAction(actions,diagnosticFilter);body.addView(actions);
         LinearLayout exports=actionGroup();MaterialButton copy=new MaterialButton(this);copy.setText(R.string.r01_copy);FlatUi.button(copy);copy.setOnClickListener(v->previewDiagnosticSelection(diagnosticsStore().select(diagnosticState.filter),false));addAction(exports,copy);
         MaterialButton save=new MaterialButton(this);save.setText(R.string.r01_export);FlatUi.button(save);save.setOnClickListener(v->previewDiagnosticSelection(diagnosticsStore().select(diagnosticState.filter),true));addAction(exports,save);body.addView(exports);
-        diagnosticRows=new LinearLayout(this);diagnosticRows.setOrientation(LinearLayout.VERTICAL);body.addView(diagnosticRows,new LinearLayout.LayoutParams(-1,-2));renderDiagnosticRows();
+        diagnosticRows=catalogSurface(body);diagnosticEventViews.clear();
+        diagnosticCounts=text("",14);diagnosticCounts.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);diagnosticRows.addView(diagnosticCounts);
+        diagnosticEmpty=text(getString(R.string.dx01_no_imports),16);diagnosticRows.addView(diagnosticEmpty);
+        diagnosticEventRows=new LinearLayout(this);diagnosticEventRows.setOrientation(LinearLayout.VERTICAL);diagnosticRows.addView(diagnosticEventRows);
+        LinearLayout pagination=actionGroup();
+        diagnosticPrevious=new MaterialButton(this);diagnosticPrevious.setText(R.string.dx01_previous);FlatUi.button(diagnosticPrevious);
+        diagnosticPrevious.setOnClickListener(v->{diagnosticState.pageIndex--;renderDiagnosticRows();scroll.smoothScrollTo(0,0);});addAction(pagination,diagnosticPrevious);
+        diagnosticPageLabel=text("",13);pagination.addView(diagnosticPageLabel);
+        diagnosticNext=new MaterialButton(this);diagnosticNext.setText(R.string.dx01_next);FlatUi.button(diagnosticNext);
+        diagnosticNext.setOnClickListener(v->{diagnosticState.pageIndex++;renderDiagnosticRows();scroll.smoothScrollTo(0,0);});addAction(pagination,diagnosticNext);diagnosticRows.addView(pagination);
+        renderDiagnosticRows();
     }
 
     private MaterialToolbar toolbar;
@@ -1184,7 +1235,7 @@ public final class MainActivity extends AppCompatActivity {
         ((HookLabApp) getApplication()).addObserver(frameworkObserver);
         captureApp().addDiagnosticObserver(diagnosticObserver);
         scheduleCaptureDeadline();
-        if(diagnosticRoute(page)){render();restoreDiagnosticScroll(page);}
+        if(diagnosticRoute(page)){if(page==DIAGNOSTICS&&diagnosticRows!=null)renderDiagnosticRows();else render();restoreDiagnosticScroll(page);}
         else if(catalogRoute(page)&&catalogResults!=null)renderCatalogResults();
         else {int position=scroll.getScrollY();int current=page;render();scroll.post(()->{if(page==current)scroll.scrollTo(0,position);});}
         stateStore.start(next -> {
@@ -1194,7 +1245,8 @@ public final class MainActivity extends AppCompatActivity {
             // On the Hooks catalog, update only results so a framework status
             // refresh cannot steal search keyboard focus or cursor position.
             if (catalogRoute(page) && catalogResults != null) renderCatalogResults();
-            else render();
+            else if(page==DIAGNOSTICS&&diagnosticRows!=null)renderDiagnosticRows();
+            else if(page!=CAPTURE&&page!=EVENT_REPORT&&page!=HELP&&page!=PRIVACY)render();
             int current=page;scroll.post(() -> { if(page==current&&scroll.getScrollY()!=previousScroll)scroll.scrollTo(0, previousScroll); });
         });
     }
@@ -1217,7 +1269,7 @@ public final class MainActivity extends AppCompatActivity {
     }
     @Override protected void onSaveInstanceState(Bundle out) {
         out.putInt("r04.scroll",boundedScroll(scroll.getScrollY()));
-        out.putString("r04.staticFocus",staticFocusKey());
+        out.putString("r04.staticFocus",staticFocusRoute()?staticFocusKey():null);
         rememberCatalog();out.putString("selectedAppPackage",selectedAppPackage);out.putInt("catalogScroll",catalogScroll);out.putInt("catalogCursor",catalogCursor);out.putBoolean("catalogSearchFocused",catalogSearchFocused);out.putBoolean("catalogKeyboard",catalogKeyboard);out.putString("catalogFocusedRow",catalogFocusedRow);out.putParcelableArrayList("r02BackRoutes",new java.util.ArrayList<>(backRoutes.snapshot()));
         out.putBoolean("uxm.catalog.v1",true);out.putBoolean("uxm.linkedDestination",linkedDestination);
         for(java.util.Map.Entry<Integer,CatalogNavigation.State> entry:catalogStates.entrySet()){
@@ -1254,7 +1306,7 @@ public final class MainActivity extends AppCompatActivity {
         compactDiagnosticRow(parent,getString(title),detail,null,action).setTag("r04:action:"+title);
     }
     private void heading(int id) {
-        TextView t = text(getString(id), primaryRoute(page)?(UiLayoutPolicy.useRail(getResources().getConfiguration().screenWidthDp)?29:27):DesignTokens.HERO_SP); t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
+        TextView t = text(getString(id), primaryRoute(page)?(UiLayoutPolicy.useRail(getResources().getConfiguration().screenWidthDp)?29:27):(diagnosticRoute(page)||page==SCOPE||page==HELP||page==ABOUT||page==PRIVACY?26:DesignTokens.HERO_SP)); t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
         t.setAccessibilityHeading(true);if(primaryRoute(page)||page==PACKAGE_DETAIL)semantic(t,"h1:"+getString(id),null); body.addView(t);
     }
     private LinearLayout card(CharSequence title, CharSequence description) {
@@ -1586,12 +1638,12 @@ public final class MainActivity extends AppCompatActivity {
         }
         for(Ui07ScopeModel.Row row:listing.targets){
             LinearLayout target=catalogSurface(body);
-            compactDiagnosticRow(target,appIdentity(row.packageName),scopeRowStatus(row.state),row.packageName,v->openCatalogApp(row.packageName));
+            compactDiagnosticRow(target,appIdentity(row.packageName),scopeRowStatus(row.state),row.packageName,v->openCatalogApp(row.packageName)).setTag("uxm05:scope:"+row.packageName);
             if(row.canRequest()){
-                button(target,R.string.scope_add,v -> requestScope(expected,row.packageName));
+                button(target,R.string.scope_add,v -> requestScope(expected,row.packageName)).setTag("uxm05:scope-request:"+row.packageName);
             } else if(row.canRemove()){
                 // The existing removeScope() confirmation is never bypassed.
-                button(target,R.string.scope_remove,v -> removeScope(expected,row.packageName));
+                button(target,R.string.scope_remove,v -> removeScope(expected,row.packageName)).setTag("uxm05:scope-remove:"+row.packageName);
             }
             if(row.state==Ui07ScopeModel.State.PENDING)
                 target.addView(text(getString(R.string.ui_saving),14));
@@ -1639,11 +1691,12 @@ public final class MainActivity extends AppCompatActivity {
     }
     private void hookHealthPanel(){
         body.addView(text(getString(R.string.dx03_truth),14));
-        int globalUnknown=0;for(DiagnosticTimeline.Event event:diagnosticsStore().filtered(null))if("ERROR".equals(event.severity)&&event.hookId.isEmpty())globalUnknown++;
-        body.addView(text(getString(R.string.dx03_global_unattributed,globalUnknown,diagnosticsStore().size(),diagnosticsStore().dropped()),13));
+        DiagnosticTimeline.Selection selection=diagnosticsStore().select(null);
+        int globalUnknown=0;for(DiagnosticTimeline.Event event:selection.events)if("ERROR".equals(event.severity)&&event.hookId.isEmpty())globalUnknown++;
+        body.addView(text(getString(R.string.dx03_global_unattributed,globalUnknown,selection.total,selection.dropped),13));
         for(TweakEngine.Entry<HookContext> entry:environment.entries()){
-            HookHealthModel.Report report=HookHealthModel.project(entry.spec,snapshot,diagnosticsStore());
-            compactDiagnosticRow(body,entry.title,appIdentity(entry.spec.packageName)+" · "+statusText(report.eligibility)+" · "+getString(R.string.r01_health_counts,report.matchingImports,report.reportedErrors),entry.spec.packageName,v->openHookHealth(entry.spec));
+            HookHealthModel.Report report=HookHealthModel.projectSelection(entry.spec,snapshot,selection);
+            compactDiagnosticRow(body,entry.title,appIdentity(entry.spec.packageName)+" · "+statusText(report.eligibility)+" · "+getString(R.string.r01_health_counts,report.matchingImports,report.reportedErrors),entry.spec.packageName,v->openHookHealth(entry.spec)).setTag("uxm05:health:"+entry.spec.id);
         }
     }
     private void healthReportPage(){
@@ -1883,7 +1936,7 @@ public final class MainActivity extends AppCompatActivity {
                 break;
             default: toolbar.setTitle(R.string.app_name);
         }
-        diagnosticRows=null;catalogResults=null;catalogSearch=null;body.removeAllViews();
+        captureElapsedStatus=null;captureStatusOwner=null;captureImportAction=null;captureStopAction=null;diagnosticRows=null;diagnosticEventRows=null;diagnosticFilter=null;diagnosticCounts=null;diagnosticEmpty=null;diagnosticPrevious=null;diagnosticNext=null;diagnosticPageLabel=null;diagnosticEventViews.clear();catalogResults=null;catalogSearch=null;body.removeAllViews();
         switch (page) {
             case MODULES: case APPS: apps(); break;
             case DIAGNOSTICS: diagnosticsPage(); break;

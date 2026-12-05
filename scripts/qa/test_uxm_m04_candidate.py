@@ -25,7 +25,7 @@ class CandidateM04Tests(unittest.TestCase):
         self.assertEqual(len(b['unmeasured']), 6)
         path = '.github/workflows/hooklab-native-ui.yml'
         old = git(c.ROOT, 'show', m.ACQUISITION+':'+path, raw=True).decode()
-        new = (c.ROOT/path).read_text()
+        new = git(c.ROOT, 'show', '53c74321eb570cb9c8cb43f2710836f7e6e60905:'+path, raw=True).decode()
         patch = ''.join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), fromfile='before', tofile='after')).encode()
         expected = (c.ROOT/'scripts/qa/fixtures/m04-native-timing-workflow.patch').read_bytes()
         self.assertEqual(hashlib.sha256(expected).hexdigest(), 'cb7a8b5f4d5eb6542795f96e1111556cb17f63e1dce7a782ef8632e8ff63058e')

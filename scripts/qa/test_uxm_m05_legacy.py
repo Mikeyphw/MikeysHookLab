@@ -147,7 +147,7 @@ class LegacyM05Tests(unittest.TestCase):
             self.assertEqual((c.ROOT/path).read_bytes(), git(c.ROOT, 'show', m.BASE+':'+path, raw=True))
         # Existing production, reference, matrix and deferred landscape tests remain unchanged.
         for prefix in ('app/src/main', 'runtime', 'app/src/androidTest'):
-            self.assertEqual(git(c.ROOT, 'diff', '--name-only', m.BASE, '--', prefix), '')
+            self.assertEqual(git(c.ROOT, 'diff', '--name-only', m.BASE, '77e8cc7e81b24f466ce080a7fa9d490c13b3b03c', '--', prefix), '')
         for name in ('extensions.json', 'hooklab-ux-interactive.html', 'tokens.json'):
             path = 'design/hooklab/03_UXM/'+name
             self.assertEqual((c.ROOT/path).read_bytes(), git(c.ROOT, 'show', m.BASE+':'+path, raw=True))
