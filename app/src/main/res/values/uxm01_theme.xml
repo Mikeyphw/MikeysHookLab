@@ -1,0 +1,27 @@
+<resources>
+    <!-- Fixed UX-M palette. Legacy R03 resources and AMOLED/dynamic themes remain separate. -->
+    <color name="uxm_canvas">#f7f8fc</color>
+    <color name="uxm_panel">#ffffff</color>
+    <color name="uxm_raised">#e9edf5</color>
+    <color name="uxm_line">#d7dce6</color>
+    <color name="uxm_text">#1b2331</color>
+    <color name="uxm_muted">#536073</color>
+    <color name="uxm_accent">#315b9c</color>
+    <color name="uxm_on_accent">#ffffff</color>
+    <color name="uxm_good">#256b42</color>
+    <color name="uxm_warn">#805100</color>
+    <color name="uxm_danger">#9c302c</color>
+    <style name="ThemeOverlay.HookLab.Uxm01" parent="">
+        <item name="colorPrimary">@color/uxm_accent</item>
+        <item name="colorOnPrimary">@color/uxm_on_accent</item>
+        <item name="colorSurface">@color/uxm_canvas</item>
+        <item name="colorSurfaceContainer">@color/uxm_panel</item>
+        <item name="colorSurfaceVariant">@color/uxm_raised</item>
+        <item name="colorOnSurface">@color/uxm_text</item>
+        <item name="colorOnSurfaceVariant">@color/uxm_muted</item>
+        <item name="colorOutline">@color/uxm_muted</item>
+        <item name="colorOutlineVariant">@color/uxm_line</item>
+        <item name="colorError">@color/uxm_danger</item>
+        <item name="android:windowBackground">@color/uxm_canvas</item>
+    </style>
+</resources>

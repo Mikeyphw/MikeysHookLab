@@ -104,6 +104,18 @@ public final class FlatUi {
                             &&params.width<dp(action,Ui08QualityPolicy.MIN_TOUCH_DP)){
                             params.width=dp(action,Ui08QualityPolicy.MIN_TOUCH_DP);action.setLayoutParams(params);
                         }
+                        // Native icon-only text controls can be measured from their
+                        // theme minimum instead of View's suggested minimum. Use the
+                        // public TextView contract; AppCompat's internal menu item
+                        // implementation is not a supported application API.
+                        // Text-bearing actions keep flexible width on menu re-creation.
+                        if(action instanceof TextView
+                            &&android.text.TextUtils.isEmpty(((TextView)action).getText())
+                            &&params!=null&&params.width!=android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                            &&params.width<dp(action,Ui08QualityPolicy.MIN_TOUCH_DP)
+                            &&action.getMeasuredWidth()<dp(action,Ui08QualityPolicy.MIN_TOUCH_DP)){
+                            params.width=dp(action,Ui08QualityPolicy.MIN_TOUCH_DP);action.setLayoutParams(params);
+                        }
                     }
                 }else if(child instanceof android.widget.ImageButton&&child.isClickable())ensureTarget(child);
             }
@@ -120,6 +132,11 @@ public final class FlatUi {
         int minimum=dp(view,Ui08QualityPolicy.MIN_TOUCH_DP);
         if(view.getMinimumWidth()<minimum)view.setMinimumWidth(minimum);
         if(view.getMinimumHeight()<minimum)view.setMinimumHeight(minimum);
+        if(view instanceof TextView){
+            TextView text=(TextView)view;
+            if(text.getMinWidth()<minimum)text.setMinWidth(minimum);
+            if(text.getMinHeight()<minimum)text.setMinHeight(minimum);
+        }
         android.view.ViewGroup.LayoutParams lp=view.getLayoutParams();
         if(lp!=null){
             boolean changed=false;

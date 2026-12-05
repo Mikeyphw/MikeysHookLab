@@ -90,6 +90,8 @@ dependencies {
     implementation 'androidx.core:core:1.16.0'
     implementation 'com.google.android.material:material:1.13.0'
     implementation 'io.github.libxposed:service:102.0.0'
+    // Explicit compile visibility of the service's existing pinned AIDL runtime dependency.
+    implementation 'io.github.libxposed:interface:102.0.0'
     implementation 'com.github.topjohnwu.libsu:core:6.0.0'
     implementation 'com.github.topjohnwu.libsu:service:6.0.0'
     compileOnly 'io.github.libxposed:api:102.0.0'

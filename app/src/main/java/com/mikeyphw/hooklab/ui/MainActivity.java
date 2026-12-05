@@ -59,13 +59,22 @@ public final class MainActivity extends AppCompatActivity {
     private LinearLayout body;
     private ScrollView scroll;
     private SharedPreferences appearance;
-    private static final int HOME = 0, APPS = 1, DIAGNOSTICS = 2;
+    private static final int HOME = CatalogNavigation.HOME, MODULES = CatalogNavigation.MODULES, DIAGNOSTICS = CatalogNavigation.DIAGNOSTICS, APPS = CatalogNavigation.APPS;
     private static final int SETTINGS = 3, ABOUT = 4, SCOPE = 5, APP_DETAIL = 6, GROUP_DETAIL = 7, CAPTURE = 8, HELP = 9, HEALTH = 10, HEALTH_REPORT = 11, EVENT_REPORT = 12, PACKAGE_DETAIL = 13, PRIVACY = 14;
-    private static final int MENU_SETTINGS = 100, MENU_SCOPE = 101, MENU_ABOUT = 102;
-    private static final int NAV_HOME = 201, NAV_APPS = 202, NAV_DIAGNOSTICS = 203;
+    private static final int MENU_SETTINGS = 100, MENU_SCOPE = 101, MENU_ABOUT = 102, MENU_DIAGNOSTICS = 103, MENU_THEME = 104;
+    private boolean linkedDestination;
+    private boolean fixedUxmPalette;
+    private static final int NAV_HOME = CatalogNavigation.NAV_HOME, NAV_MODULES = CatalogNavigation.NAV_MODULES, NAV_APPS = CatalogNavigation.NAV_APPS, NAV_SETTINGS = CatalogNavigation.NAV_SETTINGS;
     private static final int THEME_AMOLED = 100;
     private int page;
     public static final String ACTION_OPEN_HOOK = "com.mikeyphw.hooklab.action.OPEN_HOOK";
+    public static final String ACTION_OPEN_MODULES = "com.mikeyphw.hooklab.action.OPEN_MODULES";
+    public static final String ACTION_OPEN_APP = "com.mikeyphw.hooklab.action.OPEN_APP";
+    public static final String ACTION_MODULE_DIAGNOSTICS="com.mikeyphw.hooklab.action.MODULE_DIAGNOSTICS";
+    public static Intent moduleDiagnosticsIntent(android.content.Context context,String module){return new Intent(context,MainActivity.class).setAction(ACTION_MODULE_DIAGNOSTICS).putExtra("module_id",module);}
+    public static Intent modulesIntent(android.content.Context context){return new Intent(context,MainActivity.class).setAction(ACTION_OPEN_MODULES).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);}
+    public static Intent appIntent(android.content.Context context,String pkg){return new Intent(context,MainActivity.class).setAction(ACTION_OPEN_APP).putExtra("package",pkg);}
+    public static Intent workspaceHookIntent(android.content.Context context,String id){return new Intent(context,MainActivity.class).setAction(ACTION_OPEN_HOOK).putExtra("hook_id",id).putExtra("uxm.workspaceCaller",true);}
     private String selectedHookId;
     private int helpReturnPage=SETTINGS;
     private String healthFocusHookId;
@@ -74,23 +83,29 @@ public final class MainActivity extends AppCompatActivity {
     private int diagnosticIndex(int route){return route==HEALTH?1:route==CAPTURE?2:0;}
     private boolean diagnosticRoot(int route){return route==DIAGNOSTICS||route==HEALTH||route==CAPTURE;}
     private boolean diagnosticRoute(int route){return diagnosticRoot(route)||route==HEALTH_REPORT||route==EVENT_REPORT;}
-    private final Runnable diagnosticObserver=()->{
+    private final Runnable diagnosticObserver=this::refreshDiagnosticObserver;
+    private void refreshDiagnosticObserver(){
         if(!isFinishing()&&!isDestroyed()&&(diagnosticRoute(page)||page==HOME)){
-            int previous=scroll.getScrollY();render();scroll.post(()->scroll.scrollTo(0,previous));
+            int previous=scroll.getScrollY();int target=page;
+            if(page==DIAGNOSTICS&&diagnosticRows!=null)renderDiagnosticRows();else render();
+            scroll.post(()->{if(page==target)scroll.scrollTo(0,previous);});
         }
-    };
+    }
     private String selectedGroupId;
-    private int detailReturnPage = APPS;
+    private int detailReturnPage = MODULES;
     private static final String UI04_VIEW_KEY = "catalog.view";
     private static final String UI04_QUERY_KEY = "catalog.search";
-    private static final String UI04_EXPANDED_GROUP_KEY = "catalog.expanded.group";
-    private static final String UI04_EXPANDED_APP_KEY = "catalog.expanded.app";
     private static final int UI04_GROUPS = 0, UI04_BY_APP = 1;
-    private int catalogView = UI04_GROUPS;
+    private final java.util.Map<Integer,CatalogNavigation.State> catalogStates=new java.util.HashMap<>();
+    private UnifiedCatalog.Filter catalogFilter=UnifiedCatalog.Filter.INSTALLED;
+    private java.util.Map<String,UnifiedCatalog.Update> catalogUpdates=java.util.Collections.emptyMap();
+    private long updateGeneration,updateExpiresAt;
+    private final android.os.Handler catalogHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean catalogVisible;
+    private final Runnable expireCatalogUpdates=()->{if(catalogVisible)reloadCatalogUpdates();};
+    private boolean catalogRoute(int route){return CatalogNavigation.catalog(route);}
+    private boolean primaryRoute(int route){return CatalogNavigation.primary(route);}
     private String catalogQuery = "";
-    private String expandedGroupId;
-    private String expandedAppPackage;
-    private final Set<String> collapsedSearchRows=new HashSet<>();
     private LinearLayout catalogResults;
     private android.widget.EditText catalogSearch;
     private int catalogScroll, catalogCursor;
@@ -108,9 +123,10 @@ public final class MainActivity extends AppCompatActivity {
             String pkg=intent.getData().getSchemeSpecificPart();
             if(pkg==null||CatalogRoutes.members(environment.all(),pkg).isEmpty())return;
             icons.invalidate(pkg);
+            if(catalogVisible)reloadCatalogUpdates();
             if(isFinishing()||isDestroyed())return;
             int position=scroll.getScrollY();int target=page;
-            if(page==APPS&&catalogResults!=null)renderCatalogResults();else render();
+            if(catalogRoute(page)&&catalogResults!=null)renderCatalogResults();else render();
             scroll.post(()->{if(page==target)scroll.scrollTo(0,position);});
         }
     };
@@ -123,8 +139,10 @@ public final class MainActivity extends AppCompatActivity {
     private boolean staticFocusRoute(){return page==SETTINGS||page==ABOUT||page==HELP||page==PRIVACY;}
     private String staticFocusKey(){
         View current=body==null?null:body.findFocus();
-        if(!staticFocusRoute()||current==null||!(current.getTag() instanceof String))return null;
-        String tag=(String)current.getTag();return tag.matches("r04:action:[0-9]+")?tag:null;
+        if(current==null||!(current.getTag() instanceof String))return null;
+        String tag=(String)current.getTag();
+        if(staticFocusRoute()&&tag.matches("r04:action:[0-9]+"))return tag;
+        return (page==SCOPE||page==HEALTH)&&tag.startsWith("uxm05:")?tag:null;
     }
     private View uniqueFocusTarget(View node,String key){
         java.util.List<View> matches=new java.util.ArrayList<>();collectFocusTargets(node,key,matches);
@@ -135,7 +153,7 @@ public final class MainActivity extends AppCompatActivity {
         if(node instanceof ViewGroup){ViewGroup group=(ViewGroup)node;for(int i=0;i<group.getChildCount();i++)collectFocusTargets(group.getChildAt(i),key,matches);}
     }
     private void restoreStaticFocus(String key,int target){
-        if(key==null||!staticFocusRoute())return;
+        if(key==null||!(staticFocusRoute()||page==SCOPE||page==HEALTH))return;
         scroll.post(()->{if(page==target&&!isFinishing()&&!isDestroyed()){View match=uniqueFocusTarget(body,key);if(match!=null)match.requestFocus();}});
     }
     private static final int MAX_RESTORED_SCROLL=1_000_000;
@@ -157,7 +175,7 @@ public final class MainActivity extends AppCompatActivity {
     }
     private boolean validFrame(Bundle b){
         int route=b.getInt("route",-1);
-        if(route<HOME||route>PRIVACY)return false;
+        if(route<HOME||route>APPS)return false;
         if(route==APP_DETAIL&&entryForId(b.getString("hook"))==null)return false;
         if(route==GROUP_DETAIL&&HookDetailRoute.group(HookGroupCatalog.groups(environment.all()),b.getString("group"))==null)return false;
         if(route==PACKAGE_DETAIL&&CatalogRoutes.members(environment.all(),b.getString("app")).isEmpty())return false;
@@ -169,13 +187,13 @@ public final class MainActivity extends AppCompatActivity {
         backRoutes.push(routeFrame());
     }
     private void rememberCatalog(){
-        if(page!=APPS||catalogSearch==null)return;
+        if(!catalogRoute(page)||catalogSearch==null)return;
         catalogScroll=scroll.getScrollY();catalogCursor=Math.max(0,catalogSearch.getSelectionStart());
         catalogSearchFocused=catalogSearch.hasFocus();
         View focused=catalogResults==null?null:catalogResults.findFocus();
         catalogFocusedRow=focused!=null&&focused.getTag() instanceof String?(String)focused.getTag():null;
         catalogKeyboard=ViewCompat.getRootWindowInsets(catalogSearch)!=null&&ViewCompat.getRootWindowInsets(catalogSearch).isVisible(WindowInsetsCompat.Type.ime());
-        appearance.edit().putInt("catalog.scroll",catalogScroll).apply();
+        saveCatalogState(page);
     }
     private void restoreCatalog(){
         final android.widget.EditText field=catalogSearch;
@@ -187,12 +205,12 @@ public final class MainActivity extends AppCompatActivity {
         scroll.post(()->{
             // A new user interaction supersedes pending restoration; framework
             // auto-focus during layout does not supersede saved user focus.
-            if(page!=APPS||field!=catalogSearch||isFinishing()||isDestroyed()||generation!=userInteractionGeneration)return;
+            if(!catalogRoute(page)||field!=catalogSearch||isFinishing()||isDestroyed()||generation!=userInteractionGeneration)return;
             if(restoreSearch){
                 if(field.requestFocus()){
                     field.setSelection(Math.min(cursor,field.length()));
                     if(restoreKeyboard)field.post(()->{
-                        if(page==APPS&&field==catalogSearch&&field.hasFocus()&&!isFinishing()&&!isDestroyed()&&generation==userInteractionGeneration){
+                        if(catalogRoute(page)&&field==catalogSearch&&field.hasFocus()&&!isFinishing()&&!isDestroyed()&&generation==userInteractionGeneration){
                             android.view.inputmethod.InputMethodManager ime=getSystemService(android.view.inputmethod.InputMethodManager.class);
                             if(ime!=null)ime.showSoftInput(field,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
                         }
@@ -254,63 +272,83 @@ public final class MainActivity extends AppCompatActivity {
         LinearLayout inner=new LinearLayout(this);inner.setOrientation(LinearLayout.VERTICAL);inner.setPadding(dp(8),dp(4),dp(8),dp(4));
         surface.addView(inner);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);parent.addView(surface,lp);return inner;
     }
-    private void catalogHeader(LinearLayout parent,String key,CharSequence title,CharSequence detail,List<String> packages,boolean expanded,View.OnClickListener open,View.OnClickListener expand){
-        LinearLayout line=horizontal();LinearLayout navigationRow=horizontal();navigationRow.setPadding(dp(4),dp(8),dp(4),dp(8));
+    private void semantic(View view,String identity,String action){
+        view.setTag(R.id.hooklab_uxm_identity,"uxm:"+identity+"#1");
+        if(action!=null)view.setTag(R.id.hooklab_uxm_action,action);
+    }
+    private void catalogHeader(LinearLayout parent,String key,CharSequence title,CharSequence detail,List<String> packages,View.OnClickListener open){
+        LinearLayout navigationRow=horizontal();navigationRow.setPadding(dp(12),dp(14),dp(12),dp(14));
         if(stackActions())navigationRow.setOrientation(LinearLayout.VERTICAL);
         navigationRow.addView(iconStack(packages));
-        LinearLayout labels=new LinearLayout(this);labels.setOrientation(LinearLayout.VERTICAL);labels.setPadding(dp(8),0,0,0);
-        labels.addView(text(title,DesignTokens.ROW_SP));labels.addView(muted(detail,13));navigationRow.addView(labels,stackActions()?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout labels=new LinearLayout(this);labels.setOrientation(LinearLayout.VERTICAL);labels.setPadding(dp(14),0,0,0);
+        TextView name=text(title,15);name.setTypeface(name.getTypeface(),android.graphics.Typeface.BOLD);
+        name.setAccessibilityHeading(true);semantic(name,"h3:"+title,null);labels.addView(name);
+        labels.addView(muted(detail,13));navigationRow.addView(labels,stackActions()?new LinearLayout.LayoutParams(-1,-2):new LinearLayout.LayoutParams(0,-2,1));
         labels.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);navigationRow.setContentDescription(title+", "+detail+", "+android.text.TextUtils.join(", ",new java.util.TreeSet<>(packages)));
         navigationRow.setTag("r02:open:"+key);
-        navigationRow.setTag(R.id.hooklab_uxm_identity,"uxm:legacy-group:"+key);
-        navigationRow.setTag(R.id.hooklab_uxm_action,"open:legacy-group:"+key);
-        FlatUi.actionRow(navigationRow,open);navigationRow.setMinimumHeight(dp(DesignTokens.ROW_DP));line.addView(navigationRow,new LinearLayout.LayoutParams(0,-2,1));
-        if(expand!=null){
-            android.widget.ImageButton chevron=new android.widget.ImageButton(this);
-            chevron.setBackground(null);
-            chevron.setImageResource(expanded?R.drawable.ic_r02_collapse:R.drawable.ic_r02_expand);
-            chevron.setImageTintList(android.content.res.ColorStateList.valueOf(MaterialColors.getColor(chevron,com.google.android.material.R.attr.colorOnSurface)));
-            chevron.setContentDescription(getString(expanded?R.string.r02_collapse:R.string.r02_expand,title));
-            ViewCompat.setStateDescription(chevron,getString(expanded?R.string.r02_expanded:R.string.r02_collapsed));
-            chevron.setTag("r02:expand:"+key);FlatUi.actionRow(chevron,expand);line.addView(chevron,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        }
-        parent.addView(line,new LinearLayout.LayoutParams(-1,-2));
+        String action=(page==APPS?"app:":"module:")+key;
+        semantic(navigationRow,action,action);
+        FlatUi.actionRow(navigationRow,open);navigationRow.setMinimumHeight(dp(64));parent.addView(navigationRow,new LinearLayout.LayoutParams(-1,-2));
     }
     private void catalogCard(LinearLayout parent,TweakEngine.Entry<HookContext> entry){
         compactDiagnosticRow(parent,entry.title,appIdentity(entry.spec.packageName)+" · "+statusText(eligibility(entry.spec,service()))+"\n"+entry.description,entry.spec.packageName,v->showApp(entry)).setTag("r02:hook:"+entry.spec.id);
     }
-    private Chip catalogChip(int label, int mode) {
-        Chip chip = new Chip(this);
-        chip.setText(label);
-        chip.setCheckable(true);
-        FlatUi.chip(chip);
-        chip.setChecked(catalogView == mode);
-        String semanticMode=mode==UI04_GROUPS?"groups":"apps";
-        chip.setTag(R.id.hooklab_uxm_identity,"uxm:legacy-mode:"+semanticMode);
-        chip.setTag(R.id.hooklab_uxm_action,"filter:legacy-"+semanticMode);
-        chip.setOnClickListener(v -> {
-            if (catalogView == mode) return;
-            // An explicit presentation-mode change begins at its header/search,
-            // not a stale pixel offset or focused row belonging to the old mode.
-            catalogView = mode;
-            catalogScroll=0;catalogFocusedRow=null;
-            appearance.edit().putInt(UI04_VIEW_KEY, mode).putInt("catalog.scroll",0).apply();
-            renderCatalogResults(); // Keep the same live search input and IME.
-            final android.widget.EditText field=catalogSearch;
-            final long generation=++userInteractionGeneration;
-            scroll.post(()->{
-                if(page!=APPS||field!=catalogSearch||generation!=userInteractionGeneration||isDestroyed()||isFinishing())return;
-                scroll.scrollTo(0,0);
-                if(field!=null&&field.hasFocus())field.requestRectangleOnScreen(new android.graphics.Rect(0,0,field.getWidth(),field.getHeight()),true);
-            });
-        });
+    private String catalogKey(int route,String field){return "uxm.catalog."+(route==APPS?"apps":"modules")+"."+field;}
+    private void saveCatalogState(int route){
+        if(!catalogRoute(route))return;
+        CatalogNavigation.State saved=new CatalogNavigation.State(catalogQuery,catalogCursor,catalogScroll,catalogFocusedRow,catalogSearchFocused,catalogKeyboard,catalogFilter);
+        catalogStates.put(route,saved);
+        appearance.edit().putString(catalogKey(route,"query"),saved.query).putInt(catalogKey(route,"scroll"),saved.scroll)
+            .putString(catalogKey(route,"filter"),saved.filter.name()).apply();
+    }
+    private void loadCatalogState(int route){
+        if(!catalogRoute(route))return;
+        CatalogNavigation.State saved=catalogStates.get(route);
+        if(saved==null)saved=new CatalogNavigation.State(appearance.getString(catalogKey(route,"query"),""),0,
+                appearance.getInt(catalogKey(route,"scroll"),0),null,false,false,CatalogNavigation.filter(appearance.getString(catalogKey(route,"filter"),"INSTALLED")));
+        catalogQuery=saved.query;catalogCursor=saved.cursor;catalogScroll=saved.scroll;catalogFocusedRow=saved.focus;
+        catalogSearchFocused=saved.searchFocused;catalogKeyboard=saved.keyboard;catalogFilter=saved.filter;
+    }
+    private Chip filterChip(int label,UnifiedCatalog.Filter filter){
+        Chip chip=new Chip(this);chip.setText(label);chip.setCheckable(true);FlatUi.chip(chip);
+        chip.setChecked(catalogFilter==filter);chip.setTextSize(15);
+        if(fixedUxmPalette){int selected=getColor(R.color.uxm_accent),normal=getColor(R.color.uxm_panel);
+            int[][] states={new int[]{android.R.attr.state_checked},new int[]{}};
+            chip.setChipBackgroundColor(new android.content.res.ColorStateList(states,new int[]{selected,normal}));
+            chip.setTextColor(new android.content.res.ColorStateList(states,new int[]{getColor(R.color.uxm_on_accent),getColor(R.color.uxm_muted)}));
+            chip.setCheckedIconVisible(false);chip.setChipStrokeColor(android.content.res.ColorStateList.valueOf(getColor(R.color.uxm_line)));chip.setChipStrokeWidth(dp(1));
+        }
+        String action="filter:"+(filter==UnifiedCatalog.Filter.INSTALLED?"Installed":filter==UnifiedCatalog.Filter.ENABLED?"Enabled":filter==UnifiedCatalog.Filter.NEEDS_ATTENTION?"Needs attention":"Updates");
+        chip.setTag(R.id.hooklab_uxm_identity,"uxm:"+action+"#1");
+        chip.setTag(R.id.hooklab_uxm_action,action);
+        chip.setOnClickListener(v->{catalogFilter=filter;saveCatalogState(MODULES);renderCatalogResults();});
         return chip;
     }
-    private boolean searchExpanded(String id){return !collapsedSearchRows.contains(id);}
-    private void toggleSearchRow(String id,boolean expanded){
-        if(expanded)collapsedSearchRows.add(id);else collapsedSearchRows.remove(id);
-        appearance.edit().putStringSet("catalog.search.collapsed",new HashSet<>(collapsedSearchRows)).apply();
-        renderCatalogResults();
+    private UnifiedCatalog.Update updateFor(UnifiedCatalog.Module module){return environment.catalogEpochSeconds()>=updateExpiresAt?UnifiedCatalog.Update.UNKNOWN:catalogUpdates.getOrDefault(module.descriptor.id,UnifiedCatalog.Update.UNKNOWN);}
+    private void reloadCatalogUpdates(){
+        final long generation=++updateGeneration;
+        catalogHandler.removeCallbacks(expireCatalogUpdates);
+        catalogUpdates=java.util.Collections.emptyMap();updateExpiresAt=0;
+        if(catalogRoute(page)&&catalogResults!=null)renderCatalogResults();
+        environment.app.frameworkTask(()->{
+            java.util.Map<String,UnifiedCatalog.Update> result=java.util.Collections.emptyMap();long expires=0;
+            try{
+                com.mikeyphw.hooklab.runtime.pack.PackStore store=new com.mikeyphw.hooklab.runtime.pack.PackStore(environment.catalogRoot().resolve("hookpacks"));
+                com.mikeyphw.hooklab.runtime.pack.PackStore.Catalog local=store.catalog();
+                byte[] key=local.state.key();
+                if(key!=null&&"personal".equals(local.state.channel())){
+                    com.mikeyphw.hooklab.packs.distribution.GithubRepository.Cached cached=new com.mikeyphw.hooklab.packs.distribution.GithubRepository.Cache(environment.catalogRoot().resolve("repository-cache")).read(com.mikeyphw.hooklab.runtime.distribution.DistributionIndex.OFFICIAL,key);
+                    java.util.Map<String,Long> versions=environment.catalogVersions(unifiedCatalog.apps().keySet());
+                    result=CatalogUpdates.project(unifiedCatalog,local,cached==null?null:cached.index,environment.catalogEpochSeconds(),versions);if(cached!=null)expires=cached.index.expiresAt;
+                }
+            }catch(Exception|LinkageError ignored){/* Unknown, not no update. Never fetch or install here. */}
+            final java.util.Map<String,UnifiedCatalog.Update> observed=result;final long observedExpiry=expires;
+            runOnUiThread(()->{if(!catalogVisible||generation!=updateGeneration||isFinishing()||isDestroyed())return;
+                catalogUpdates=observed;updateExpiresAt=observedExpiry;
+                long seconds=observedExpiry-environment.catalogEpochSeconds();
+                if(seconds>0)catalogHandler.postDelayed(expireCatalogUpdates,Math.min(seconds,86400L)*1000L);
+                if(catalogRoute(page)&&catalogResults!=null)renderCatalogResults();});
+        });
     }
     private void renderCatalogResults(){
         if(catalogResults==null)return;
@@ -318,53 +356,57 @@ public final class MainActivity extends AppCompatActivity {
         android.widget.EditText search=catalogSearch;
         boolean searchOwned=search!=null&&search.hasFocus();
         int selectionStart=searchOwned?search.getSelectionStart():-1, selectionEnd=searchOwned?search.getSelectionEnd():-1;
-        catalogResults.removeAllViews();int visible=0;boolean searching=!catalogQuery.trim().isEmpty();
-        if(catalogView==UI04_GROUPS){
-            for(HookGroupCatalog.Group group:HookGroupCatalog.groups(environment.all())){
-                String name=groupName(group);boolean groupMatch=HookGroupCatalog.matches(catalogQuery,name,group.description,group.id);
-                List<TweakEngine.Entry<HookContext>> matches=new java.util.ArrayList<>();
-                for(TweakSpec spec:group.members){TweakEngine.Entry<HookContext> entry=entryForId(spec.id);if(entry!=null&&(groupMatch||HookGroupCatalog.matches(catalogQuery,entry.title,entry.description,spec.packageName,spec.id,icons.load(spec.packageName).label)))matches.add(entry);}
-                if(matches.isEmpty())continue;visible++;
-                LinearLayout card=catalogSurface(catalogResults);boolean multi=group.members.size()>1;
-                boolean expanded=multi&&(searching?searchExpanded(group.id):group.id.equals(expandedGroupId));
-                catalogHeader(card,group.id,name,getString(R.string.ui_group_members,group.members.size(),group.packages.size()),group.packages,expanded,v->openCatalogGroup(group),multi?v->{if(searching){toggleSearchRow(group.id,expanded);return;}expandedGroupId=expanded?null:group.id;appearance.edit().putString(UI04_EXPANDED_GROUP_KEY,expandedGroupId).apply();renderCatalogResults();}:null);
-                if(expanded)for(TweakEngine.Entry<HookContext> entry:matches)catalogCard(card,entry);
+        catalogResults.removeAllViews();int visible=0;
+        if(page==MODULES){
+            if(catalogFilter==UnifiedCatalog.Filter.UPDATES)catalogResults.addView(muted(getString(R.string.uxm_filter_update_note),13));
+            for(UnifiedCatalog.Match match:unifiedCatalog.searchModules(catalogQuery,pkg->icons.load(pkg).label,module->groupName(module.group),catalogFilter,snapshot,this::updateFor)){
+                UnifiedCatalog.Module module=match.module;UnifiedCatalog.State state=UnifiedCatalog.state(module,snapshot,updateFor(module));visible++;
+                String description=module.descriptor.description+" · "+getString(R.string.ui_group_members,module.hooks.size(),module.group.packages.size())+"\n"+
+                    getString(R.string.uxm_preference_summary,state.enabled,state.hookCount,state.unknown);
+                if(state.attention>0)description+=" · "+getString(R.string.uxm_attention);
+                if(state.update==UnifiedCatalog.Update.AVAILABLE)description+=" · "+getString(R.string.uxm_update_available);
+                LinearLayout card=catalogSurface(catalogResults);
+                catalogHeader(card,module.descriptor.id,module.descriptor.title,description,module.group.packages,v->openModule(module));
             }
         }else{
-            for(java.util.Map.Entry<String,List<TweakSpec>> group:new java.util.TreeMap<>(HookGroupCatalog.byPackage(environment.all())).entrySet()){
-                String pkg=group.getKey();AppIconProvider.Entry app=icons.load(pkg);boolean pkgMatch=HookGroupCatalog.matches(catalogQuery,pkg,app.label);
-                List<TweakEngine.Entry<HookContext>> matches=new java.util.ArrayList<>();
-                for(TweakSpec spec:group.getValue()){TweakEngine.Entry<HookContext> entry=entryForId(spec.id);if(entry!=null&&(pkgMatch||HookGroupCatalog.matches(catalogQuery,entry.title,entry.description,spec.id)))matches.add(entry);}
-                if(matches.isEmpty())continue;visible++;boolean multi=group.getValue().size()>1;
-                LinearLayout card=catalogSurface(catalogResults);boolean expanded=multi&&(searching?searchExpanded(pkg):pkg.equals(expandedAppPackage));
-                catalogHeader(card,pkg,app.label,appIdentity(pkg)+" · "+getString(R.string.ui_app_members,group.getValue().size()),java.util.Collections.singletonList(pkg),expanded,v->openCatalogApp(pkg),multi?v->{if(searching){toggleSearchRow(pkg,expanded);return;}expandedAppPackage=expanded?null:pkg;appearance.edit().putString(UI04_EXPANDED_APP_KEY,expandedAppPackage).apply();renderCatalogResults();}:null);
-                if(expanded)for(TweakEngine.Entry<HookContext> entry:matches)catalogCard(card,entry);
+            for(UnifiedCatalog.Match match:unifiedCatalog.searchApps(catalogQuery,pkg->icons.load(pkg).label)){
+                String pkg=match.packageName;AppIconProvider.Entry app=icons.load(pkg);List<TweakSpec> members=unifiedCatalog.apps().get(pkg);visible++;
+                Boolean scope=snapshot.ready()?snapshot.inScope(pkg):null;
+                String details=appIdentity(pkg)+" · "+getString(R.string.ui_app_members,members.size())+" · "+getString(scope==null?R.string.ui_scope_unknown:scope?R.string.ui_scope_approved:R.string.ui_scope_needed);
+                LinearLayout card=catalogSurface(catalogResults);
+                catalogHeader(card,pkg,app.label,details,java.util.Collections.singletonList(pkg),v->openCatalogApp(pkg));
             }
         }
-        if(visible==0)catalogResults.addView(text(getString(R.string.ui_catalog_empty),16));
+        if(visible==0){TextView empty=muted(getString(page==APPS?R.string.uxm_no_apps:R.string.uxm_no_modules),15);empty.setPadding(dp(12),dp(20),dp(12),dp(20));semantic(empty,"empty",null);catalogResults.addView(empty);}
         if(searchOwned&&search==catalogSearch){
             if(!search.hasFocus()&&search.requestFocus()&&selectionStart>=0&&selectionEnd>=0)
                 search.setSelection(Math.min(selectionStart,search.length()),Math.min(selectionEnd,search.length()));
         }else if(tag instanceof String){View next=catalogResults.findViewWithTag(tag);if(next!=null)next.requestFocus();}
     }
     private void hooksCatalog() {
-        heading(R.string.ui_hooks);
-        body.addView(text(getString(R.string.ui_catalog_intro), 14));
-        ChipGroup modes = new ChipGroup(this);
-        modes.setSingleSelection(true);
-        modes.setSelectionRequired(true);
-        modes.addView(catalogChip(R.string.ui_groups, UI04_GROUPS));
-        modes.addView(catalogChip(R.string.ui_by_app, UI04_BY_APP));
-        body.addView(modes);
+        boolean apps=page==APPS;
+        LinearLayout pageHead=horizontal();pageHead.setGravity(android.view.Gravity.TOP);body.addView(pageHead,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout copy=new LinearLayout(this);copy.setOrientation(LinearLayout.VERTICAL);
+        copy.addView(muted(getString(apps?R.string.uxm_apps_eyebrow:R.string.uxm_extensions_eyebrow),13));
+        int titleId=apps?R.string.apps:R.string.uxm_modules;
+        TextView title=text(getString(titleId),UiLayoutPolicy.useRail(getResources().getConfiguration().screenWidthDp)?29:27);
+        title.setTypeface(title.getTypeface(),android.graphics.Typeface.BOLD);FlatUi.sectionHeading(title);semantic(title,"h1:"+getString(titleId),null);copy.addView(title);
+        copy.addView(muted(getString(apps?R.string.uxm_apps_intro:R.string.uxm_modules_intro),13));
+        boolean stack= getResources().getConfiguration().fontScale>=1.6f;
+        if(stack){pageHead.setOrientation(LinearLayout.VERTICAL);pageHead.addView(copy,new LinearLayout.LayoutParams(-1,-2));}
+        else pageHead.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+        if(!apps){
+            MaterialButton browse=new MaterialButton(this);browse.setText(R.string.uxm_browse);FlatUi.button(browse);browse.setAllCaps(false);browse.setTextSize(15);browse.setMinWidth(dp(104));browse.setOnClickListener(v->startActivity(new Intent(this,com.mikeyphw.hooklab.packs.RepositoryActivity.class)));semantic(browse,"repository","repository");
+            LinearLayout.LayoutParams browseLp=new LinearLayout.LayoutParams(-2,-2);if(stack)browseLp.topMargin=dp(8);else browseLp.setMarginStart(dp(12));pageHead.addView(browse,browseLp);
+        }
         android.widget.EditText search = new android.widget.EditText(this);
         catalogSearch=search;
         search.setId(R.id.hooklab_catalog_search);
-        search.setTag(R.id.hooklab_uxm_identity,"uxm:legacy-search");
-        search.setTag(R.id.hooklab_uxm_action,"edit:legacy-search");
+        search.setTag(R.id.hooklab_uxm_identity,"uxm:search#1");
         search.setFocusableInTouchMode(true);
         search.setSingleLine(true);
         search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});
-        search.setHint(R.string.ui_search_hooks);
+        search.setHint(apps?R.string.uxm_search_apps:R.string.uxm_search_modules);
         search.setText(catalogQuery);
         search.setTextColor(MaterialColors.getColor(search, com.google.android.material.R.attr.colorOnSurface));
         search.setHintTextColor(MaterialColors.getColor(search,
@@ -372,33 +414,45 @@ public final class MainActivity extends AppCompatActivity {
         android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
         background.setColor(MaterialColors.getColor(search,
                 com.google.android.material.R.attr.colorSurfaceContainer));
-        background.setCornerRadius(dp(24));
-        search.setBackground(background);
-        search.setPadding(dp(16), dp(10), dp(16), dp(10));
+        background.setCornerRadius(dp(16));
+        background.setStroke(dp(1),MaterialColors.getColor(search,com.google.android.material.R.attr.colorOutlineVariant));
+        search.setBackground(background);search.setTextSize(15);
+        search.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_uxm_search,0,0,0);search.setCompoundDrawablePadding(dp(12));
+        search.setPadding(dp(12), dp(10), dp(12), dp(10));
         search.setMinimumHeight(dp(52));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(8);
+        lp.topMargin = dp(20);
         body.addView(search, lp);
+        if(!apps){
+            ChipGroup filters=new ChipGroup(this);filters.setSingleSelection(true);filters.setSelectionRequired(true);filters.setChipSpacing(dp(8));filters.setPadding(0,dp(12),0,dp(12));
+            filters.addView(filterChip(R.string.uxm_installed,UnifiedCatalog.Filter.INSTALLED));
+            filters.addView(filterChip(R.string.uxm_enabled,UnifiedCatalog.Filter.ENABLED));
+            filters.addView(filterChip(R.string.uxm_attention,UnifiedCatalog.Filter.NEEDS_ATTENTION));
+            filters.addView(filterChip(R.string.uxm_updates,UnifiedCatalog.Filter.UPDATES));body.addView(filters);
+        }
         catalogResults = new LinearLayout(this);
         catalogResults.setOrientation(LinearLayout.VERTICAL);
         body.addView(catalogResults, new LinearLayout.LayoutParams(-1, -2));
         search.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                catalogQuery = s.toString();collapsedSearchRows.clear();
-                appearance.edit().putString(UI04_QUERY_KEY, catalogQuery).remove("catalog.search.collapsed").apply();
+                catalogQuery = s.toString();
+                saveCatalogState(page);
                 renderCatalogResults(); // No full render: focus, cursor, and IME remain stable.
             }
             @Override public void afterTextChanged(android.text.Editable editable) { }
         });
         renderCatalogResults();
-        button(body,R.string.mod03_installed,v->startActivity(new android.content.Intent(this,com.mikeyphw.hooklab.packs.PackManagerActivity.class)));
+
     }
 
 
     // DX-01: SAF import/export only. Imported log lines are immediately normalized
     // into a bounded redacted in-memory store; no implicit log access or root.
-    private LinearLayout diagnosticRows;
+    private LinearLayout diagnosticRows,diagnosticEventRows;
+    private MaterialButton diagnosticFilter,diagnosticPrevious,diagnosticNext;
+    private TextView diagnosticCounts,diagnosticEmpty,diagnosticPageLabel;
+    private final java.util.LinkedHashMap<String,LinearLayout> diagnosticEventViews=new java.util.LinkedHashMap<>();
     private static final int DX01_PAGE_SIZE = 30;
     private final androidx.activity.result.ActivityResultLauncher<String[]> diagnosticImportLauncher =
             registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
@@ -411,12 +465,25 @@ public final class MainActivity extends AppCompatActivity {
     private static final int DX02_MAX_CHOICES=32;
     private final android.os.Handler captureDeadlineHandler =
             new android.os.Handler(android.os.Looper.getMainLooper());
+    private TextView captureElapsedStatus;
+    private MaterialButton captureImportAction,captureStopAction;
+    private void refreshCaptureActions(){
+        boolean available=!captureApp().captureImportRunning()&&!diagnosticState.pickerPending();
+        if(page==CAPTURE&&captureImportAction!=null)captureImportAction.setEnabled(available);
+        if(page==CAPTURE&&captureStopAction!=null)captureStopAction.setEnabled(!captureApp().captureImportRunning());
+    }
+    private CaptureSession captureStatusOwner;
     private final Runnable captureDeadlineRefresh = () -> {
         if(isFinishing()||isDestroyed())return;
         CaptureSession current=captureApp().capture();
         if(current!=null && current.expireIfNeeded(captureClock(),CaptureSession.latestOrdinal(diagnosticsStore()))!=CaptureSession.State.ACTIVE)captureApp().closeCapture();
-        if(page==CAPTURE)render();
-        else scheduleCaptureDeadline();
+        if(page==CAPTURE){
+            if(current!=null&&current==captureStatusOwner&&current.state()==CaptureSession.State.ACTIVE&&captureElapsedStatus!=null){
+                captureElapsedStatus.setText(getString(R.string.dx02_state,current.state().name(),current.source,current.elapsed(captureClock())/1000));
+                refreshCaptureActions();
+                scheduleCaptureDeadline();
+            }else render();
+        }else scheduleCaptureDeadline();
     };
     private void scheduleCaptureDeadline(){
         captureDeadlineHandler.removeCallbacks(captureDeadlineRefresh);
@@ -424,7 +491,8 @@ public final class MainActivity extends AppCompatActivity {
         if(active==null)return;
         long now=captureClock();
         if(active.expireIfNeeded(now,CaptureSession.latestOrdinal(diagnosticsStore()))!=CaptureSession.State.ACTIVE){captureApp().closeCapture();return;}
-        captureDeadlineHandler.postDelayed(captureDeadlineRefresh,Math.max(1,CaptureSession.MAX_DURATION_MS-active.elapsed(now)));
+        long remaining=Math.max(1,CaptureSession.MAX_DURATION_MS-active.elapsed(now));
+        captureDeadlineHandler.postDelayed(captureDeadlineRefresh,page==CAPTURE?Math.min(1000,remaining):remaining);
     }
     private final androidx.activity.result.ActivityResultLauncher<String> captureExportLauncher =
             registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip"),
@@ -556,11 +624,12 @@ public final class MainActivity extends AppCompatActivity {
         LinearLayout header=card(capture.targetHookId.isEmpty()?capture.targetPackage:capture.targetHookId,
                 getString(R.string.dx02_state,capture.state().name(),capture.source,
                         capture.elapsed(now)/1000));
+        captureElapsedStatus=(TextView)header.getChildAt(1);captureStatusOwner=capture;
         header.addView(text(capture.probeSummary(),13));
         header.addView(text(getString(R.string.dx02_metadata_only),14));
         scheduleCaptureDeadline();
         if(state==com.mikeyphw.hooklab.diagnostics.CaptureSession.State.ACTIVE){
-            button(header,R.string.dx02_import,v -> {
+            captureImportAction=button(header,R.string.dx02_import,v -> {
                 if(captureApp().captureImportRunning()){toast(R.string.dx02_import_pending);return;}
                 launchDiagnosticImport(capture.source,capture);
             });
@@ -572,12 +641,12 @@ public final class MainActivity extends AppCompatActivity {
                 com.mikeyphw.hooklab.diagnostics.CaptureSession.MarkerCode.APP_RESTARTED));
             button(header,R.string.dx02_mark_permission,v -> captureMarker(
                 com.mikeyphw.hooklab.diagnostics.CaptureSession.MarkerCode.PERMISSION_PROMPT));
-            MaterialButton stop=button(header,R.string.dx02_stop,v -> {
+            captureStopAction=button(header,R.string.dx02_stop,v -> {
                 if(captureApp().captureImportRunning()){toast(R.string.dx02_import_pending);return;}
                 capture.stop(captureClock(),com.mikeyphw.hooklab.diagnostics.CaptureSession.latestOrdinal(diagnosticsStore()));
                 captureApp().closeCapture();render();
             });
-            stop.setId(R.id.hooklab_capture_stop);stop.setEnabled(!captureApp().captureImportRunning());
+            captureStopAction.setId(R.id.hooklab_capture_stop);refreshCaptureActions();
             button(header,R.string.dx02_cancel,v ->
                 new androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle(R.string.dx02_cancel).setMessage(R.string.dx02_cancel_warning)
@@ -616,16 +685,16 @@ public final class MainActivity extends AppCompatActivity {
         if(diagnosticState.pickerPending()){toast(R.string.r01_picker_pending);return;}
         if(capture!=null && (capture!=captureApp().capture()||!capture.canImport(captureClock(),CaptureSession.latestOrdinal(diagnosticsStore()))
                 ||!captureApp().beginCaptureImport())){toast(R.string.dx02_import_pending);return;}
-        diagnosticState.pendingImport=new DiagnosticWorkspaceState.ImportRequest(source,capture);
+        diagnosticState.pendingImport=new DiagnosticWorkspaceState.ImportRequest(source,capture);refreshCaptureActions();
         try{diagnosticImportLauncher.launch(new String[]{"text/plain","application/octet-stream"});}
-        catch(RuntimeException failed){diagnosticState.pendingImport=null;if(capture!=null)captureApp().endCaptureImport();toast(R.string.dx01_import_failed);}
+        catch(RuntimeException failed){diagnosticState.pendingImport=null;if(capture!=null)captureApp().endCaptureImport();refreshCaptureActions();toast(R.string.dx01_import_failed);}
     }
     private void importDiagnosticDocument(android.net.Uri uri){
         final DiagnosticWorkspaceState.ImportRequest request=diagnosticState.pendingImport;
         diagnosticState.pendingImport=null;
         if(request==null){if(uri!=null)toast(R.string.r01_stale_request);return;}
         final CaptureSession current=request.capture;
-        if(uri==null){if(current!=null)captureApp().endCaptureImport();return;}
+        if(uri==null){if(current!=null)captureApp().endCaptureImport();refreshCaptureActions();return;}
         final HookLabApp app=captureApp();
         final DiagnosticTimeline store=diagnosticsStore();
         final android.content.ContentResolver resolver=getContentResolver();
@@ -725,27 +794,44 @@ public final class MainActivity extends AppCompatActivity {
     }
     private void renderDiagnosticRows(){
         if(diagnosticRows==null||page!=DIAGNOSTICS)return;
-        diagnosticRows.removeAllViews();DiagnosticTimeline store=diagnosticsStore();
+        DiagnosticTimeline store=diagnosticsStore();
         DiagnosticTimeline.Selection projection=store.select(diagnosticState.filter);
         List<DiagnosticTimeline.Event> visible=projection.events;
-        diagnosticRows.addView(text(getString(R.string.dx01_event_counts,visible.size(),projection.total,projection.dropped),14));
-        if(visible.isEmpty()){diagnosticState.pageIndex=0;diagnosticRows.addView(text(getString(R.string.dx01_no_imports),16));return;}
-        int pages=(visible.size()+DX01_PAGE_SIZE-1)/DX01_PAGE_SIZE;
+        diagnosticFilter.setText(getString(R.string.r01_filter_count,diagnosticState.filter.activeCount()));
+        diagnosticCounts.setText(getString(R.string.dx01_event_counts,visible.size(),projection.total,projection.dropped));
+        int pages=Math.max(1,(visible.size()+DX01_PAGE_SIZE-1)/DX01_PAGE_SIZE);
         diagnosticState.pageIndex=Math.max(0,Math.min(diagnosticState.pageIndex,pages-1));
         int begin=diagnosticState.pageIndex*DX01_PAGE_SIZE,end=Math.min(visible.size(),begin+DX01_PAGE_SIZE);
-        for(int i=begin;i<end;i++){
-            DiagnosticTimeline.Event e=visible.get(i);
-            compactDiagnosticRow(diagnosticRows,e.code,(e.timestamp.isEmpty()?getString(R.string.dx01_clock_unknown):e.timestamp)
-                +" · "+e.severity+" · "+e.source+" · "+getString(R.string.r01_import_qualifier),null,v->showDiagnosticDetail(e.id()));
+        java.util.LinkedHashSet<String> wanted=new java.util.LinkedHashSet<>();
+        for(int i=begin;i<end;i++)wanted.add(visible.get(i).id());
+        // A retained event's ID binds immutable redacted data. Never recycle its view for another event.
+        java.util.Iterator<java.util.Map.Entry<String,LinearLayout>> iterator=diagnosticEventViews.entrySet().iterator();
+        boolean lostFocus=false;
+        while(iterator.hasNext()){
+            java.util.Map.Entry<String,LinearLayout> entry=iterator.next();
+            if(!wanted.contains(entry.getKey())){lostFocus|=entry.getValue().hasFocus();diagnosticEventRows.removeView(entry.getValue());iterator.remove();}
         }
-        LinearLayout pagination=actionGroup();
-        MaterialButton previous=new MaterialButton(this);previous.setText(R.string.dx01_previous);FlatUi.button(previous);
-        previous.setEnabled(diagnosticState.pageIndex>0);previous.setOnClickListener(v->{diagnosticState.pageIndex--;renderDiagnosticRows();scroll.smoothScrollTo(0,0);});
-        addAction(pagination,previous);
-        pagination.addView(text(getString(R.string.r01_page,diagnosticState.pageIndex+1,pages),13));
-        MaterialButton next=new MaterialButton(this);next.setText(R.string.dx01_next);FlatUi.button(next);
-        next.setEnabled(diagnosticState.pageIndex<pages-1);next.setOnClickListener(v->{diagnosticState.pageIndex++;renderDiagnosticRows();scroll.smoothScrollTo(0,0);});
-        addAction(pagination,next);diagnosticRows.addView(pagination);
+        for(int i=begin;i<end;i++){
+            DiagnosticTimeline.Event e=visible.get(i);LinearLayout row=diagnosticEventViews.get(e.id());
+            if(row==null){row=compactDiagnosticRow(diagnosticEventRows,e.code,(e.timestamp.isEmpty()?getString(R.string.dx01_clock_unknown):e.timestamp)
+                +" · "+e.severity+" · "+e.source+" · "+getString(R.string.r01_import_qualifier),null,v->showDiagnosticDetail(e.id()));
+                row.setTag("uxm05:event:"+e.id());diagnosticEventViews.put(e.id(),row);}
+            int index=i-begin;if(diagnosticEventRows.indexOfChild(row)!=index){
+                // Only a moved row detaches. Its original action and identity remain bound.
+                boolean focused=row.hasFocus();diagnosticEventRows.removeView(row);diagnosticEventRows.addView(row,index);
+                if(focused)row.requestFocus();
+            }
+        }
+        diagnosticEmpty.setVisibility(visible.isEmpty()?View.VISIBLE:View.GONE);
+        diagnosticPageLabel.setText(getString(R.string.r01_page,diagnosticState.pageIndex+1,pages));
+        diagnosticPrevious.setEnabled(diagnosticState.pageIndex>0);diagnosticNext.setEnabled(diagnosticState.pageIndex<pages-1);
+        diagnosticPrevious.setVisibility(visible.isEmpty()?View.GONE:View.VISIBLE);diagnosticNext.setVisibility(visible.isEmpty()?View.GONE:View.VISIBLE);
+        diagnosticPageLabel.setVisibility(visible.isEmpty()?View.GONE:View.VISIBLE);
+        if(lostFocus)diagnosticFilter.requestFocus();
+    }
+    private void applyDiagnosticFilter(DiagnosticTimeline.Filter filter,String group){
+        diagnosticState.filter=filter;diagnosticState.groupId=group;diagnosticState.pageIndex=0;
+        renderDiagnosticRows();scroll.scrollTo(0,0);
     }
     private void diagnosticHeader(int current){
         heading(R.string.diagnostics);
@@ -753,7 +839,7 @@ public final class MainActivity extends AppCompatActivity {
         final int[] routes={DIAGNOSTICS,HEALTH,CAPTURE};final int[] labels={R.string.r01_timeline,R.string.r01_health,R.string.dx02_capture};
         for(int i=0;i<routes.length;i++){
             int route=routes[i];Chip chip=new Chip(this);chip.setId(route==CAPTURE?R.id.hooklab_capture_tab:View.generateViewId());chip.setText(labels[i]);
-            chip.setCheckable(true);FlatUi.chip(chip);tabs.addView(chip);chip.setChecked(current==route);
+            chip.setCheckable(true);FlatUi.chip(chip);chip.setChipMinHeight(dp(50));tabs.addView(chip);chip.setChecked(current==route);
             chip.setOnClickListener(v->goTo(route));
         }
         body.addView(tabs,new LinearLayout.LayoutParams(-1,-2));
@@ -779,7 +865,7 @@ public final class MainActivity extends AppCompatActivity {
     private void showDiagnosticFilters(){
         final DiagnosticTimeline.Filter initial=diagnosticState.filter.copy();
         com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
-        ScrollView sc=new ScrollView(this);LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(18),dp(16),dp(18),dp(24));sc.addView(panel);sheet.setContentView(sc);
+        ScrollView sc=new ScrollView(this);LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);int gutter=UiLayoutPolicy.contentInsetDp(getResources().getConfiguration().screenWidthDp);panel.setPadding(dp(gutter),dp(16),dp(gutter),dp(24));sc.setFillViewport(true);sc.addView(panel);sheet.setContentView(sc);
         TextView title=text(getString(R.string.r01_filters),20);FlatUi.sectionHeading(title);panel.addView(title);
         android.widget.EditText query=filterInput(panel,R.string.dx01_filter_search,initial.query);
         android.widget.EditText pkg=filterInput(panel,R.string.dx01_filter_package,initial.packageName);
@@ -800,16 +886,18 @@ public final class MainActivity extends AppCompatActivity {
             if(g>0){Set<String> members=new HashSet<>();for(TweakSpec spec:groups.get(g-1).members)members.add(spec.id);next.groupHooks=java.util.Collections.unmodifiableSet(members);}
             try{next.afterUtc=filterTime(after);next.beforeUtc=filterTime(before);if(next.afterUtc>0&&next.beforeUtc>0&&next.afterUtc>next.beforeUtc)throw new IllegalArgumentException("range");}
             catch(RuntimeException invalid){after.setError(getString(R.string.r01_bad_time));return;}
-            diagnosticState.groupId=groupIds[g];diagnosticState.filter=next;diagnosticState.pageIndex=0;sheet.dismiss();render();scroll.scrollTo(0,0);
+            sheet.dismiss();applyDiagnosticFilter(next,groupIds[g]);
         });
-        button(panel,R.string.r01_clear,v->{diagnosticState.filter=new DiagnosticTimeline.Filter();diagnosticState.groupId="";diagnosticState.pageIndex=0;sheet.dismiss();render();scroll.scrollTo(0,0);});
-        button(panel,android.R.string.cancel,v->sheet.dismiss());sheet.show();
+        button(panel,R.string.r01_clear,v->{sheet.dismiss();applyDiagnosticFilter(new DiagnosticTimeline.Filter(),"");});
+        button(panel,android.R.string.cancel,v->sheet.dismiss());
         sheet.getBehavior().setSkipCollapsed(true);sheet.getBehavior().setState(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED);
+        if(sheet.getWindow()!=null)sheet.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        sheet.show();
     }
     private void showImportSheet(){
         if(diagnosticState.pickerPending()){toast(R.string.r01_picker_pending);return;}
         com.google.android.material.bottomsheet.BottomSheetDialog sheet=new com.google.android.material.bottomsheet.BottomSheetDialog(this);
-        ScrollView sc=new ScrollView(this);LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(18),dp(16),dp(18),dp(24));sc.addView(panel);sheet.setContentView(sc);
+        ScrollView sc=new ScrollView(this);LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);int gutter=UiLayoutPolicy.contentInsetDp(getResources().getConfiguration().screenWidthDp);panel.setPadding(dp(gutter),dp(16),dp(gutter),dp(24));sc.setFillViewport(true);sc.addView(panel);sheet.setContentView(sc);
         TextView title=text(getString(R.string.dx01_choose_source),20);FlatUi.sectionHeading(title);panel.addView(title);
         final String[] types={"LSPOSED_MODULE","LSPOSED_FRAMEWORK","ANDROID_LOGCAT_IMPORT"};final int[] labels={R.string.dx01_module,R.string.dx01_framework,R.string.dx01_logcat_import};
         for(int i=0;i<types.length;i++){String type=types[i];button(panel,labels[i],v->{sheet.dismiss();launchDiagnosticImport(type,null);});}
@@ -822,21 +910,33 @@ public final class MainActivity extends AppCompatActivity {
     private void diagnosticsTimelinePage(){
         body.addView(text(getString(R.string.dx01_import_only),14));
         LinearLayout actions=actionGroup();MaterialButton imp=new MaterialButton(this);imp.setId(R.id.hooklab_diagnostics_import);imp.setText(R.string.dx01_import);FlatUi.button(imp);imp.setOnClickListener(v->showImportSheet());addAction(actions,imp);
-        MaterialButton filter=new MaterialButton(this);filter.setText(getString(R.string.r01_filter_count,diagnosticState.filter.activeCount()));FlatUi.button(filter);filter.setOnClickListener(v->showDiagnosticFilters());addAction(actions,filter);body.addView(actions);
+        diagnosticFilter=new MaterialButton(this);FlatUi.button(diagnosticFilter);diagnosticFilter.setTag("uxm05:filter");diagnosticFilter.setOnClickListener(v->showDiagnosticFilters());addAction(actions,diagnosticFilter);body.addView(actions);
         LinearLayout exports=actionGroup();MaterialButton copy=new MaterialButton(this);copy.setText(R.string.r01_copy);FlatUi.button(copy);copy.setOnClickListener(v->previewDiagnosticSelection(diagnosticsStore().select(diagnosticState.filter),false));addAction(exports,copy);
         MaterialButton save=new MaterialButton(this);save.setText(R.string.r01_export);FlatUi.button(save);save.setOnClickListener(v->previewDiagnosticSelection(diagnosticsStore().select(diagnosticState.filter),true));addAction(exports,save);body.addView(exports);
-        diagnosticRows=new LinearLayout(this);diagnosticRows.setOrientation(LinearLayout.VERTICAL);body.addView(diagnosticRows,new LinearLayout.LayoutParams(-1,-2));renderDiagnosticRows();
+        diagnosticRows=catalogSurface(body);diagnosticEventViews.clear();
+        diagnosticCounts=text("",14);diagnosticCounts.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);diagnosticRows.addView(diagnosticCounts);
+        diagnosticEmpty=text(getString(R.string.dx01_no_imports),16);diagnosticRows.addView(diagnosticEmpty);
+        diagnosticEventRows=new LinearLayout(this);diagnosticEventRows.setOrientation(LinearLayout.VERTICAL);diagnosticRows.addView(diagnosticEventRows);
+        LinearLayout pagination=actionGroup();
+        diagnosticPrevious=new MaterialButton(this);diagnosticPrevious.setText(R.string.dx01_previous);FlatUi.button(diagnosticPrevious);
+        diagnosticPrevious.setOnClickListener(v->{diagnosticState.pageIndex--;renderDiagnosticRows();scroll.smoothScrollTo(0,0);});addAction(pagination,diagnosticPrevious);
+        diagnosticPageLabel=text("",13);pagination.addView(diagnosticPageLabel);
+        diagnosticNext=new MaterialButton(this);diagnosticNext.setText(R.string.dx01_next);FlatUi.button(diagnosticNext);
+        diagnosticNext.setOnClickListener(v->{diagnosticState.pageIndex++;renderDiagnosticRows();scroll.smoothScrollTo(0,0);});addAction(pagination,diagnosticNext);diagnosticRows.addView(pagination);
+        renderDiagnosticRows();
     }
 
     private MaterialToolbar toolbar;
     private NavigationBarView navigation;
     private UiEnvironment environment;
+    private UnifiedCatalog unifiedCatalog;
     private FrameworkStateStore stateStore;
     private FrameworkSnapshot snapshot = FrameworkSnapshot.loading();
     private final Runnable frameworkObserver = () -> stateStore.refresh();
 
     @Override public void onCreate(Bundle state) {
         environment = UiEnvironmentFactory.create((HookLabApp) getApplication());
+        unifiedCatalog = new UnifiedCatalog(environment.all());
         appearance = environment.appearance();
         int night = appearance.getInt("night", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
         if (night == THEME_AMOLED) {
@@ -851,12 +951,16 @@ public final class MainActivity extends AppCompatActivity {
             try { DynamicColors.applyToActivityIfAvailable(this); }
             catch (RuntimeException ignored) { /* Fallback to packaged Material 3 palette. */ }
         }
+        fixedUxmPalette=appearance.getInt("night",AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)!=THEME_AMOLED
+                && (Build.VERSION.SDK_INT<31||!appearance.getBoolean("dynamicColors",true));
+        if(fixedUxmPalette)getTheme().applyStyle(R.style.ThemeOverlay_HookLab_Uxm01,true);
+        linkedDestination=state!=null&&state.getBoolean("uxm.linkedDestination");
         // These are the catalog target packages declared individually in the manifest.
         icons=new AppIconProvider(this,new HashSet<>(java.util.Arrays.asList("br.art.code.meucronogramacapilar","com.machiav3lli.fdroid","com.looker.droidify","com.fugo.wowsolitaire","com.openai.chatgpt")));
         diagnosticState=new androidx.lifecycle.ViewModelProvider(this).get(DiagnosticWorkspaceState.class);
         stateStore = new FrameworkStateStore(environment);
         page = state == null ? HOME : state.getInt("page",HOME);
-        if(page<HOME||page>PRIVACY)page=HOME;
+        if(page<HOME||page>APPS)page=HOME;
         if(state!=null&&staticFocusRoute()){String key=state.getString("r04.staticFocus");if(key!=null&&key.matches("r04:action:[0-9]+"))pendingStaticFocus=key;}
         selectedHookId = state == null ? null : state.getString("selectedHookId");
         helpReturnPage = state == null ? SETTINGS : state.getInt("helpReturnPage", SETTINGS);
@@ -879,23 +983,23 @@ public final class MainActivity extends AppCompatActivity {
         catalogCursor=state==null?0:Math.max(0,state.getInt("catalogCursor"));
         catalogSearchFocused=state!=null&&state.getBoolean("catalogSearchFocused");catalogKeyboard=state!=null&&state.getBoolean("catalogKeyboard");catalogFocusedRow=state==null?null:state.getString("catalogFocusedRow");
         if(state!=null){java.util.ArrayList<Bundle> history=state.getParcelableArrayList("r02BackRoutes");if(history!=null)for(Bundle frame:history)if(frame!=null&&validFrame(frame))backRoutes.push(frame);}
-        detailReturnPage = state == null ? APPS : state.getInt("detailReturnPage", APPS);
-        if (detailReturnPage != APPS && detailReturnPage != HOME
-                && detailReturnPage != GROUP_DETAIL && detailReturnPage != HEALTH_REPORT && detailReturnPage != PACKAGE_DETAIL) detailReturnPage = APPS;
+        detailReturnPage = state == null ? MODULES : state.getInt("detailReturnPage", MODULES);
+        if (detailReturnPage != MODULES && detailReturnPage != APPS && detailReturnPage != HOME
+                && detailReturnPage != GROUP_DETAIL && detailReturnPage != HEALTH_REPORT && detailReturnPage != PACKAGE_DETAIL) detailReturnPage = MODULES;
         // UI-08: a pre-UI-04 package-only selection is safe ONLY if unique.
         // Never pick the first hook when multiple registered hooks share one app.
         if (selectedHookId == null && state != null) {
             String oldPackage = state.getString("selectedPackage");
             selectedHookId = Ui08LegacySelection.resolveUnique(environment.all(),oldPackage);
         }
-        catalogView = appearance.getInt(UI04_VIEW_KEY, UI04_GROUPS) == UI04_BY_APP
-                ? UI04_BY_APP : UI04_GROUPS;
-        catalogQuery = appearance.getString(UI04_QUERY_KEY, "");
-        if (catalogQuery == null) catalogQuery = "";
-        if(catalogQuery.length()>256)catalogQuery=catalogQuery.substring(0,256);
-        expandedGroupId = appearance.getString(UI04_EXPANDED_GROUP_KEY, null);
-        expandedAppPackage = appearance.getString(UI04_EXPANDED_APP_KEY, null);
-        collapsedSearchRows.addAll(appearance.getStringSet("catalog.search.collapsed",java.util.Collections.emptySet()));
+        boolean newCatalogSchema=appearance.getBoolean("uxm.catalog.v1",false);
+        boolean legacyByApp=appearance.getInt(UI04_VIEW_KEY,UI04_GROUPS)==UI04_BY_APP;
+        page=CatalogNavigation.restoreRoute(page,legacyByApp,state!=null&&state.getBoolean("uxm.catalog.v1"));
+        if(!newCatalogSchema){int old=legacyByApp?APPS:MODULES;
+            appearance.edit().putString(catalogKey(old,"query"),appearance.getString(UI04_QUERY_KEY,""))
+                .putInt(catalogKey(old,"scroll"),appearance.getInt("catalog.scroll",0)).putBoolean("uxm.catalog.v1",true).apply();}
+        if(state!=null){for(int route:new int[]{MODULES,APPS}){Bundle saved=state.getBundle(catalogKey(route,"saved"));if(saved!=null)catalogStates.put(route,new CatalogNavigation.State(saved.getString("query"),saved.getInt("cursor"),saved.getInt("scroll"),saved.getString("focus"),saved.getBoolean("searchFocused"),saved.getBoolean("keyboard"),CatalogNavigation.filter(saved.getString("filter"))));}}
+        loadCatalogState(page);
         // Explicit-component deep link accepts only an exact registered hook ID.
         if (state == null && getIntent() != null
                 && ACTION_OPEN_HOOK.equals(getIntent().getAction())) {
@@ -903,15 +1007,26 @@ public final class MainActivity extends AppCompatActivity {
                 String requested = getIntent().getStringExtra("hook_id");
                 if (HookDetailRoute.hook(environment.all(), requested) != null) {
                     selectedHookId = requested;
-                    detailReturnPage = APPS;
-                    page = APP_DETAIL;
+                    detailReturnPage = MODULES;
+                    page = APP_DETAIL; linkedDestination=getIntent().getBooleanExtra("uxm.workspaceCaller",false);
                 }
             } catch (RuntimeException ignored) { /* Reject malformed untrusted extras. */ }
         }
-        if (page == GROUP_DETAIL && selectedGroup() == null) page = APPS;
-        if (page == APP_DETAIL && selectedEntry() == null) page = APPS;
+        if(state==null&&getIntent()!=null&&ACTION_OPEN_MODULES.equals(getIntent().getAction()))page=MODULES;
+        if(state==null&&getIntent()!=null&&ACTION_OPEN_APP.equals(getIntent().getAction()))try{
+            UnifiedCatalog.Target target=unifiedCatalog.target(UnifiedCatalog.Kind.APP,getIntent().getStringExtra("package"));
+            if(target!=null){selectedAppPackage=target.id;page=PACKAGE_DETAIL;linkedDestination=true;}
+        }catch(RuntimeException ignored){}
+        if(state==null&&getIntent()!=null&&ACTION_MODULE_DIAGNOSTICS.equals(getIntent().getAction()))try{
+            UnifiedCatalog.Module module=unifiedCatalog.module(getIntent().getStringExtra("module_id"));
+            if(module!=null){DiagnosticTimeline.Filter filter=new DiagnosticTimeline.Filter();Set<String> members=new HashSet<>();for(TweakSpec hook:module.hooks)members.add(hook.id);filter.groupHooks=java.util.Collections.unmodifiableSet(members);diagnosticState.filter=filter;diagnosticState.groupId=module.group.id;diagnosticState.pageIndex=0;diagnosticState.scroll[0]=0;page=DIAGNOSTICS;linkedDestination=true;}
+        }catch(RuntimeException ignored){}
+        UnifiedCatalog.Module restoredModule=page==GROUP_DETAIL?unifiedCatalog.group(selectedGroupId):null;
+        if(page==GROUP_DETAIL){page=MODULES;loadCatalogState(page);}
+        if (page == APP_DETAIL && selectedEntry() == null) page = MODULES;
         if(page==PACKAGE_DETAIL&&CatalogRoutes.members(environment.all(),selectedAppPackage).isEmpty())page=APPS;
-        if (detailReturnPage == GROUP_DETAIL && selectedGroup() == null) detailReturnPage = APPS;
+        if(detailReturnPage==GROUP_DETAIL)detailReturnPage=MODULES;
+        if(catalogRoute(page))loadCatalogState(page);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         // DS-01: the same content/behavior on phone and tablet, with a native rail
         // on wide windows. Never tie navigation choices to hook preference writes.
@@ -927,10 +1042,10 @@ public final class MainActivity extends AppCompatActivity {
             // Keep the real input field focused when the IME changes the usable
             // viewport. Bottom navigation yields vertical room; rail stays put.
             android.widget.EditText field=catalogSearch;
-            boolean preserve=page==APPS&&field!=null&&field.hasFocus();
+            boolean preserve=catalogRoute(page)&&field!=null&&field.hasFocus();
             if(imeVisible!=keyboard){imeVisible=keyboard;updateNavigationVisibility();}
             v.setPadding(i.left, i.top, i.right, Math.max(i.bottom,ime));
-            if(preserve&&!field.hasFocus()&&page==APPS&&field==catalogSearch)field.requestFocus();
+            if(preserve&&!field.hasFocus()&&catalogRoute(page)&&field==catalogSearch)field.requestFocus();
             return w;
         });
         LinearLayout content = new LinearLayout(this);
@@ -952,13 +1067,21 @@ public final class MainActivity extends AppCompatActivity {
         FlatUi.toolbar(toolbar);
         toolbar.setTitle(R.string.app_name);
         toolbar.getMenu().add(Menu.NONE, MENU_SETTINGS, 0, R.string.settings)
-                .setIcon(R.drawable.ic_nav_settings).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+                .setIcon(R.drawable.ic_nav_settings).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         toolbar.getMenu().add(Menu.NONE, MENU_SCOPE, 1, R.string.scope);
         toolbar.getMenu().add(Menu.NONE, MENU_ABOUT, 2, R.string.about);
+        toolbar.getMenu().add(Menu.NONE,MENU_DIAGNOSTICS,3,R.string.diagnostics).setIcon(R.drawable.ic_nav_diagnostics).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+        toolbar.getMenu().add(Menu.NONE,MENU_THEME,4,R.string.uxm_toggle_theme).setIcon(R.drawable.ic_uxm_theme).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        toolbar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->bindChromeSemantics());
         toolbar.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == MENU_SETTINGS) goTo(SETTINGS);
             else if (item.getItemId() == MENU_SCOPE) goTo(SCOPE);
             else if (item.getItemId() == MENU_ABOUT) goTo(ABOUT);
+            else if (item.getItemId() == MENU_DIAGNOSTICS) goTo(diagnosticTab);
+            else if (item.getItemId() == MENU_THEME) {
+                boolean dark=(getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;
+                appearance.edit().putInt("night",dark?AppCompatDelegate.MODE_NIGHT_NO:AppCompatDelegate.MODE_NIGHT_YES).apply();recreate();
+            }
             else return false;
             return true;
         });
@@ -970,40 +1093,36 @@ public final class MainActivity extends AppCompatActivity {
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         int insetDp = UiLayoutPolicy.contentInsetDp(widthDp);
-        body.setPadding(dp(insetDp), dp(8), dp(insetDp), dp(24));
+        body.setPadding(dp(insetDp), dp(22), dp(insetDp), dp(24));
         scroll.addView(body);
         content.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         if (!wide) navigation = new BottomNavigationView(this);
         navigation.setId(R.id.hooklab_primary_navigation);
-        navigation.getMenu().add(Menu.NONE, NAV_HOME, 0, R.string.home).setIcon(R.drawable.ic_nav_home);
-        navigation.getMenu().add(Menu.NONE, NAV_APPS, 1, R.string.ui_hooks).setIcon(R.drawable.ic_nav_apps);
-        navigation.getMenu().add(Menu.NONE, NAV_DIAGNOSTICS, 2, R.string.diagnostics)
-                .setIcon(R.drawable.ic_nav_diagnostics);
-        navigation.setLabelVisibilityMode(
-                com.google.android.material.navigation.NavigationBarView.LABEL_VISIBILITY_LABELED);
-        navigation.setOnItemReselectedListener(item -> {
-            int target=item.getItemId()==NAV_HOME?HOME:item.getItemId()==NAV_APPS?APPS:diagnosticTab;
-            if(page!=target){backRoutes.clear();returning=true;try{goTo(target);}finally{returning=false;}}
-        });
-        navigation.setOnItemSelectedListener(item -> {
-            int target = item.getItemId() == NAV_HOME ? HOME
-                    : item.getItemId() == NAV_APPS ? APPS
-                    : item.getItemId() == NAV_DIAGNOSTICS ? DIAGNOSTICS : -1;
-            if (target < 0) return false;
-            if(target==DIAGNOSTICS)target=diagnosticTab;
-            backRoutes.clear();returning=true;try{goTo(target);}finally{returning=false;}
-            return true;
-        });
+        navigation.getMenu().add(Menu.NONE,NAV_HOME,0,R.string.home).setIcon(R.drawable.ic_nav_home);
+        navigation.getMenu().add(Menu.NONE,NAV_MODULES,1,R.string.uxm_modules).setIcon(R.drawable.ic_uxm_modules);
+        navigation.getMenu().add(Menu.NONE,NAV_APPS,2,R.string.apps).setIcon(R.drawable.ic_nav_apps);
+        navigation.getMenu().add(Menu.NONE,NAV_SETTINGS,3,R.string.settings).setIcon(R.drawable.ic_nav_settings);
+        navigation.setLabelVisibilityMode(NavigationBarView.LABEL_VISIBILITY_LABELED);
+        navigation.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->bindChromeSemantics());
+        bindChromeSemantics();
+        navigation.setOnItemReselectedListener(item->selectPrimary(item.getItemId()));
+        navigation.setOnItemSelectedListener(item->selectPrimary(item.getItemId()));
         // The edge-to-edge root already allocates all system-bar/cutout insets.
         // Material navigation otherwise pads itself again (landscape rail lost 117px).
         ViewCompat.setOnApplyWindowInsetsListener(navigation,(v,insets)->insets);
         FlatUi.navigation(navigation);
+        if(fixedUxmPalette){
+            int selected=getColor(R.color.uxm_accent),normal=getColor(R.color.uxm_muted);
+            android.content.res.ColorStateList colors=new android.content.res.ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{selected,normal});
+            navigation.setItemTextColor(colors);navigation.setItemIconTintList(colors);navigation.setItemActiveIndicatorEnabled(false);
+        }
         FlatUi.adaptiveNavigationLabels(navigation);
         FlatUi.enforceChromeTargets(toolbar,navigation);
         if (!wide) content.addView(navigation, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
         ViewCompat.requestApplyInsets(root);
+        root.post(this::bindChromeSemantics);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (page == HOME) finish();
@@ -1011,11 +1130,23 @@ public final class MainActivity extends AppCompatActivity {
             }
         });
         render();
+        if(restoredModule!=null)openModule(restoredModule);
         restoreDiagnosticScroll(page);
-        if(page==APPS)restoreCatalog();
+        if(catalogRoute(page))restoreCatalog();
         else if(state!=null&&!diagnosticRoot(page)&&page==state.getInt("page",HOME)){
             final int restoredPage=page,position=boundedScroll(state.getInt("r04.scroll"));
             scroll.post(()->{if(page==restoredPage)scroll.scrollTo(0,position);});
+        }
+    }
+    private void bindChromeSemantics(){
+        if(toolbar!=null){View theme=toolbar.findViewById(MENU_THEME);if(theme!=null){semantic(theme,"theme","theme");theme.setContentDescription(getString(R.string.uxm_toggle_theme));}}
+        if(navigation==null)return;String[] names={"home","modules","apps","settings"};int[] ids={NAV_HOME,NAV_MODULES,NAV_APPS,NAV_SETTINGS};
+        for(int i=0;i<ids.length;i++){View item=navigation.findViewById(ids[i]);if(item!=null)semantic(item,"nav:"+names[i],"nav:"+names[i]);}
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        if(intent!=null&&ACTION_OPEN_MODULES.equals(intent.getAction())){
+            setIntent(intent);linkedDestination=false;selectPrimary(NAV_MODULES);
         }
     }
     private void restoreDiagnosticScroll(int target){
@@ -1041,13 +1172,14 @@ public final class MainActivity extends AppCompatActivity {
     private void restoreRoute(Bundle frame){
         selectedHookId=frame.getString("hook");selectedGroupId=frame.getString("group");selectedAppPackage=frame.getString("app");
         healthFocusHookId=frame.getString("health");diagnosticState.eventId=frame.getString("event");
-        detailReturnPage=frame.getInt("detail",APPS);healthReturnPage=frame.getInt("healthBack",HEALTH);eventReturnPage=frame.getInt("eventBack",DIAGNOSTICS);helpReturnPage=frame.getInt("helpBack",SETTINGS);
-        int target=frame.getInt("route");returning=true;try{goTo(target,true);}finally{returning=false;}
-        if(target!=APPS){int position=boundedScroll(frame.getInt("scroll"));scroll.post(()->{if(page==target)scroll.scrollTo(0,position);});}
+        detailReturnPage=frame.getInt("detail",MODULES);healthReturnPage=frame.getInt("healthBack",HEALTH);eventReturnPage=frame.getInt("eventBack",DIAGNOSTICS);helpReturnPage=frame.getInt("helpBack",SETTINGS);
+        int target=frame.getInt("route");if(target==GROUP_DETAIL){UnifiedCatalog.Module module=unifiedCatalog.group(selectedGroupId);returning=true;try{goTo(MODULES,true);}finally{returning=false;}openModule(module);return;}returning=true;try{goTo(target,true);}finally{returning=false;}
+        if(!catalogRoute(target)){int position=boundedScroll(frame.getInt("scroll"));scroll.post(()->{if(page==target)scroll.scrollTo(0,position);});}
     }
     private void navigateBack(){
         Bundle frame=backRoutes.pop(this::validFrame);
         if(frame!=null){restoreRoute(frame);return;}
+        if(linkedDestination){finish();return;}
         returning=true;try{legacyBack();}finally{returning=false;}
     }
     private void legacyBack(){
@@ -1057,22 +1189,26 @@ public final class MainActivity extends AppCompatActivity {
         if (page == APP_DETAIL) {
             int destination = (detailReturnPage == GROUP_DETAIL && selectedGroup() == null)
                     || (detailReturnPage == PACKAGE_DETAIL && CatalogRoutes.members(environment.all(),selectedAppPackage).isEmpty())
-                    ? APPS : detailReturnPage;
+                    ? MODULES : detailReturnPage;
             goTo(destination);
-        } else goTo(page == GROUP_DETAIL || page==PACKAGE_DETAIL ? APPS : HOME);
+        } else goTo(page==PACKAGE_DETAIL?APPS:page==GROUP_DETAIL?MODULES:HOME);
     }
+    private boolean selectPrimary(int item){int target=CatalogNavigation.routeForItem(item);if(target<0)return false;
+        linkedDestination=false;backRoutes.clear();returning=true;try{goTo(target);}finally{returning=false;}return true;}
     private void goTo(int target) {
         goTo(target, false);
     }
     private void goTo(int target, boolean refreshSamePage) {
+        if(target==GROUP_DETAIL){openModule(unifiedCatalog.group(selectedGroupId));return;}
         if (target == page && !refreshSamePage) return;
         if(page!=target){
             if(!returning&&rewindTo(target,null))return;
             rememberCatalog();
-            if(page==APPS&&catalogSearch!=null){android.view.inputmethod.InputMethodManager ime=getSystemService(android.view.inputmethod.InputMethodManager.class);if(ime!=null)ime.hideSoftInputFromWindow(catalogSearch.getWindowToken(),0);}
+            if(catalogRoute(page)&&catalogSearch!=null){android.view.inputmethod.InputMethodManager ime=getSystemService(android.view.inputmethod.InputMethodManager.class);if(ime!=null)ime.hideSoftInputFromWindow(catalogSearch.getWindowToken(),0);}
             if(!returning&&!(diagnosticRoot(page)&&diagnosticRoot(target)))pushOrigin();
         }
         if(diagnosticRoot(page)&&page!=target)diagnosticState.scroll[diagnosticIndex(page)]=scroll.getScrollY();
+        if(page!=target&&catalogRoute(target))loadCatalogState(target);
         page = target;
         if(diagnosticRoot(target))diagnosticTab=target;
         render();
@@ -1085,23 +1221,23 @@ public final class MainActivity extends AppCompatActivity {
         scroll.post(() -> {
             if (page != target || body == null || body.getChildCount() == 0 || navigationGeneration!=userInteractionGeneration) return;
             View first = body.getChildAt(0);
-            if (first instanceof TextView && !(target==APPS&&catalogSearchFocused)) {
+            if (first instanceof TextView && !(catalogRoute(target)&&catalogSearchFocused)) {
                 first.setFocusableInTouchMode(true);
                 first.requestFocus();
             }
             if(diagnosticRoot(target)&&!refreshSamePage)restoreDiagnosticScroll(target);
-            if(target==APPS)restoreCatalog();
+            if(catalogRoute(target))restoreCatalog();
         });
     }
     @Override protected void onStart() {
-        super.onStart();
+        super.onStart();catalogVisible=true;reloadCatalogUpdates();
         android.content.IntentFilter packages=new android.content.IntentFilter();packages.addAction(Intent.ACTION_PACKAGE_ADDED);packages.addAction(Intent.ACTION_PACKAGE_REMOVED);packages.addAction(Intent.ACTION_PACKAGE_CHANGED);packages.addAction(Intent.ACTION_PACKAGE_REPLACED);packages.addDataScheme("package");
         androidx.core.content.ContextCompat.registerReceiver(this,packageReceiver,packages,androidx.core.content.ContextCompat.RECEIVER_EXPORTED);packageReceiverRegistered=true;
         ((HookLabApp) getApplication()).addObserver(frameworkObserver);
         captureApp().addDiagnosticObserver(diagnosticObserver);
         scheduleCaptureDeadline();
-        if(diagnosticRoute(page)){render();restoreDiagnosticScroll(page);}
-        else if(page==APPS&&catalogResults!=null)renderCatalogResults();
+        if(diagnosticRoute(page)){if(page==DIAGNOSTICS&&diagnosticRows!=null)renderDiagnosticRows();else render();restoreDiagnosticScroll(page);}
+        else if(catalogRoute(page)&&catalogResults!=null)renderCatalogResults();
         else {int position=scroll.getScrollY();int current=page;render();scroll.post(()->{if(page==current)scroll.scrollTo(0,position);});}
         stateStore.start(next -> {
             if (isFinishing() || isDestroyed() || snapshot.equals(next)) return;
@@ -1109,13 +1245,14 @@ public final class MainActivity extends AppCompatActivity {
             snapshot = next;
             // On the Hooks catalog, update only results so a framework status
             // refresh cannot steal search keyboard focus or cursor position.
-            if (page == APPS && catalogResults != null) renderCatalogResults();
-            else render();
+            if (catalogRoute(page) && catalogResults != null) renderCatalogResults();
+            else if(page==DIAGNOSTICS&&diagnosticRows!=null)renderDiagnosticRows();
+            else if(page!=CAPTURE&&page!=EVENT_REPORT&&page!=HELP&&page!=PRIVACY)render();
             int current=page;scroll.post(() -> { if(page==current&&scroll.getScrollY()!=previousScroll)scroll.scrollTo(0, previousScroll); });
         });
     }
     @Override protected void onStop() {
-        rememberCatalog();if(packageReceiverRegistered){unregisterReceiver(packageReceiver);packageReceiverRegistered=false;}icons.clear();
+        catalogVisible=false;++updateGeneration;catalogHandler.removeCallbacks(expireCatalogUpdates);rememberCatalog();if(packageReceiverRegistered){unregisterReceiver(packageReceiver);packageReceiverRegistered=false;}icons.clear();
         if(diagnosticRoot(page))diagnosticState.scroll[diagnosticIndex(page)]=scroll.getScrollY();
         captureDeadlineHandler.removeCallbacks(captureDeadlineRefresh);
         ((HookLabApp) getApplication()).removeObserver(frameworkObserver);
@@ -1133,8 +1270,12 @@ public final class MainActivity extends AppCompatActivity {
     }
     @Override protected void onSaveInstanceState(Bundle out) {
         out.putInt("r04.scroll",boundedScroll(scroll.getScrollY()));
-        out.putString("r04.staticFocus",staticFocusKey());
+        out.putString("r04.staticFocus",staticFocusRoute()?staticFocusKey():null);
         rememberCatalog();out.putString("selectedAppPackage",selectedAppPackage);out.putInt("catalogScroll",catalogScroll);out.putInt("catalogCursor",catalogCursor);out.putBoolean("catalogSearchFocused",catalogSearchFocused);out.putBoolean("catalogKeyboard",catalogKeyboard);out.putString("catalogFocusedRow",catalogFocusedRow);out.putParcelableArrayList("r02BackRoutes",new java.util.ArrayList<>(backRoutes.snapshot()));
+        out.putBoolean("uxm.catalog.v1",true);out.putBoolean("uxm.linkedDestination",linkedDestination);
+        for(java.util.Map.Entry<Integer,CatalogNavigation.State> entry:catalogStates.entrySet()){
+            CatalogNavigation.State v=entry.getValue();Bundle saved=new Bundle();saved.putString("query",v.query);saved.putInt("cursor",v.cursor);saved.putInt("scroll",v.scroll);saved.putString("focus",v.focus);saved.putBoolean("searchFocused",v.searchFocused);saved.putBoolean("keyboard",v.keyboard);saved.putString("filter",v.filter.name());out.putBundle(catalogKey(entry.getKey(),"saved"),saved);
+        }
         out.putInt("page", page); out.putString("selectedHookId", selectedHookId);
         out.putInt("helpReturnPage", helpReturnPage);
         out.putString("healthFocusHookId", healthFocusHookId);
@@ -1160,14 +1301,14 @@ public final class MainActivity extends AppCompatActivity {
     }
     private void sectionTitle(int id){
         TextView t=text(getString(id),DesignTokens.SECTION_SP);t.setTypeface(t.getTypeface(),android.graphics.Typeface.BOLD);
-        t.setPadding(0,dp(16),0,dp(8));FlatUi.sectionHeading(t);body.addView(t);
+        t.setPadding(0,dp(16),0,dp(8));FlatUi.sectionHeading(t);if(primaryRoute(page))semantic(t,"h2:"+getString(id),null);body.addView(t);
     }
     private void row(LinearLayout parent,int title,CharSequence detail,View.OnClickListener action){
         compactDiagnosticRow(parent,getString(title),detail,null,action).setTag("r04:action:"+title);
     }
     private void heading(int id) {
-        TextView t = text(getString(id), DesignTokens.HERO_SP); t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
-        t.setAccessibilityHeading(true); body.addView(t);
+        TextView t = text(getString(id), primaryRoute(page)?(UiLayoutPolicy.useRail(getResources().getConfiguration().screenWidthDp)?29:27):(diagnosticRoute(page)||page==SCOPE||page==HELP||page==ABOUT||page==PRIVACY?26:DesignTokens.HERO_SP)); t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
+        t.setAccessibilityHeading(true);if(primaryRoute(page)||page==PACKAGE_DETAIL)semantic(t,"h1:"+getString(id),null); body.addView(t);
     }
     private LinearLayout card(CharSequence title, CharSequence description) {
         MaterialCardView card = new MaterialCardView(this); FlatUi.section(card);
@@ -1250,17 +1391,17 @@ public final class MainActivity extends AppCompatActivity {
         if(entry==null||entryForId(entry.spec.id)==null)return;
         if(page==APP_DETAIL&&entry.spec.id.equals(selectedHookId))return;
         backRoutes.removeMatching(b->b.getInt("route")==APP_DETAIL&&entry.spec.id.equals(routeId(b)));
-        pushOrigin();detailReturnPage=page==GROUP_DETAIL?GROUP_DETAIL:page==PACKAGE_DETAIL?PACKAGE_DETAIL:page==HOME?HOME:page==HEALTH_REPORT?HEALTH_REPORT:APPS;
+        pushOrigin();detailReturnPage=page==GROUP_DETAIL?GROUP_DETAIL:page==PACKAGE_DETAIL?PACKAGE_DETAIL:page==HOME?HOME:page==HEALTH_REPORT?HEALTH_REPORT:page==APPS?APPS:MODULES;
         selectedHookId = entry.spec.id;
         returning=true;try{goTo(APP_DETAIL,true);}finally{returning=false;}
     }
-    private void openCatalogGroup(HookGroupCatalog.Group group){
-        CatalogRoutes.Target route=CatalogRoutes.group(HookGroupCatalog.groups(environment.all()),group.id);
-        if(route==null)return;if(route.kind==CatalogRoutes.Kind.HOOK)showApp(entryForId(route.id));else showGroup(group);
+    private void openModule(UnifiedCatalog.Module module){
+        if(module==null||unifiedCatalog.target(UnifiedCatalog.Kind.MODULE,module.descriptor.id)==null)return;
+        rememberCatalog();startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.workspaceIntent(this,module.descriptor.id));
     }
+    private void openCatalogGroup(HookGroupCatalog.Group group){if(group!=null)openModule(unifiedCatalog.group(group.id));}
     private void openCatalogApp(String pkg){
-        CatalogRoutes.Target route=CatalogRoutes.app(environment.all(),pkg);if(route==null)return;
-        if(route.kind==CatalogRoutes.Kind.HOOK){showApp(entryForId(route.id));return;}
+        UnifiedCatalog.Target route=unifiedCatalog.target(UnifiedCatalog.Kind.APP,pkg);if(route==null)return;
         if(page==PACKAGE_DETAIL&&route.id.equals(selectedAppPackage))return;
         backRoutes.removeMatching(b->b.getInt("route")==PACKAGE_DETAIL&&route.id.equals(routeId(b)));
         pushOrigin();selectedAppPackage=route.id;returning=true;try{goTo(PACKAGE_DETAIL,true);}finally{returning=false;}
@@ -1270,6 +1411,11 @@ public final class MainActivity extends AppCompatActivity {
         List<TweakSpec> members=CatalogRoutes.members(environment.all(),pkg);
         if(members.isEmpty()){body.addView(text(getString(R.string.ui_catalog_empty),16));return;}
         LinearLayout summary=card(icons.load(pkg).label,appIdentity(pkg));summary.addView(hostIcon(pkg));
+        UiEnvironment.Port expected=service();Boolean approved=snapshot.ready()?snapshot.inScope(pkg):null;
+        summary.addView(text(getString(approved==null?R.string.ui_scope_unknown:approved?R.string.ui_scope_approved:R.string.ui_scope_needed),14));
+        if(ready(expected)&&approved!=null)button(summary,approved?R.string.scope_remove:R.string.scope_add,v->{if(approved)removeScope(expected,pkg);else requestScope(expected,pkg);}).setEnabled(!stateStore.pendingScope(pkg));
+        if(stateStore.pendingScope(pkg))summary.addView(WorkspaceUi.notice(this,getString(R.string.ui_saving)));
+        for(UnifiedCatalog.Module module:unifiedCatalog.ownersOfApp(pkg))compactDiagnosticRow(summary,module.descriptor.title,getString(R.string.uxm_module_workspace),pkg,v->openModule(module));
         for(TweakSpec spec:members){TweakEngine.Entry<HookContext> entry=entryForId(spec.id);if(entry!=null)catalogCard(body,entry);}
     }
     private void apps() {
@@ -1281,62 +1427,23 @@ public final class MainActivity extends AppCompatActivity {
     private HookGroupCatalog.Group selectedGroup() {
         return HookDetailRoute.group(HookGroupCatalog.groups(environment.all()), selectedGroupId);
     }
-    private void showGroup(HookGroupCatalog.Group group) {
-        if (group == null || HookDetailRoute.group(
-                HookGroupCatalog.groups(environment.all()), group.id) == null) return;
-        if(page==GROUP_DETAIL&&group.id.equals(selectedGroupId))return;
-        if(rewindTo(GROUP_DETAIL,group.id))return;
-        pushOrigin();selectedGroupId=group.id;returning=true;try{goTo(GROUP_DETAIL,true);}finally{returning=false;}
-    }
-    private void groupDetail() {
-        HookGroupCatalog.Group group = selectedGroup();
-        if (group == null) {
-            heading(R.string.ui_hooks);
-            card(getString(R.string.ui05_group_unavailable), getString(R.string.ui_status_caution));
-            return;
-        }
-        heading(R.string.ui05_group_setup);
-        LinearLayout moduleCard=card(groupName(group), group.description + "\n" + getString(R.string.ui_group_no_toggle));
-        for(com.mikeyphw.hooklab.sdk.HookSdk.ModuleDescriptor module:com.mikeyphw.hooklab.runtime.BuiltinRegistry.current().modules()){
-            if(module.groupId.equals(group.id))button(moduleCard,R.string.mod03_module_details,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.moduleIntent(this,module.id)));
-        }
-        UiEnvironment.Port expected = service();
-        Set<String> scope = scopedPackages(expected);
-        sectionTitle(R.string.ui05_group_hooks);
-        for (TweakSpec spec : group.members) {
-            TweakEngine.Entry<HookContext> entry = entryForId(spec.id);
-            if (entry == null) continue;
-            catalogCard(body,entry);
-        }
-        sectionTitle(R.string.ui05_scope_targets);
-        for (String pkg : group.packages) {
-            boolean approved = scope != null && scope.contains(pkg);
-            LinearLayout target = catalogSurface(body);
-            compactDiagnosticRow(target,appIdentity(pkg),scope == null ? getString(R.string.ui_scope_unknown) :
-                    approved ? getString(R.string.ui_scope_approved) : getString(R.string.ui_scope_needed),pkg,v->openCatalogApp(pkg));
-            if (ready(expected) && scope != null) {
-                button(target, approved ? R.string.scope_remove : R.string.scope_add,
-                        v -> { if (approved) removeScope(expected, pkg);
-                               else requestScope(expected, pkg); })
-                        .setEnabled(!stateStore.pendingScope(pkg));
-            } else target.addView(text(getString(R.string.scope_unavailable), 14));
-        }
-
-        LinearLayout evidence=catalogSurface(body);
-        row(evidence,R.string.dx03_inspect,getString(R.string.ui06_import_warning),v->{
-            DiagnosticTimeline.Filter filter=new DiagnosticTimeline.Filter();
-            Set<String> members=new HashSet<>();for(TweakSpec member:group.members)members.add(member.id);
-            filter.groupHooks=java.util.Collections.unmodifiableSet(members);
-            diagnosticState.filter=filter;diagnosticState.groupId=group.id;diagnosticState.pageIndex=0;diagnosticState.scroll[0]=0;goTo(DIAGNOSTICS);
-        });
-    }
-
+    private void showGroup(HookGroupCatalog.Group group){openCatalogGroup(group);}
     private void appDetail() {
         TweakEngine.Entry<HookContext> entry = selectedEntry();
-        if (entry == null) { apps(); return; }
+        if (entry == null) { goTo(MODULES); return; }
         TweakSpec spec = entry.spec;
         UiEnvironment.Port s = service();
         heading(R.string.ui_app_configuration);
+        LinearLayout tweakCard = card(getString(R.string.ui_tweak_setting),getString(R.string.ui_status_caution));
+        MaterialSwitch sw=WorkspaceUi.preference(this,getString(R.string.ui_enable_tweak));
+        sw.setText(R.string.ui_enable_tweak);sw.setContentDescription(null);sw.setSingleLine(false);sw.setTag("uxm02:preference:"+spec.id);
+        WorkspaceHookState preference=WorkspaceHookState.project(spec,snapshot,stateStore.pendingPreference(spec.id),ready(s));
+        WorkspaceUi.bindPreference(sw,preference,wanted->saveTweak(s,spec.id,wanted));
+        tweakCard.addView(sw,new ViewGroup.LayoutParams(-1,-2));
+        TextView preferenceStatus=text(WorkspaceUi.preferenceStatus(this,preference),14);
+        preferenceStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);tweakCard.addView(preferenceStatus);
+        if(Boolean.TRUE.equals(preference.locked))tweakCard.addView(WorkspaceUi.notice(this,getString(R.string.ui_safety_locked)));
+
         LinearLayout overview = card(entry.title, entry.description);
         LinearLayout iconLine = horizontal();
         iconLine.addView(hostIcon(spec.packageName));
@@ -1352,17 +1459,15 @@ public final class MainActivity extends AppCompatActivity {
         if (owningGroup != null) {
             compactDiagnosticRow(overview,groupName(owningGroup),getString(R.string.r02_group_context),null,v->showGroup(owningGroup));
         }
-        for(com.mikeyphw.hooklab.sdk.HookSdk.HookDescriptor hook:com.mikeyphw.hooklab.runtime.BuiltinRegistry.current().hooks())
-            if(hook.id.equals(spec.id))button(overview,R.string.mod03_module_details,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.moduleIntent(this,hook.moduleId)));
+        UnifiedCatalog.Module module=unifiedCatalog.owner(spec.id);
+        if(module!=null){button(overview,R.string.mod03_module_details,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.workspaceIntent(this,module.descriptor.id)));
+            button(overview,R.string.uxm02_runtime_evidence,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.activityIntent(this,module.descriptor.id)));
+            if(com.mikeyphw.hooklab.sdk.ModuleConfig.MODULE.equals(module.descriptor.id)||com.mikeyphw.hooklab.sdk.ChatGptConfig.MODULE.equals(module.descriptor.id))button(overview,R.string.uxm03_edit_override,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.appProfileIntent(this,module.descriptor.id)));}
         FrameworkSnapshot.Flag observedFlag = snapshot.flag(spec.id);
         String versionText = observedFlag == null || observedFlag.installedVersion == null
                 ? getString(R.string.ui05_version_unknown)
                 : Long.toString(observedFlag.installedVersion);
-        LinearLayout safety = card(getString(R.string.ui05_hook_evidence),
-                getString(R.string.ui05_hook_identity, spec.id, spec.packageName) + "\n" +
-                getString(R.string.ui05_version_observed, versionText) + "\n" +
-                getString(R.string.ui05_main_process_only) + "\n" +
-                getString(R.string.ui_host_log_note));
+        LinearLayout safety = card(getString(R.string.ui05_hook_evidence),getString(R.string.ui05_version_observed,versionText)+" · "+getString(preference.compatibility==WorkspaceHookState.Compatibility.UNKNOWN?R.string.mod03_unknown:preference.compatibility==WorkspaceHookState.Compatibility.COMPATIBLE?R.string.mod03_compatible:R.string.mod03_incompatible));
         if (observedFlag == null || observedFlag.locked == null || !ready(s)) {
             safety.addView(text(getString(R.string.ui05_safety_unknown), 14));
         } else {
@@ -1393,27 +1498,6 @@ public final class MainActivity extends AppCompatActivity {
             }
         }
 
-        LinearLayout tweakCard = card(getString(R.string.ui_tweak_setting), entry.description);
-        MaterialSwitch sw = new MaterialSwitch(this);
-        sw.setText(R.string.ui_enable_tweak);
-        sw.setMinimumHeight(dp(DesignTokens.ROW_DP));
-        sw.setSingleLine(false);
-        FrameworkSnapshot.Flag tweakFlag = snapshot.flag(spec.id);
-        boolean available = ready(s) && tweakFlag != null && tweakFlag.enabled != null
-                && !stateStore.pendingPreference(spec.id);
-        sw.setChecked(Boolean.TRUE.equals(tweakFlag == null ? null : tweakFlag.enabled));
-        sw.setVisibility(tweakFlag == null || tweakFlag.enabled == null
-                ? View.GONE : View.VISIBLE); // Unknown is not a false OFF state.
-        sw.setEnabled(available);
-        sw.setOnCheckedChangeListener((view, wanted) -> {
-            sw.setOnCheckedChangeListener(null);
-            sw.setChecked(Boolean.TRUE.equals(tweakFlag.enabled));
-            sw.setEnabled(false);
-            saveTweak(s, spec.id, wanted);
-        });
-        tweakCard.addView(sw, new ViewGroup.LayoutParams(-1, -2));
-        if (!available) tweakCard.addView(text(getString(stateStore.pendingPreference(spec.id)
-                ? R.string.ui_saving : R.string.settings_unavailable), 14));
         if (MccIds.DIAMOND_MANUAL.equals(spec.id)) {
             button(tweakCard, R.string.mcc_open_control, v ->
                     startActivity(new Intent(this, MccControlActivity.class)));
@@ -1426,11 +1510,14 @@ public final class MainActivity extends AppCompatActivity {
                 getString(R.string.ui_restart_target));
         next.addView(text(getString(R.string.ui_host_log_note), 14));
         button(next,R.string.dx03_inspect,v->{diagnosticState.filter=new DiagnosticTimeline.Filter();diagnosticState.filter.hookId=spec.id;diagnosticState.groupId="";diagnosticState.pageIndex=0;diagnosticState.scroll[0]=0;goTo(DIAGNOSTICS);});
+        LinearLayout technical=card(getString(R.string.uxm02_technical),null);
+        TextView details=text(getString(R.string.ui05_hook_identity,spec.id,spec.packageName)+"\n"+getString(R.string.ui05_main_process_only)+"\n"+getString(R.string.ui_host_log_note),14);
+        details.setVisibility(View.GONE);button(technical,R.string.uxm02_technical,v->details.setVisibility(details.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));technical.addView(details);
     }
 
     private void home() {
-        body.addView(muted(getString(R.string.app_name),12));
-        heading(R.string.tagline);
+        body.addView(muted(getString(R.string.uxm_manager_overview),12));
+        heading(R.string.home);
         body.addView(muted(getString(R.string.r03_home_intro),14));
         // UI-06: truthful projection of the framework snapshot and DX-01 imports.
         // No read or write path here can install, toggle, scope or start hooks.
@@ -1439,7 +1526,7 @@ public final class MainActivity extends AppCompatActivity {
                 snapshot, diagnosticsStore());
         LinearLayout framework=card(getString(R.string.ui06_readiness),connection(service()));
         TextView connectionBadge=muted(getString(snapshot.ready()?R.string.r03_connected:R.string.r03_unconfirmed),14);
-        connectionBadge.setTextColor(snapshot.ready()?MaterialColors.getColor(connectionBadge,androidx.appcompat.R.attr.colorPrimary):getColor(R.color.hooklab_warning));
+        connectionBadge.setTextColor(snapshot.ready()?MaterialColors.getColor(connectionBadge,androidx.appcompat.R.attr.colorPrimary):getColor(fixedUxmPalette?R.color.uxm_warn:R.color.hooklab_warning));
         connectionBadge.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         framework.addView(connectionBadge);
         framework.addView(muted(getString(R.string.ui06_not_runtime),14));
@@ -1459,17 +1546,23 @@ public final class MainActivity extends AppCompatActivity {
         readiness.addView(muted(getString(R.string.ui06_counts,summary.hookCount,summary.groupCount,summary.packageCount),12));
         if (!summary.attentionHookIds.isEmpty()) {
             LinearLayout issue=card(getString(R.string.ui06_needs_attention),getString(R.string.r03_attention_summary,summary.problems));
-            for(String id:summary.attentionHookIds){
-                TweakEngine.Entry<HookContext> attention=entryForId(id);
-                if(attention!=null)compactDiagnosticRow(issue,attention.title,statusText(eligibility(attention.spec,service())),attention.spec.packageName,v->openHookHealth(attention.spec));
+            for(UnifiedCatalog.Module module:unifiedCatalog.modules()){
+                UnifiedCatalog.State state=UnifiedCatalog.state(module,snapshot,updateFor(module));
+                if(state.attention==0)continue;
+                String detail=getString(R.string.uxm_module_attention_count,state.attention);
+                View item=compactDiagnosticRow(issue,module.descriptor.title,detail,null,v->openModule(module));
+                String action="module:"+module.descriptor.id;semantic(item,action,action);
             }
         } else if (summary.unknown > 0) {
             card(getString(R.string.ui06_unknown_title), getString(R.string.ui06_unknown_detail));
         }
         LinearLayout shortcuts = card(getString(R.string.ui06_quick_actions),
                 getString(R.string.ui06_quick_help));
-        row(shortcuts,R.string.ui06_browse_hooks,getString(R.string.ui_catalog_intro),v->goTo(APPS));
-        row(shortcuts,R.string.ui06_open_diagnostics,getString(R.string.ui07_help_logs_title),v->goTo(DIAGNOSTICS));
+        row(shortcuts,R.string.ui06_browse_hooks,getString(R.string.ui_catalog_intro),v->goTo(MODULES));
+        row(shortcuts,R.string.ui06_open_diagnostics,getString(R.string.ui07_help_logs_title),v->goTo(diagnosticTab));
+        View diagnosticsAction=shortcuts.getChildAt(shortcuts.getChildCount()-1);semantic(diagnosticsAction,"diagnostics","diagnostics");
+        row(shortcuts,R.string.uxm_repository,getString(R.string.uxm_repository_intro),v->startActivity(new Intent(this,com.mikeyphw.hooklab.packs.RepositoryActivity.class)));
+        semantic(shortcuts.getChildAt(shortcuts.getChildCount()-1),"repository","repository");
         if (summary.latestImported == null) {
             card(getString(R.string.ui06_recent), getString(R.string.ui06_no_imports));
         } else {
@@ -1546,19 +1639,19 @@ public final class MainActivity extends AppCompatActivity {
         }
         for(Ui07ScopeModel.Row row:listing.targets){
             LinearLayout target=catalogSurface(body);
-            compactDiagnosticRow(target,appIdentity(row.packageName),scopeRowStatus(row.state),row.packageName,v->openCatalogApp(row.packageName));
+            compactDiagnosticRow(target,appIdentity(row.packageName),scopeRowStatus(row.state),row.packageName,v->openCatalogApp(row.packageName)).setTag("uxm05:scope:"+row.packageName);
             if(row.canRequest()){
-                button(target,R.string.scope_add,v -> requestScope(expected,row.packageName));
+                button(target,R.string.scope_add,v -> requestScope(expected,row.packageName)).setTag("uxm05:scope-request:"+row.packageName);
             } else if(row.canRemove()){
                 // The existing removeScope() confirmation is never bypassed.
-                button(target,R.string.scope_remove,v -> removeScope(expected,row.packageName));
+                button(target,R.string.scope_remove,v -> removeScope(expected,row.packageName)).setTag("uxm05:scope-remove:"+row.packageName);
             }
             if(row.state==Ui07ScopeModel.State.PENDING)
                 target.addView(text(getString(R.string.ui_saving),14));
         }
         LinearLayout next=card(getString(R.string.ui07_next_steps),
                 getString(R.string.ui_restart_target));
-        button(next,R.string.ui07_open_hooks,v -> goTo(APPS));
+        button(next,R.string.ui07_open_hooks,v -> goTo(MODULES));
         button(next,R.string.ui07_open_help,v -> openHelp());
     }
     /** Framework-truth diagnostics. Per-process events live only in Xposed logs. */
@@ -1599,11 +1692,12 @@ public final class MainActivity extends AppCompatActivity {
     }
     private void hookHealthPanel(){
         body.addView(text(getString(R.string.dx03_truth),14));
-        int globalUnknown=0;for(DiagnosticTimeline.Event event:diagnosticsStore().filtered(null))if("ERROR".equals(event.severity)&&event.hookId.isEmpty())globalUnknown++;
-        body.addView(text(getString(R.string.dx03_global_unattributed,globalUnknown,diagnosticsStore().size(),diagnosticsStore().dropped()),13));
+        DiagnosticTimeline.Selection selection=diagnosticsStore().select(null);
+        int globalUnknown=0;for(DiagnosticTimeline.Event event:selection.events)if("ERROR".equals(event.severity)&&event.hookId.isEmpty())globalUnknown++;
+        body.addView(text(getString(R.string.dx03_global_unattributed,globalUnknown,selection.total,selection.dropped),13));
         for(TweakEngine.Entry<HookContext> entry:environment.entries()){
-            HookHealthModel.Report report=HookHealthModel.project(entry.spec,snapshot,diagnosticsStore());
-            compactDiagnosticRow(body,entry.title,appIdentity(entry.spec.packageName)+" · "+statusText(report.eligibility)+" · "+getString(R.string.r01_health_counts,report.matchingImports,report.reportedErrors),entry.spec.packageName,v->openHookHealth(entry.spec));
+            HookHealthModel.Report report=HookHealthModel.projectSelection(entry.spec,snapshot,selection);
+            compactDiagnosticRow(body,entry.title,appIdentity(entry.spec.packageName)+" · "+statusText(report.eligibility)+" · "+getString(R.string.r01_health_counts,report.matchingImports,report.reportedErrors),entry.spec.packageName,v->openHookHealth(entry.spec)).setTag("uxm05:health:"+entry.spec.id);
         }
     }
     private void healthReportPage(){
@@ -1729,7 +1823,7 @@ public final class MainActivity extends AppCompatActivity {
     private void helpPage(){
         heading(R.string.ui07_help_title);
         LinearLayout setup=card(getString(R.string.ui07_help_setup_title),getString(R.string.ui07_help_setup_body));
-        row(setup,R.string.ui07_open_hooks,getString(R.string.ui_catalog_intro),v->goTo(APPS));
+        row(setup,R.string.ui07_open_hooks,getString(R.string.ui_catalog_intro),v->goTo(MODULES));
         card(getString(R.string.ui07_help_scope_title),getString(R.string.ui07_help_scope_body));
         LinearLayout manual=catalogSurface(body);
         row(manual,R.string.ui07_help_mcc_title,getString(R.string.ui07_help_mcc_body),v->startActivity(new Intent(this,MccControlActivity.class)));
@@ -1783,7 +1877,7 @@ public final class MainActivity extends AppCompatActivity {
         LinearLayout framework=card(getString(R.string.ui07_framework_section),
                 connection(service())+"\n"+getString(R.string.ui07_framework_warning));
         row(framework,R.string.r03_scope,getString(R.string.ui07_scope_warning),v->goTo(SCOPE));
-        row(framework,R.string.ui07_open_hooks,getString(R.string.ui_catalog_intro),v->goTo(APPS));
+        row(framework,R.string.ui07_open_hooks,getString(R.string.ui_catalog_intro),v->goTo(MODULES));
         verboseLogging(); // Existing framework-owned preference + verified commit/readback.
         LinearLayout packCard=card(getString(R.string.pack_title),getString(R.string.pack_settings_detail));
         button(packCard,R.string.pack_title,v->startActivity(new Intent(this,com.mikeyphw.hooklab.packs.PackManagerActivity.class)));
@@ -1801,7 +1895,7 @@ public final class MainActivity extends AppCompatActivity {
     }
     private void updateNavigationVisibility(){
         if(navigation==null)return;
-        boolean secondary=page>=SETTINGS&&!diagnosticRoot(page);
+        boolean secondary=!primaryRoute(page);
         boolean rail=navigation instanceof NavigationRailView;
         navigation.setVisibility(UiLayoutPolicy.showNavigation(secondary,rail,imeVisible)?View.VISIBLE:View.GONE);
     }
@@ -1809,12 +1903,11 @@ public final class MainActivity extends AppCompatActivity {
         if (body == null) return;
         String focus=renderedPage==page?staticFocusKey():pendingStaticFocus;
         pendingStaticFocus=null;renderedPage=page;
-        int navId = page == APP_DETAIL || page == APPS || page == GROUP_DETAIL || page==PACKAGE_DETAIL ? NAV_APPS
-                : diagnosticRoute(page) ? NAV_DIAGNOSTICS : NAV_HOME;
-        navigation.getMenu().findItem(navId).setChecked(true);
-        boolean secondary = page >= SETTINGS && !diagnosticRoot(page);
+        int navId=CatalogNavigation.itemForRoute(page);
+        if(navId>=0)navigation.getMenu().findItem(navId).setChecked(true);
+        boolean secondary = !primaryRoute(page);
         updateNavigationVisibility();
-        for(int item:new int[]{MENU_SETTINGS,MENU_SCOPE,MENU_ABOUT})toolbar.getMenu().findItem(item).setVisible(!secondary);
+        for(int item:new int[]{MENU_SETTINGS,MENU_SCOPE,MENU_ABOUT,MENU_DIAGNOSTICS,MENU_THEME})toolbar.getMenu().findItem(item).setVisible(!secondary);
         if (secondary) {
             toolbar.setNavigationIcon(R.drawable.ic_nav_back);
             toolbar.setNavigationContentDescription(R.string.ui_back);
@@ -1822,7 +1915,8 @@ public final class MainActivity extends AppCompatActivity {
             toolbar.setNavigationIcon((android.graphics.drawable.Drawable) null);
         }
         switch (page) {
-            case APPS: toolbar.setTitle(R.string.ui_hooks); break;
+            case MODULES: toolbar.setTitle(R.string.uxm_modules); break;
+            case APPS: toolbar.setTitle(R.string.apps); break;
             case DIAGNOSTICS: toolbar.setTitle(R.string.diagnostics); break;
             case CAPTURE: case HEALTH: toolbar.setTitle(R.string.diagnostics); break;
             case HEALTH_REPORT: toolbar.setTitle(R.string.dx03_title);break;
@@ -1843,9 +1937,9 @@ public final class MainActivity extends AppCompatActivity {
                 break;
             default: toolbar.setTitle(R.string.app_name);
         }
-        diagnosticRows=null;catalogResults=null;catalogSearch=null;body.removeAllViews();
+        captureElapsedStatus=null;captureStatusOwner=null;captureImportAction=null;captureStopAction=null;diagnosticRows=null;diagnosticEventRows=null;diagnosticFilter=null;diagnosticCounts=null;diagnosticEmpty=null;diagnosticPrevious=null;diagnosticNext=null;diagnosticPageLabel=null;diagnosticEventViews.clear();catalogResults=null;catalogSearch=null;body.removeAllViews();
         switch (page) {
-            case APPS: apps(); break;
+            case MODULES: case APPS: apps(); break;
             case DIAGNOSTICS: diagnosticsPage(); break;
             case CAPTURE: capturePage(); break;
             case HEALTH: healthPage();break;
@@ -1858,7 +1952,7 @@ public final class MainActivity extends AppCompatActivity {
             case SCOPE: scopePage(); break;
             case APP_DETAIL: appDetail(); break;
             case PACKAGE_DETAIL: packageDetail();break;
-            case GROUP_DETAIL: groupDetail(); break;
+            case GROUP_DETAIL: throw new IllegalStateException("Legacy group route must resolve to module");
             default: home();
         }
         restoreStaticFocus(focus,page);

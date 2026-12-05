@@ -63,7 +63,7 @@ class FullInstrumentationTests(unittest.TestCase):
         for method,launch,ready in [('fullViewportWitness','FULL_VIEWPORT_LAUNCH','FULL_VIEWPORT_ORIENTATION_READY'),('captureFullComposition','FULL_COMPOSITION_LAUNCH','FULL_COMPOSITION_ORIENTATION_READY')]:
             body=java[java.index('void '+method+'('):]
             self.assertLess(body.index('prepareCalibrationOrientation(rotation)'),body.index('phase="'+launch+'"'))
-            self.assertLess(body.index('phase="'+ready+'"'),body.index('frame(s)'))
+            self.assertLess(body.index('phase="'+ready+'"'),body.index('UxmM04RepositoryCandidateTest.viewportFrame(s)' if method=='fullViewportWitness' else 'frame(s)'))
         journey=(source/'UxmJourneyTest.java').read_text().split('void admittedJourney()',1)[1]
         self.assertLess(journey.index('prepareCalibrationOrientation(rotation)'),journey.index('ActivityScenario.launch'))
         self.assertLess(journey.index('awaitCalibrationOrientation'),journey.index('execute(s,'))
@@ -107,10 +107,13 @@ class FullInstrumentationTests(unittest.TestCase):
         original, workspace = text.split('private static boolean workspaceControl',1)
         guard='catch(Exception|AssertionError|LinkageError failure)'
         self.assertEqual(original.count(guard),2)
-        self.assertEqual(workspace.count(guard),2)
-        self.assertIn('catch(Exception|AssertionError|LinkageError cleanup)',workspace)
-        self.assertIn('primary.addSuppressed(cleanup)',workspace)
-        self.assertIn('QaFailureEvidence.record(app(),"workspacePerformance",phase,failure)',workspace)
+        legacy_workspace, candidate = workspace.split('@Test public void m02CandidatePerformance()',1)
+        for method, body in [('workspacePerformance',legacy_workspace),('m02CandidatePerformance',candidate)]:
+            with self.subTest(method=method):
+                self.assertEqual(body.count(guard),2)
+                self.assertIn('catch(Exception|AssertionError|LinkageError cleanup)',body)
+                self.assertIn('primary.addSuppressed(cleanup)',body)
+                self.assertIn('QaFailureEvidence.record(app(),"'+method+'",phase,failure)',body)
     def test_timeout_and_restore_failure_are_separate(self):
         self.run.side_effect=subprocess.TimeoutExpired(['adb'],240,output=b'INSTRUMENTATION_STATUS_CODE: 1\nsecret\n')
         self.query.return_value=None
@@ -286,6 +289,7 @@ class RestorationTests(unittest.TestCase):
                 for name in ('guard','installed_digest'):st.enter_context(patch.object(n,name))
                 st.enter_context(patch.object(n,'expected_identity',return_value=IDENT));st.enter_context(patch.object(n,'one',side_effect=['app','test']));st.enter_context(patch.object(n,'digest',side_effect=[APP,TEST,'e'*64]));adb=st.enter_context(patch.object(n,'adb'))
                 st.enter_context(patch.object(journey,'instrument'));st.enter_context(patch.object(journey,'pull',side_effect=lambda name,path:path.write_text('{"source":"'+'a'*40+'"}')))
+                st.enter_context(patch('uxm_catalog_update_fixture.stage'))
                 st.enter_context(patch.object(journey,'stage_spec',side_effect=ValueError('primary journey failure')))
                 st.enter_context(patch.object(c,'display_snapshot',return_value=SNAPSHOT));restore=st.enter_context(patch.object(c,'restore_display',return_value=SNAPSHOT) if restore_ok else patch.object(c,'restore_display',side_effect=ValueError('restore failed')));configure=st.enter_context(patch.object(c,'configure_viewport',return_value=MEASURED));st.enter_context(patch.object(c,'set_rotation'))
                 with self.assertRaisesRegex(ValueError,'primary journey failure'):journey.capture(out)

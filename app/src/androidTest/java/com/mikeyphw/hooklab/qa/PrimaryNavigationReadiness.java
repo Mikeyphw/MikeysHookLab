@@ -3,6 +3,7 @@ package com.mikeyphw.hooklab.qa;
 /** Test-only identity/geometry stability policy; independent of Android timing. */
 final class PrimaryNavigationReadiness {
     static final int REQUIRED = 3;
+    static boolean primary(int id){return id==201||id==202||id==204||id==205;}
     static final class Sample {
         final Object root, nav, item;
         final int selected, target, left, top, right, bottom, safeLeft, safeTop, safeRight, safeBottom, x, y;
@@ -14,7 +15,7 @@ final class PrimaryNavigationReadiness {
         }
         boolean valid(int minimum) {
             return root!=null&&nav!=null&&item!=null&&selected!=target&&
-                selected>=201&&selected<=203&&target>=201&&target<=203&&
+                primary(selected)&&primary(target)&&
                 minimum>0&&right-left>=minimum&&bottom-top>=minimum&&
                 safeLeft>=left&&safeTop>=top&&safeRight<=right&&safeBottom<=bottom&&contains(x,y);
         }

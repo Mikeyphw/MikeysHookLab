@@ -54,9 +54,12 @@ public final class HookHealthModel {
     }
     public static Report project(TweakSpec spec,FrameworkSnapshot snapshot,
             DiagnosticTimeline timeline){
+        return projectSelection(spec,snapshot,Objects.requireNonNull(timeline,"imported evidence").select(null));
+    }
+    public static Report projectSelection(TweakSpec spec,FrameworkSnapshot snapshot,DiagnosticTimeline.Selection selection){
         Objects.requireNonNull(spec,"registered hook");
         Objects.requireNonNull(snapshot,"framework snapshot");
-        Objects.requireNonNull(timeline,"imported evidence");
+        Objects.requireNonNull(selection,"imported evidence");
         Axis framework=snapshot.ready()?Axis.OK:
             snapshot.connection==FrameworkSnapshot.Connection.LOADING ||
             snapshot.connection==FrameworkSnapshot.Connection.UNAVAILABLE
@@ -75,7 +78,6 @@ public final class HookHealthModel {
         int matched=0,errors=0,warnings=0,unrelated=0;
         Set<String> sources=new LinkedHashSet<>();
         List<DiagnosticTimeline.Event> recent=new ArrayList<>();
-        DiagnosticTimeline.Selection selection=timeline.select(null);
         for(DiagnosticTimeline.Event event:selection.events){
             sources.add(event.source);
             // Never credit a package-only or generic framework line to any hook.

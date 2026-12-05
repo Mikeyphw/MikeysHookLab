@@ -1,0 +1,83 @@
+name: HookLab UX-M02 predecessor acquisition
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/hooklab-uxm02-acquisition.yml'
+      - '.github/actions/hooklab-predecessor-build/action.yml'
+      - 'scripts/qa/predecessor_build.py'
+      - 'scripts/qa/uxm_m02_legacy.py'
+      - 'scripts/qa/fixtures/m02-legacy-*.java.inc'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hooklab-uxm02-acquisition-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+jobs:
+  acquire:
+    name: Pinned predecessor UX-M02 action timing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4.0.4
+        with:
+          cmdline-tools-version: '15859902'
+          packages: 'platform-tools'
+      - uses: ./.github/actions/hooklab-sdk-cache
+        with:
+          group: build
+      - uses: ./.github/actions/hooklab-sdk-cache
+        with:
+          group: api36
+      - name: Require KVM, space and exact source
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA" || exit 1
+          test -c /dev/kvm || exit 1
+          sudo chmod a+rw /dev/kvm || exit 1
+          test -r /dev/kvm && test -w /dev/kvm || exit 1
+          mkdir -p "${ANDROID_AVD_HOME:-$HOME/.android/avd}" || exit 1
+          test "$(df -Pk "${ANDROID_AVD_HOME:-$HOME/.android/avd}" | awk 'END {print $4}')" -ge 4194304
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Derive exact test-only predecessor
+        run: python3 -B scripts/qa/uxm_m02_legacy.py prepare --checkout "$RUNNER_TEMP/m02-predecessor"
+      - name: Build exact test-only predecessor APK pair
+        uses: ./.github/actions/hooklab-predecessor-build
+        with:
+          checkout: m02-predecessor
+      - name: Measure original workspace and scope actions on isolated emulator
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 2
+          ram-size: 2048M
+          disk-size: 3072M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: >-
+            python3 -B scripts/qa/uxm_m02_legacy.py capture --checkout "$RUNNER_TEMP/m02-predecessor" --out "$RUNNER_TEMP/m02-legacy-actions"
+      - name: Verify exact legacy evidence
+        run: python3 -B scripts/qa/uxm_m02_legacy.py verify --out "$RUNNER_TEMP/m02-legacy-actions"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: hooklab-m02-legacy-actions-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/m02-legacy-actions/
+          if-no-files-found: error
+          retention-days: 14

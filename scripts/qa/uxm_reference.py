@@ -4,6 +4,10 @@ from pathlib import Path
 import uxm_contract as contract
 from qualification import canonical
 ROOT=Path(__file__).resolve().parents[2];DESIGN=ROOT/'design/hooklab/03_UXM'
+# Share the calibrated deterministic software raster path with F07 and its
+# descendants. The browser still executes every real journey and renders the
+# unmodified frozen HTML; neither geometry nor pixel comparison is relaxed.
+RASTER_ARGS=('--no-sandbox','--disable-gpu','--disable-gpu-compositing','--disable-skia-runtime-opts','--disable-partial-raster','--disable-threaded-animation','--disable-threaded-scrolling','--run-all-compositor-stages-before-draw')
 COLLECT=r'''() => {
 const root=document.querySelector('dialog[open]') || document;
 const nodes=[...root.querySelectorAll('h1,h2,h3,button,input,select,summary,output,[role="status"],.row,.panel,.tabs,.profilebar,.preview')];
@@ -50,7 +54,7 @@ def capture(out,executable=None,only=None):
  from playwright.sync_api import sync_playwright,expect
  out.mkdir(parents=True,exist_ok=False);data_contract=contract.validate();cases=data_contract['cases'];records=[]
  with sync_playwright() as p:
-  browser=p.chromium.launch(executable_path=executable,headless=True,args=['--no-sandbox'])
+  browser=p.chromium.launch(executable_path=executable,headless=True,args=list(RASTER_ARGS))
   for c in cases:
    if only and c['id'] not in only:continue
    w,h=c['viewport'];ctx=browser.new_context(viewport={'width':w,'height':h},device_scale_factor=1,locale='en-US',timezone_id='UTC',color_scheme='dark',reduced_motion='reduce')

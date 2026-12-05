@@ -11,6 +11,7 @@ import com.mikeyphw.hooklab.runtime.pack.HookPack;
 import com.mikeyphw.hooklab.runtime.pack.PackPublication;
 import com.mikeyphw.hooklab.runtime.pack.PackSnapshot;
 import io.github.libxposed.service.XposedService;
+import io.github.libxposed.service.HookLabConfigurationTransport;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -42,8 +43,9 @@ final class FrameworkPackRemote implements PackPublication.Remote {
     }
     private static final Object CONFIGURATION_LOCK=new Object();
     static final class Configuration {
-        final XposedService service;final String module;final ModuleConfig.ProfileDocument<?,?> current,previous;
-        Configuration(XposedService service,String module,ModuleConfig.ProfileDocument<?,?> current,ModuleConfig.ProfileDocument<?,?> previous){this.service=service;this.module=module;this.current=current;this.previous=previous;}
+        final XposedService service;final String module,observationId;final ModuleConfig.ProfileDocument<?,?> current,previous;
+        Configuration(XposedService service,String module,ModuleConfig.ProfileDocument<?,?> current,ModuleConfig.ProfileDocument<?,?> previous){this.service=service;this.module=module;this.current=current;this.previous=previous;this.observationId=java.util.UUID.randomUUID().toString().replace("-","");}
+        ConfigurationDraftStore.Observation observation(){return new ConfigurationDraftStore.Observation(observationId,true,current,previous);}
         boolean same(Configuration other){return other!=null&&service==other.service&&module.equals(other.module)&&current.canonical().equals(other.current.canonical())&&(previous==null?other.previous==null:other.previous!=null&&previous.canonical().equals(other.previous.canonical()));}
     }
     private static String configGroup(String module){if(ModuleConfig.MODULE.equals(module))return ModuleConfig.GROUP;if(ChatGptConfig.MODULE.equals(module))return ChatGptConfig.GROUP;throw new IllegalArgumentException("unknown configuration module");}
@@ -53,20 +55,30 @@ final class FrameworkPackRemote implements PackPublication.Remote {
         throw new IllegalArgumentException("unknown configuration module");
     }
     Configuration configuration(String module)throws IOException {
-        require();Map<String,?> state=service.getRemotePreferences(configGroup(module)).getAll();require();return frame(module,state);
+        require();Map<String,?> state=HookLabConfigurationTransport.read(service,configGroup(module));require();return frame(module,state);
     }
-    void configuration(Configuration expected,ModuleConfig.ProfileDocument<?,?> update)throws IOException {
+    Configuration configuration(Configuration expected,ModuleConfig.ProfileDocument<?,?> update)throws IOException {
         synchronized(CONFIGURATION_LOCK){
             require();if(expected.service!=service||!expected.module.equals(update.module())||!configuration(expected.module).same(expected))throw new IOException("configuration changed; refresh first");
             // Reparse the typed document at the transaction boundary before committing only the reviewed fields.
             ModuleConfig.ProfileDocument<?,?> checked=ModuleConfig.parseForModule(expected.module,update.canonical().getBytes(java.nio.charset.StandardCharsets.UTF_8));
             Map<String,String> values=new HashMap<>();values.put(ModuleConfig.CURRENT,checked.canonical());values.put(ModuleConfig.GENERATION,checked.digest());values.put(ModuleConfig.PREVIOUS,expected.current.canonical());
             Configuration wanted=frame(expected.module,values);
-            require();SharedPreferences.Editor editor=service.getRemotePreferences(configGroup(expected.module)).edit();
-            for(Map.Entry<String,String> e:values.entrySet())editor.putString(e.getKey(),e.getValue());
-            if(!editor.commit())throw new IOException("configuration commit refused");require();
-            if(!configuration(expected.module).same(wanted))throw new IOException("configuration readback refused");
+            require();HookLabConfigurationTransport.write(service,configGroup(expected.module),values);require();
+            Configuration observed=configuration(expected.module);
+            if(!observed.same(wanted))throw new IOException("configuration readback refused");
+            return observed;
         }
+    }
+    ConfigurationSession.Port configurationPort(String module,Configuration reviewed){
+        return new ConfigurationSession.Port(){
+            private Configuration observed;
+            @Override public ConfigurationDraftStore.Observation observe()throws IOException{observed=configuration(module);if(!observed.same(reviewed))throw new IOException("configuration changed since review");return observed.observation();}
+            @Override public ConfigurationDraftStore.Observation apply(ConfigurationDraftStore.Observation expected,ModuleConfig.ProfileDocument<?,?> document)throws IOException{
+                if(observed==null||!observed.observationId.equals(expected.binding))throw new IOException("configuration observation changed");
+                return configuration(observed,document).observation();
+            }
+        };
     }
     @Override public void write(String name,byte[] bytes)throws IOException{
         require();if(!name.matches("hookpack-[0-9a-f]{64}")||bytes.length>HookPack.MAX_ARCHIVE)throw new IOException("remote file identity");

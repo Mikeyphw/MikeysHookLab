@@ -28,7 +28,12 @@ public final class PackPublication {
         for(Map.Entry<String,String> e:s.choices().entrySet())if(sha.equals(e.getValue())&&!PackPolicy.hook(e.getKey()).moduleId.equals(pack.moduleId))throw new IOException("remote module identity mismatch");
     }
     public static PackSnapshot publish(PackStore store,Remote remote)throws IOException,GeneralSecurityException {
-        return store.publication((s,access)->{
+        return store.publication((s,access)->publishLocked(s,access,remote));
+    }
+    public static PackSnapshot publishReviewed(PackStore store,Remote remote,String expectedState)throws IOException,GeneralSecurityException {
+        return store.publicationReviewed(expectedState,(s,access)->publishLocked(s,access,remote));
+    }
+    private static PackSnapshot publishLocked(PackSnapshot s,PackStore.PublicationAccess access,Remote remote)throws IOException,GeneralSecurityException {
             validateScope(s,remote);
             for(String sha:digests(s)){
                 byte[] bytes=access.bytes(sha);
@@ -39,7 +44,6 @@ public final class PackPublication {
             validateScope(s,remote);access.prepare();remote.commit(s);PackSnapshot actual=PackSnapshot.read(remote.state());
             if(!s.generation.equals(actual.generation)||!s.text.equals(actual.text))throw new IOException("publication readback refused");
             access.acknowledge();return s;
-        });
     }
     public static boolean reconcile(PackStore store,Remote remote)throws IOException,GeneralSecurityException {
         return store.publication((desired,access)->{

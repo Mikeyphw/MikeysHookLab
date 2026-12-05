@@ -1,9 +1,23 @@
 """Local exact-byte interop fixtures, not hosted or physical acceptance."""
-import copy, hashlib, json, pathlib, subprocess, tempfile, unittest, zipfile, io
-from test_mod02_pack import fixture_dex
-from module_sources import manifest, settings_schema, ROSTER
-from qualification import canonical, CASES, REPO
+import copy
+import hashlib
+import io
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+
+# The native whole-module runner imports by qualified path; discovery adds this
+# directory automatically. Keep the same local fixture imports in both modes.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import module_release as release
+from module_sources import ROSTER, manifest, settings_schema
+from qualification import CASES, REPO, canonical
+from test_mod02_pack import fixture_dex
+
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 
 def digest(b):return hashlib.sha256(b).hexdigest()
@@ -21,12 +35,12 @@ class DistributionChecks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             p=pathlib.Path(tmp);inputs=p/'inputs';inputs.mkdir();classes=p/'classes';classes.mkdir();cli=p/'hooklabctl';key=p/'key.pem';private=p/'private.der';public=p/'public.der'
             def run(*args,ok=True,cwd=ROOT):
-                r=subprocess.run(list(map(str,args)),cwd=cwd,capture_output=True,text=True,timeout=120);self.assertEqual(r.returncode==0,ok,r.stdout+r.stderr);return r.stdout
+                r=subprocess.run(list(map(str,args)),cwd=cwd,capture_output=True,text=True,check=False,timeout=120);self.assertEqual(r.returncode==0,ok,r.stdout+r.stderr);return r.stdout
             run('openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:3072','-out',key)
             run('openssl','pkcs8','-topk8','-nocrypt','-in',key,'-outform','DER','-out',private);private.chmod(0o600)
             run('openssl','pkey','-in',key,'-pubout','-outform','DER','-out',public)
             run('go','build','-o',cli,'./cmd/hooklabctl',cwd=ROOT/'tools/hooklabctl')
-            sources=sorted(ROOT.glob('sdk/src/main/java/**/*.java'))+sorted(ROOT.glob('runtime/src/main/java/**/*.java'))+[ROOT/'scripts/qa/Mod04DistributionChecks.java',ROOT/'scripts/qa/Mod02PackChecks.java',ROOT/'app/src/main/java/com/mikeyphw/hooklab/packs/distribution/GithubRepository.java']
+            sources=sorted(ROOT.glob('sdk/src/main/java/**/*.java'))+sorted(ROOT.glob('runtime/src/main/java/**/*.java'))+[ROOT/'scripts/qa/Mod04DistributionChecks.java',ROOT/'scripts/qa/Mod02PackChecks.java',ROOT/'app/src/main/java/com/mikeyphw/hooklab/packs/distribution/GithubRepository.java']+[ROOT/'app/src/main/java/com/mikeyphw/hooklab'/x for x in ('core/TweakSpec.java','core/TweakCompatibility.java','core/HookGroupCatalog.java','ui/FrameworkSnapshot.java','ui/UnifiedCatalog.java','ui/CatalogUpdates.java','packs/RepositoryPresentation.java')]
             run('javac','--release','17','-Xlint:all','-Werror','-d',classes,*sources)
             gates={g:{'verdict':'PASS','job_result':'success'} for g in ('source','android','ci24','terminal','design','visual','adaptive','go')};gates['functional']={'verdict':'NOT_APPLICABLE','job_result':'skipped'}
             q={'schema':'hooklab.qualification.receipt.v1','repository':REPO,'source_sha':'a'*40,'source_tree':'b'*40,'run_id':'123','run_attempt':'1','overall':'PASS_TARGETED_HOSTED','plan_sha256':'e'*64,'visual_partition':'workspace-v1','gates':gates,'adaptive_cases':sorted(CASES),'physical_device_qualified':False,'release_qualified':False,'visual_approved':False}
@@ -43,7 +57,7 @@ class DistributionChecks(unittest.TestCase):
             i=sign('first',base);j=sign('second',{**base,'revision':2,'modules':[a,b,c]});removed=sign('removed',{**base,'revision':3,'modules':[a,b]});equiv=sign('equiv',{**base,'revision':2,'modules':[a,b,c],'issued_at':1001});missing=sign('missing',{**base,'revision':3,'modules':[a,c]})
             sign('duplicate',{**base,'modules':[a,a]},False);sign('wrong-hash',{**base,'modules':[{**a,'sha256':'d'*64}]},False)
             run(cli,'index','verify',i,public);run('java','-cp',f'{classes}:{ROOT/"runtime/src/main/resources"}','Mod04DistributionChecks','fixture',i,public,REPO,inputs,j,removed,equiv,missing,p/'store')
-            bad=p/'tamper.json';x=json.loads(i.read_bytes());x['signature']='A'+x['signature'][1:];bad.write_bytes(canonical(x));run(cli,'index','verify',bad,public,ok=False)
+            bad=p/'tamper.json';x=json.loads(i.read_bytes());x['signature']=('B' if x['signature'][0]=='A' else 'A')+x['signature'][1:];bad.write_bytes(canonical(x));run(cli,'index','verify',bad,public,ok=False)
             print('MOD04_GO_JAVA_INDEX_AND_TRANSACTION_PASS local synthetic payloads')
 
             # Exercise the production release coordinator through a remote boundary

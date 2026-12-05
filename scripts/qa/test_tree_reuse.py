@@ -145,7 +145,7 @@ class ReuseTests(unittest.TestCase):
             prior['adaptive_cases']=['api29-compact'];case='api29-compact';cfg=a.config(case);f=dest/f'hooklab-extended-11-1-{case}';f.mkdir();routes=[]
             for i,route in enumerate(a.ROUTES):
                 row={'route':route,'width_dp':320,'height_dp':660,'font_scale':2.,'orientation':1,'headings':1,'actions':2,'focusable':2,'visible_actions':1,'text_contrast_min':5.,'primary_contrast':8.}
-                if route in ('home','hooks','diagnostics'):row['rail']=False
+                if route in ('home','hooks','apps','settings'):row['rail']=False
                 routes.append(row);im=Image.new('RGB',(cfg['width_px'],cfg['height_px']),(10+i,20,30));im.putpixel((0,0),(255,0,0));im.save(f/(route+'.png'))
                 a.dump(f/(route+'.hierarchy.json'),[{'bounds':[0,0,100,100],'clickable':True,'enabled':True,'focusable':True,'checked':False,'labelled':True}])
             a.dump(f/'journey.json',{'schema':'hooklab.uxr04.adaptive.v1','api':29,'theme':'light','source':ident['source_sha'],'framework_disconnected':True,'physical_device_qualified':False,'routes':routes,'ime_observed':True,'orientation_round_trip':True,'separate_catalog_targets':True,'scenario_launch_ms':200})

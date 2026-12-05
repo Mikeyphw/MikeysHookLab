@@ -4,7 +4,7 @@ package com.mikeyphw.hooklab.ui;
 public final class UiLayoutPolicy {
     private UiLayoutPolicy() { }
     public static final int RAIL_BREAKPOINT_DP = 760;
-    public static final int RAIL_WIDTH_DP = 88;
+    public static final int RAIL_WIDTH_DP = 230;
     public static final int MAX_CONTENT_WIDTH_DP = 900;
 
     public static boolean useRail(int screenWidthDp) {
@@ -14,9 +14,9 @@ public final class UiLayoutPolicy {
     public static boolean showNavigation(boolean secondary,boolean rail,boolean imeVisible){
         return !secondary&&(rail||!imeVisible);
     }
-    public static int railWidthDp(float fontScale){return fontScale>=2f?144:fontScale>=1.6f?112:RAIL_WIDTH_DP;}
+    public static int railWidthDp(float fontScale){return RAIL_WIDTH_DP;}
     public static int contentInsetDp(int screenWidthDp) {
-        return useRail(screenWidthDp) ? 32 : screenWidthDp <= 350 ? 12 : 20;
+        return useRail(screenWidthDp) ? 28 : screenWidthDp <= 360 ? 12 : 16;
     }
     /** Stack labelled actions before they compete with large text or a compact window. */
     public static boolean stackActions(int widthDp,float fontScale) {

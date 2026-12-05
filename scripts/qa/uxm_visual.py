@@ -58,17 +58,42 @@ def verify_native_case(root,contract,case,browser_folder_path,native_folder_path
  if case in a['goldens']:
   golden=a['goldens'][case];require(golden['environment']==spec['environment'],'golden environment drift '+case);old=json_file(root/golden['geometry']);compare_semantics(case,old['components'],native['components']);regression=visual.metrics(image(root/golden['png']),raw);require(regression['ssim']>=.99 and regression['changed_pixel_ratio']<=.01,'native golden regression '+case);status='PASS_APPROVED_GOLDEN'
  return {'case':case,'source':identity['source_sha'],'tree':identity['source_tree'],'apk_sha256':apk_hash,'native_png_sha256':receipt['png_sha256'],'native_geometry_sha256':receipt['geometry_sha256'],'status':'PASS_FIDELITY','ux_journey':'PASS','visual_approval':status,'semantic':sem,'raster':raster,'native_regression':regression,'triptych_sha256':sha(out/(case+'-triptych.png'))}
+def verify_candidate_case(root,case,spec,browser_folder_path,native_folder_path,identity,apk_hash,test_hash,out,baseline_environment):
+ """Recompute prospective evidence without granting admission or hiding failures."""
+ from uxm_region_review import observations, accepts_review
+ ref=json_file(browser_folder_path/(case+'.json'));native=json_file(native_folder_path/(case+'.json'))
+ receipt=json_file(native_folder_path/(case+'-receipt.json'))
+ require(receipt=={**identity,'case':case,'fixture':spec['fixture'],'apk_sha256':apk_hash,'test_apk_sha256':test_hash,'spec_sha256':u.digest(canonical(spec)),'geometry_sha256':sha(native_folder_path/(case+'.json')),'png_sha256':sha(native_folder_path/(case+'.png')),'journey_steps':len(spec['steps']),'status':'PASS_CANDIDATE_INSTRUMENTATION'},'candidate case evidence identity drift '+case)
+ require(native['case']==case and native['source']==identity['source_sha'] and native['fixture']==spec['fixture'] and native['journey_steps']==len(spec['steps']),'candidate journey/fixture mismatch '+case)
+ env=native['environment'];fields=('api','abi','fingerprint','font_scale','renderer_profile','hwui_renderer','gles_backend')
+ require(set(env)==set(fields)|{'theme','density'} and all(env[k]==baseline_environment[k] for k in fields) and native['theme']==spec['theme']==env['theme'] and native['density']==env['density']==baseline_environment['density_dpi']/160 and env['api']=='36' and env['abi']=='x86_64' and env['font_scale']==1.0,'candidate environment drift '+case)
+ require(type(native['components']) is list and native['components'] and len({r['id'] for r in native['components']})==len(native['components']),'candidate component roster missing or duplicate '+case)
+ review=u.load(root,u.REL+'calibration/m01-technical-review.json')['cases'][case]
+ _,normalized=normalize_native(native_folder_path/(case+'.png'),native,spec['viewport']);reference=image(browser_folder_path/(case+'.png'),spec['viewport'])
+ raster={}
+ require(set(review['regions'])==set(spec['region_bounds']),'candidate region roster drift '+case)
+ for name,bounds in spec['region_bounds'].items():
+  require(review['regions'][name]['bounds']==bounds,'candidate region geometry drift '+case)
+  observed=observations(reference.crop(tuple(bounds)),normalized.crop(tuple(bounds)))
+  raster[name]={'observed':observed,'within_prospective_limits':accepts_review(observed,review['regions'][name]['limits'])}
+ try:compare_semantics(case,ref['components'],native['components']);semantic_error=None
+ except ValueError as error:semantic_error=str(error)
+ visual.triptych(reference,normalized,out/(case+'-triptych.png'))
+ return {'case':case,'source':identity['source_sha'],'tree':identity['source_tree'],'apk_sha256':apk_hash,'native_png_sha256':receipt['png_sha256'],'native_geometry_sha256':receipt['geometry_sha256'],'status':'CANDIDATE_ONLY_NOT_ADMITTED','ux_journey':'PASS_CANDIDATE_INSTRUMENTATION','visual_approval':'PENDING','native_regression':None,'semantic_error':semantic_error,'raster':raster,'triptych_sha256':sha(out/(case+'-triptych.png'))}
 def evaluate(root,first,second,native,module,uxm,out,identity):
  import native_smoke as n
  import mod03_visual as m
  c=u.validate(root);a=c['activation'];browser=verify_repeat(first,second,c);require(first.parent==second.parent and json_file(first.parent/'binding.json')=={**identity,'engine':'PINNED_PLAYWRIGHT','reference_sha256':u.HTML_SHA,'records':browser},'browser source/run binding drift')
  n.verify(native,identity);nr=json_file(native/'receipt.json');ah=nr['app_apk_sha256'];th=nr['android_test_apk_sha256'];short={k:identity[k] for k in ('source_sha','source_tree','run_id','run_attempt')};short['run_id']=int(short['run_id']);short['run_attempt']=int(short['run_attempt']);m.verify_artifacts(module,short,ah,th)
- legacy=json_file(uxm/'foundation.json');require(legacy['real_activity'] is True and legacy['source']==identity['source_sha'] and legacy['route']=='legacy-catalog' and legacy['search']['role']=='textbox' and legacy['search']['visible'],'native foundation witness not proven');binding=json_file(uxm/'foundation-receipt.json');require(binding=={**identity,'apk_sha256':ah,'test_apk_sha256':th,'geometry_sha256':sha(uxm/'foundation.json'),'status':'PASS_REAL_LEGACY_ACTIVITY'},'foundation source binding drift')
- expected={'foundation.json','foundation-receipt.json'}|{k+ext for k in a['native_cases'] for ext in ('.json','.png','-receipt.json')};require({p.name for p in uxm.iterdir()}==expected,'native UX-M evidence roster drift');rows=[];out.mkdir(parents=True,exist_ok=False)
+ legacy=json_file(uxm/'foundation.json');require(legacy['real_activity'] is True and legacy['source']==identity['source_sha'] and legacy['route']=='unified-modules' and legacy['search']['role']=='textbox' and legacy['search']['visible'],'native foundation witness not proven');binding=json_file(uxm/'foundation-receipt.json');require(binding=={**identity,'apk_sha256':ah,'test_apk_sha256':th,'geometry_sha256':sha(uxm/'foundation.json'),'status':'PASS_REAL_UNIFIED_ACTIVITY'},'foundation source binding drift')
+ from uxm_m01_cases import pending_specs
+ candidates=pending_specs(c,root)
+ expected={'foundation.json','foundation-receipt.json'}|{k+ext for k in {**a['native_cases'],**candidates} for ext in ('.json','.png','-receipt.json')};require({p.name for p in uxm.iterdir()}==expected,'native UX-M evidence roster drift');rows=[];out.mkdir(parents=True,exist_ok=False)
  for case in c['cases']:
   k=case['id'];w=case['legacy_witness'];record={'case':k,'owner':case['owner'],'browser':browser[k],'legacy_witness_sha256':None}
   if w:record['legacy_witness_sha256']=sha(module/('native-'+w.split(':',1)[1]+'.png') if w.startswith('module:') else native/(w+'.png'))
   if k in a['native_cases']:record.update(verify_native_case(root,c,k,first,uxm,identity,ah,th,out))
+  elif k in candidates:record.update(verify_candidate_case(root,k,candidates[k],first,uxm,identity,ah,th,out,json_file(native/'environment.json')))
   else:record.update(status='NOT_MIGRATED',ux_journey='PENDING_NATIVE',visual_approval='PENDING',native_regression=None)
   rows.append(record)
  result={**identity,'schema':'hooklab.uxm.evidence.v1','reference_sha256':u.HTML_SHA,'activation_sha256':sha(root/u.REL/'activation.json'),'foundation_sha256':sha(uxm/'foundation.json'),'reference_contract':'PASS','native_fidelity':'PASS_ADMITTED' if a['native_cases'] else 'PENDING_MIGRATION','ux_journeys':'PASS_ADMITTED' if a['native_cases'] else 'PENDING_NATIVE','native_regression':'PASS_APPROVED' if a['goldens'] else 'PENDING_GOLDENS','visual_approval':'PENDING' if set(a['goldens'])!=set(c['semantics']) else 'PASS_APPROVED','cases':rows,'extensions':c['extensions'],'legacy_acceptance_unchanged':True};(out/'receipt.json').write_bytes(canonical(result)+b'\n');return result

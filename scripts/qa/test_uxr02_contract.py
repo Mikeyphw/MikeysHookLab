@@ -14,12 +14,19 @@ class NavigationContract(unittest.TestCase):
             self.assertIn('TOTAL=22',result);self.assertEqual(sum(l.startswith('PASS ') for l in result.splitlines()),22)
     def test_navigation_boundaries(self):
         s=(JAVA/'ui/MainActivity.java').read_text()
-        for name in ('showApp','openCatalogGroup','openCatalogApp','showGroup','catalogHeader','catalogCard','packageDetail','renderCatalogResults'):
+        for name in ('showApp','openCatalogGroup','openCatalogApp','showGroup','catalogHeader','catalogCard','openModule','renderCatalogResults'):
             m=re.search(r'private (?:void|LinearLayout) '+name+r'\(',s);self.assertIsNotNone(m,name)
             end=re.search(r'\n    (?:private|public|@Override|protected) ',s[m.end():]);body=s[m.start():m.end()+end.start()] if end else s[m.start():]
             self.assertNotRegex(body,r'saveTweak\(|requestScope\(|removeScope\(|setSafetyLock\(|Runtime\.getRuntime|setOnLongClickListener')
-        self.assertIn('CatalogRoutes.app(environment.all(),pkg)',s)
-        self.assertIn('CatalogRoutes.group(HookGroupCatalog.groups(environment.all()),group.id)',s)
+        self.assertIn('unifiedCatalog.target(UnifiedCatalog.Kind.APP,pkg)',s)
+        self.assertIn('unifiedCatalog.group(group.id)',s)
+        # Scope mutation is explicitly user-confirmed from the package destination;
+        # navigation and row taps must never mutate framework or pack state.
+        package=s.split('private void packageDetail(){',1)[1].split('private void apps()',1)[0]
+        self.assertIn('if(ready(expected)&&approved!=null)button(summary,',package)
+        self.assertIn('v->{if(approved)removeScope(expected,pkg);else requestScope(expected,pkg);}',package)
+        self.assertIn('!stateStore.pendingScope(pkg)',package)
+        self.assertNotRegex(package,r'saveTweak\(|setSafetyLock\(|Runtime\.getRuntime')
         self.assertIn('catalogResults.findViewWithTag(tag)',s)
         self.assertIn('out.putString("catalogFocusedRow",catalogFocusedRow)',s)
     def test_visibility_and_shared_provider(self):

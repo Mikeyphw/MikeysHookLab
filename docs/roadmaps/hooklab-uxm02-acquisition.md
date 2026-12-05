@@ -1,0 +1,11 @@
+# UX-M02 — exact predecessor performance acquisition (not implementation or acceptance)
+
+The original measured source for workspace action baselines is the unchanged predecessor `f508ea8b020e4536930559aab38d588d024577bb`, tree `55e3297b2b5f304e6626531283d2c945ddcefd9b`. The new dedicated hosted job derives a deterministic test-only child by inserting two reviewed snippets into the existing instrumentation files. No production code or native route admissions change. The ordinary candidate CI and CI24 workflows are untouched; this isolated acquisition is independent of candidate Android build failures and does not change their verdicts. HF02 remains unapplied at the owner's request.
+
+Measure three observations for each original journey:
+- `catalog-row-to-tweaks`: actual visible ObtainX legacy group row → actual group → module details → Configure tab, then committed frame; legacy path contains more navigation than the proposed single route.
+- `hook-detail`: actual visible legacy group hook row → selected hook detail, then committed frame.
+- `app-scope-grant-confirm`: real legacy hook-scope control through the test-only synthetic framework callback and confirmed state readback, committed frame, no real framework or preference write.
+- `app-scope-remove-confirm`: real removal control and explicit native confirmation dialog, then fixture scope readback and committed frame. Keep grant and removal separate; a real human/framework authorization delay is not measured.
+
+Preserve the original package store digest and appearance settings. The fixture restores empty synthetic scope and confirms no hook flag writes. Use the previously reviewed API36/780×1688/320dpi renderer, offline single hosted emulator, exact installed APK pair and display witness, exact test identity and retained original JSON. Refuse malformed/missing evidence and failed acquisition; measure first, then independently review max +25% rounded upward to 50 ms, per exact action. Neither observations nor calculated proposed caps authorize production migration, native golden approval or physical/release acceptance. Compare future candidate actions with the same fixture semantics and environment. No local Gradle, no separate UI hotfix or merge authorization.

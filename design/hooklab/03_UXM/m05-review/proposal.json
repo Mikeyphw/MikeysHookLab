@@ -1,0 +1,368 @@
+{
+  "approval": "PENDING_REVIEW",
+  "cases": [
+    {
+      "entrypoint": "diagnosticsTimelinePage",
+      "id": "diagnostic-timeline",
+      "operations": [
+        "timeline-open"
+      ],
+      "sections": [
+        "Timeline/Health/Capture tabs",
+        "Import-only notice",
+        "Import, Filters, Copy, Export action group",
+        "Bounded event rows and pagination"
+      ],
+      "source": "app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java",
+      "source_sha256": "f9966eebe5ef96d5d18bf87d0e1f156647e09217758992e84af411d949e46248",
+      "states": [
+        "empty",
+        "populated",
+        "filtered",
+        "retention-count",
+        "unknown-clock"
+      ]
+    },
+    {
+      "entrypoint": "hookHealthPanel",
+      "id": "diagnostic-health",
+      "operations": [
+        "health-open"
+      ],
+      "sections": [
+        "Framework/evidence separation notice",
+        "Global unattributed counts",
+        "Stable hook rows",
+        "Report with setup, evidence, capture, redacted copy/export"
+      ],
+      "source": "app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java",
+      "source_sha256": "f9966eebe5ef96d5d18bf87d0e1f156647e09217758992e84af411d949e46248",
+      "states": [
+        "disconnected",
+        "unknown",
+        "reported-error",
+        "safety-review"
+      ]
+    },
+    {
+      "entrypoint": "capturePage",
+      "id": "diagnostic-capture",
+      "operations": [
+        "capture-open",
+        "capture-target-review"
+      ],
+      "sections": [
+        "Capture explanation",
+        "Target and source selection",
+        "Session state and elapsed time",
+        "Explicit import, markers, stop/cancel, summary/export"
+      ],
+      "source": "app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java",
+      "source_sha256": "f9966eebe5ef96d5d18bf87d0e1f156647e09217758992e84af411d949e46248",
+      "states": [
+        "idle",
+        "active",
+        "interrupted",
+        "expired",
+        "stopped",
+        "cancelled"
+      ]
+    },
+    {
+      "entrypoint": "eventReport",
+      "id": "diagnostic-event-report",
+      "operations": [
+        "event-open",
+        "event-copy-review",
+        "event-export-review"
+      ],
+      "sections": [
+        "Event code and source qualifier",
+        "Redacted provenance",
+        "Stable event identity",
+        "Copy and export review"
+      ],
+      "source": "app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java",
+      "source_sha256": "f9966eebe5ef96d5d18bf87d0e1f156647e09217758992e84af411d949e46248",
+      "states": [
+        "available",
+        "stale",
+        "preview",
+        "cancelled"
+      ]
+    },
+    {
+      "entrypoint": "showDiagnosticFilters",
+      "id": "diagnostic-filter-import-export",
+      "operations": [
+        "import-review",
+        "filter-open",
+        "filter-edit",
+        "filter-apply",
+        "filter-clear"
+      ],
+      "sections": [
+        "Scrollable filter sheet",
+        "Search, package, hook, group, source, severity and time fields",
+        "Apply, clear, cancel",
+        "Three import sources; redaction preview before export"
+      ],
+      "source": "app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java",
+      "source_sha256": "f9966eebe5ef96d5d18bf87d0e1f156647e09217758992e84af411d949e46248",
+      "states": [
+        "empty",
+        "keyboard",
+        "invalid-time",
+        "picker-pending",
+        "cancelled",
+        "redaction-review"
+      ]
+    },
+    {
+      "entrypoint": "scopePage",
+      "id": "scope-permissions",
+      "operations": [
+        "scope-open"
+      ],
+      "sections": [
+        "Framework access summary",
+        "Per-package scope state and actions",
+        "Explicit request/removal review",
+        "Setup help and restart guidance"
+      ],
+      "source": "app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java",
+      "source_sha256": "f9966eebe5ef96d5d18bf87d0e1f156647e09217758992e84af411d949e46248",
+      "states": [
+        "disconnected",
+        "unknown",
+        "pending",
+        "approved",
+        "needs-approval",
+        "denied"
+      ]
+    },
+    {
+      "entrypoint": "onCreate",
+      "id": "MCC",
+      "operations": [
+        "mcc-open",
+        "mcc-write-review"
+      ],
+      "sections": [
+        "Manual-only heading and warning",
+        "Inspect, root-platform review, write-to-9 review",
+        "Live operation status",
+        "Cancel or explicit confirmation"
+      ],
+      "source": "app/src/main/java/com/mikeyphw/hooklab/mcc/MccControlActivity.java",
+      "source_sha256": "c17fc8bc6d8ad096b066b8d0aacc727e90c3fcbb5218bffefec3bed6b1e483d0",
+      "states": [
+        "idle",
+        "confirm",
+        "pending",
+        "result",
+        "failure"
+      ]
+    },
+    {
+      "entrypoint": "onCreate",
+      "id": "Termux-bridge",
+      "operations": [
+        "termux-settings-open"
+      ],
+      "sections": [
+        "Settings or authenticated review header",
+        "Interpreter and working directory",
+        "Direct opt-in warning only in settings",
+        "Permission readiness and explicit command review",
+        "No source restoration or implicit dispatch"
+      ],
+      "source": "app/src/main/java/com/mikeyphw/hooklab/termux/TermuxBridgeActivity.java",
+      "source_sha256": "d3b79bb9bf7892438270538136dc6da36fa205048e6f6e530eed5dbdb97f9e84",
+      "states": [
+        "settings",
+        "unavailable",
+        "permission-denied",
+        "authenticated-preview",
+        "confirm",
+        "receipt",
+        "stale"
+      ]
+    },
+    {
+      "entrypoint": "privacyPage",
+      "id": "privacy",
+      "operations": [
+        "privacy-open"
+      ],
+      "sections": [
+        "Collection and retention",
+        "Redacted copy/export",
+        "Framework logs distinction",
+        "Diagnostics link"
+      ],
+      "source": "app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java",
+      "source_sha256": "f9966eebe5ef96d5d18bf87d0e1f156647e09217758992e84af411d949e46248",
+      "states": [
+        "information"
+      ]
+    },
+    {
+      "entrypoint": "helpPage",
+      "id": "help",
+      "operations": [
+        "help-open"
+      ],
+      "sections": [
+        "Setup and scope guidance",
+        "Hooks, MCC and Diagnostics links",
+        "Privacy and explicit scope link"
+      ],
+      "source": "app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java",
+      "source_sha256": "f9966eebe5ef96d5d18bf87d0e1f156647e09217758992e84af411d949e46248",
+      "states": [
+        "information",
+        "return-origin"
+      ]
+    },
+    {
+      "entrypoint": "aboutPage",
+      "id": "about",
+      "operations": [
+        "about-open"
+      ],
+      "sections": [
+        "Installed version and signer",
+        "Repository and source identity",
+        "Framework compatibility",
+        "Privacy, help and diagnostics"
+      ],
+      "source": "app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java",
+      "source_sha256": "f9966eebe5ef96d5d18bf87d0e1f156647e09217758992e84af411d949e46248",
+      "states": [
+        "verified-identity",
+        "unknown-identity",
+        "disconnected"
+      ]
+    },
+    {
+      "entrypoint": "confirmDistribution",
+      "id": "recovery",
+      "operations": [
+        "recovery-open",
+        "safe-mode-review"
+      ],
+      "sections": [
+        "Installed archive and selected version",
+        "Publisher/signature and history",
+        "Review of safe mode, selection, publication and rollback",
+        "Explicit confirmation and stale-state rejection"
+      ],
+      "source": "app/src/main/java/com/mikeyphw/hooklab/packs/PackManagerActivity.java",
+      "source_sha256": "34db38e8367f5839e9cf1cecfcaa95cb71ae026d6447e2fd60ef02cd83744711",
+      "states": [
+        "empty",
+        "review",
+        "cancelled",
+        "busy",
+        "stale-review",
+        "failure"
+      ]
+    },
+    {
+      "entrypoint": "settings",
+      "id": "dynamic-theme",
+      "operations": [
+        "settings-open",
+        "theme-review"
+      ],
+      "sections": [
+        "Appearance section",
+        "Theme row and Material You setting",
+        "Platform availability and AMOLED exclusion"
+      ],
+      "source": "app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java",
+      "source_sha256": "f9966eebe5ef96d5d18bf87d0e1f156647e09217758992e84af411d949e46248",
+      "states": [
+        "supported",
+        "unsupported",
+        "disabled-in-amoled"
+      ]
+    },
+    {
+      "entrypoint": "settings",
+      "id": "amoled",
+      "operations": [],
+      "sections": [
+        "Theme chooser",
+        "Dedicated black palette",
+        "Dynamic colors disabled",
+        "Same routes and action bounds"
+      ],
+      "source": "app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java",
+      "source_sha256": "f9966eebe5ef96d5d18bf87d0e1f156647e09217758992e84af411d949e46248",
+      "states": [
+        "selected",
+        "cancelled"
+      ]
+    },
+    {
+      "entrypoint": "heading",
+      "id": "large-font",
+      "operations": [],
+      "sections": [
+        "Wrapped headings and rows",
+        "Stack actions without clipping",
+        "Scroll reachable controls",
+        "Preserve identity and focus"
+      ],
+      "source": "app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java",
+      "source_sha256": "f9966eebe5ef96d5d18bf87d0e1f156647e09217758992e84af411d949e46248",
+      "states": [
+        "font-1.0",
+        "font-1.6",
+        "font-2.0"
+      ]
+    },
+    {
+      "entrypoint": "filterInput",
+      "id": "keyboard",
+      "operations": [
+        "filter-edit"
+      ],
+      "sections": [
+        "Labeled fields and live editing",
+        "IME-safe content and action placement",
+        "Retained focus and explicit apply/cancel"
+      ],
+      "source": "app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java",
+      "source_sha256": "f9966eebe5ef96d5d18bf87d0e1f156647e09217758992e84af411d949e46248",
+      "states": [
+        "ime-visible",
+        "ime-dismissed",
+        "focus-restored"
+      ]
+    }
+  ],
+  "immutable_reference_sha256": "2010fca484ad65f78f7a4cb688fb2fdba80aa8b119546762e6943e44aefc0b58",
+  "layout": {
+    "gutter_compact_dp": 12,
+    "gutter_standard_dp": 16,
+    "gutter_wide_dp": 28,
+    "preserve_system_permission_ui": true,
+    "rail_breakpoint_dp": 760,
+    "row_min_dp": 64,
+    "search_dp": 52,
+    "surface_radius_dp": 16,
+    "tabs_dp": 50,
+    "touch_min_dp": 48,
+    "use_native_views": true
+  },
+  "native_admission": false,
+  "predecessor": {
+    "commit": "53c74321eb570cb9c8cb43f2710836f7e6e60905",
+    "tree": "6970fcdeebe516be780e923a2ae4f76fa405c34a"
+  },
+  "schema": "hooklab.uxm.m05.reference-proposal.v1",
+  "tokens_sha256": "ffa2a111ce1677e3a280e72c3308806302b276122a56a9b0e97bf4a87b1061e3"
+}

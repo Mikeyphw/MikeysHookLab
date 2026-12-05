@@ -137,11 +137,18 @@ WORKSPACE_OPS = tuple(module+'-'+op for module in ('chatgpt','wordmaster') for o
 WORKSPACE_PHASES = frozenset(('WORKSPACE_SETUP','WORKSPACE_WRITE', *(f'WORKSPACE_{i}_{op.replace("-","_").upper()}_{step}' for i in range(1,4) for op in WORKSPACE_OPS for step in ('ACTION','READY','FRAME'))))
 
 
+M01_OPS = ('apps-open', 'apps-search', 'apps-empty', 'apps-clear', 'apps-recreate', 'settings-open', 'settings-back')
+M01_PHASES = frozenset(('M01_SETUP','M01_WRITE', *(f'M01_{i}_{op.replace("-","_").upper()}_{step}' for i in range(1,4) for op in M01_OPS for step in ('ACTION','READY','FRAME'))))
+M01_TEST = 'com.mikeyphw.hooklab.qa.UxmM01PerformanceTest#'
+
+
+M02_PHASES = frozenset(("M02_SETUP","M02_CATALOG_SETUP","M02_CATALOG_TO_CONFIGURE","M02_HOOK_DETAIL","M02_SCOPE_FIXTURE","M02_PREFERENCE_FIXTURE"))
+
 def instrument(method, out, ident, app_hash, test_hash):
     import native_smoke as n
-    phases={'pairedSwatches':SWATCH_PHASES,'realActivityPerformance':PERFORMANCE_PHASES,'workspacePerformance':WORKSPACE_PHASES}
+    phases={'pairedSwatches':SWATCH_PHASES,'realActivityPerformance':PERFORMANCE_PHASES,'workspacePerformance':WORKSPACE_PHASES,'m01CandidatePerformance':M01_PHASES,'m02CandidatePerformance':M02_PHASES}
     require(method in phases,'Unknown calibration instrumentation test')
-    name=TEST+method;output='';rc=None;reason='CHECKPOINT_CLEAR_FAILED'
+    name=(M01_TEST if method=='m01CandidatePerformance' else TEST)+method;output='';rc=None;reason='CHECKPOINT_CLEAR_FAILED'
     try:
         n.clear_failure_checkpoint();reason='TRANSPORT_FAILED'
         result=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',name,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=300)

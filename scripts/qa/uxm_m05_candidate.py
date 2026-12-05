@@ -1,0 +1,140 @@
+"""Exact APK-bound M05 remaining-surface timings; predecessor evidence remains immutable.
+
+Hosted capture only. The disposable offline fixture is never a release or physical acceptance.
+"""
+from __future__ import annotations
+
+import argparse
+import subprocess
+from pathlib import Path
+
+import native_smoke as n
+import uxm_calibration as c
+import uxm_full_calibration as full
+import uxm_m05_legacy as legacy
+from qualification import git, require
+from uxm_m01_baseline import apk_pair
+from uxm_m02_legacy import safe_failure_frames
+
+ACQUISITION='77e8cc7e81b24f466ce080a7fa9d490c13b3b03c'
+TREE='57889e2fbea3684f6358d08c731f36c6d62bf2b3'
+FROZEN=Path('design/hooklab/03_UXM/calibration/m05-legacy-remaining')
+BINDING_SHA='2f699f481bf17a348b0789ab23de41ad617dae00c0bec3cb37465c7297804f3a'
+ARCHIVE_SHA='e83e663ec6afcc275891570891c7f1d29af69c7522b81b03435724dc33e11a42'
+METHOD='com.mikeyphw.hooklab.qa.UxmM05RemainingCandidateTest#candidateRemainingPerformance'
+OUTPUT='m05-candidate-remaining-performance.json'
+PATHS=('files/hookpacks','files/repository-cache','shared_prefs')
+FLAGS=('real_activity','framework_disconnected','privileged_actions_cancelled')
+
+
+def predecessor(root):
+    folder=root/FROZEN
+    require(c.sha(folder/'binding.json')==BINDING_SHA,'M05 frozen evidence digest drift')
+    require(git(root,'rev-parse',ACQUISITION+'^{tree}')==TREE,'M05 acquisition source drift')
+    git(root,'merge-base','--is-ancestor',ACQUISITION,'HEAD')
+    identity=c.obj(folder/'binding.json')['acquisition_identity']
+    require(identity['source_sha']==ACQUISITION and identity['source_tree']==TREE and str(identity['run_id'])=='47472328761' and str(identity['run_attempt'])=='2','M05 acquisition identity drift')
+    result=legacy.verify(root,folder,identity)
+    return {**result,'initial_state_sha256':c.obj(folder/'performance.json')['before_state_sha256']}
+
+
+def compare(row, ident, original):
+    require(set(row)=={'source','unit','scope','before_state_sha256','after_state_sha256','fixture_sha256','samples',*FLAGS},'M05 candidate measurement fields drift')
+    require(row['source']==ident['source_sha'] and row['unit']=='nanoseconds' and row['scope']=='candidate-m05-offline-disposable' and all(row[k] is True for k in FLAGS) and row['before_state_sha256']==row['after_state_sha256']==original['initial_state_sha256'] and legacy.re.fullmatch('[0-9a-f]{64}',row['before_state_sha256']) and row['fixture_sha256']==original['fixture_sha256'] and set(row['samples'])==set(legacy.OPS),'M05 candidate identity/state drift')
+    results={}
+    for op in legacy.OPS:
+        values=row['samples'][op]
+        legacy.performance_proposal(values) # exact three positive bounded integer samples
+        cap=legacy.performance_proposal(original['samples'][op])
+        require(cap==original['prospective_caps_ns'][op],'M05 predecessor cap drift')
+        results[op]={'max_ns':max(values),'cap_ns':cap,'pass':max(values)<=cap}
+    return results
+
+
+def binding(out,ident,env,app,test,before,after):
+    original=predecessor(c.ROOT)
+    n.validate_environment(env)
+    require(env==original['environment'],'M05 predecessor renderer drift')
+    require(before==after and set(before)=={'size','rotation_state','viewport'} and full.valid_rotation_state(before['rotation_state']),'M05 candidate display restoration drift')
+    v=before['viewport']
+    require(set(v)=={'source','hardware_accelerated','density','screen_px','insets_px','rotation'} and v['source']==ident['source_sha'] and v['hardware_accelerated'] is True and v['density']==2 and v['rotation']==0 and v['screen_px']==[env['width_px'],env['height_px']] and full.natural_size(v['screen_px'],v['rotation'])==(before['size'][1] or before['size'][0]),'M05 viewport drift')
+    expected_display=original['display_before']
+    require(before=={**expected_display,'viewport':{**expected_display['viewport'],'source':ident['source_sha']}},'M05 predecessor viewport mismatch')
+    require(all(legacy.re.fullmatch('[0-9a-f]{64}',h) for h in (app,test)),'Invalid APK digests')
+    row=c.obj(out/'performance.json');comparison=compare(row,ident,original)
+    return {'schema':'hooklab.uxm.m05-candidate-performance.v1','identity':ident,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'performance_sha256':c.sha(out/'performance.json'),'predecessor_binding_sha256':BINDING_SHA,'predecessor_archive_sha256':ARCHIVE_SHA,'unmeasured':list(legacy.UNMEASURED),'comparison':comparison,'admission':False,'physical_framework_qualified':False}
+
+
+def exists(path):
+    p=subprocess.run(['adb','-s',n.SERIAL,'shell','run-as',n.PKG,'test','-e',path],capture_output=True,check=False,timeout=20)
+    require(p.returncode in (0,1) and not p.stdout and not p.stderr,'M05 fixture path unobservable')
+    return p.returncode==0
+
+
+def capture(out):
+    n.guard();ident=n.expected_identity();env=n.environment();original=predecessor(c.ROOT)
+    require(env==original['environment'],'M05 predecessor renderer drift')
+    out.mkdir(parents=True,exist_ok=False)
+    app,test=apk_pair();n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test)
+    before=full.display_snapshot(out,ident,app,test)
+    # Only the disposable hosted application's three isolated data namespaces are
+    # temporarily displaced; prior probes' data is preserved by same-filesystem rename.
+    n.adb('shell','am','force-stop',n.PKG)
+    backup='files/uxm-m05-candidate-saved-'+str(ident['run_id'])+'-'+str(ident['run_attempt'])
+    require(not exists(backup),'Existing M05 fixture transaction refused')
+    n.adb('shell','run-as',n.PKG,'mkdir',backup)
+    saved=[];isolated=[]
+    try:
+        for path in PATHS:
+            if exists(path):
+                dst=backup+'/'+path.rsplit('/',1)[-1]
+                n.adb('shell','run-as',n.PKG,'mv',path,dst)
+                saved.append((path,dst))
+            isolated.append(path)
+        n.adb('shell','run-as',n.PKG,'rm','-f',full.BASE+OUTPUT);n.clear_failure_checkpoint()
+        p=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',METHOD,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,check=False,timeout=900)
+        try:
+            require(p.returncode==0,'M05 candidate instrumentation transport failed');n.parse_instrumentation(p.stdout,METHOD)
+        except ValueError:
+            phases=set(legacy.re.findall(r'CALIBRATION_PHASE_([A-Z0-9_]{1,64})',p.stdout))
+            c.write(out/'failure.json',{'identity':ident,'method':METHOD,'returncode':p.returncode,'phases':sorted(phases & ({'SETUP'}|{'MEASURE_'+op.upper().replace('-','_') for op in legacy.OPS})),'source_frames':safe_failure_frames(p.stdout,'UxmM05RemainingCandidateTest'),'status':'FAILED_NOT_ADMISSION'})
+            raise
+        (out/'performance.json').write_bytes(full.pull(OUTPUT))
+    finally:
+        n.adb('shell','am','force-stop',n.PKG)
+        for path in reversed(isolated):
+            n.adb('shell','run-as',n.PKG,'rm','-rf',path)
+        for path,dst in reversed(saved):
+            require(not exists(path) and exists(dst),'M05 fixture restoration refused')
+            n.adb('shell','run-as',n.PKG,'mv',dst,path)
+            require(exists(path) and not exists(dst),'M05 fixture restoration drift')
+        n.adb('shell','run-as',n.PKG,'rmdir',backup)
+    after=full.display_snapshot(out,ident,app,test)
+    n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test)
+    c.write(out/'binding.json',binding(out,ident,env,app,test,before,after))
+
+
+def verify(out,ident,app,test):
+    c.roster(out,('binding.json','performance.json'))
+    b=c.obj(out/'binding.json')
+    require(b==binding(out,ident,b['environment'],app,test,b['display_before'],b['display_after']),'M05 candidate binding drift')
+    require(all(v['pass'] for v in b['comparison'].values()),'M05 candidate exceeds measured cap: '+str(b['comparison']))
+    return b
+
+
+def verify_with_baseline(out,baseline,ident):
+    b=c.obj(baseline/'receipt.json')
+    require(all(b[k]==v for k,v in ident.items()) and b['status']=='BASELINE_PASS_NOT_VISUAL_APPROVAL' and c.sha(baseline/'environment.json')==b['environment_sha256'],'M05 baseline binding drift')
+    result=verify(out,ident,b['app_apk_sha256'],b['android_test_apk_sha256'])
+    require(result['environment']==c.obj(baseline/'environment.json'),'M05 baseline renderer drift')
+    return result
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('capture','verify'));p.add_argument('--out',type=Path,required=True);p.add_argument('--baseline',type=Path);a=p.parse_args()
+    if a.mode=='capture': capture(a.out);return
+    ident=n.expected_identity()
+    result=verify_with_baseline(a.out,a.baseline,ident) if a.baseline else verify(a.out,ident,*apk_pair())
+    print('UXM_M05_TIMINGS_PASS_NOT_ADMISSION',result['comparison'],flush=True)
+
+if __name__=='__main__':main()

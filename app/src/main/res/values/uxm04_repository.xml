@@ -1,0 +1,23 @@
+<resources>
+    <string name="uxm04_source">Source</string>
+    <string name="uxm04_session">Private access · No session token</string>
+    <string name="uxm04_session_active">Private access · Session token set</string>
+    <string name="uxm04_session_notice">Use a fine-grained read token only when needed. It is cleared when leaving this screen. Reviewed custom UI shares the manager UID; credentials are not isolated from that code.</string>
+    <string name="uxm04_catalog">Catalog</string>
+    <string name="uxm04_all">All modules</string>
+    <string name="uxm04_updates">Updates</string>
+    <string name="uxm04_all_selected">All modules selected</string>
+    <string name="uxm04_updates_selected">Updates selected</string>
+    <string name="uxm04_channel">Distribution controls</string>
+    <string name="uxm04_available">Available version %1$s</string>
+    <string name="uxm04_stale">Cached index is outside its validity period. History is read-only; refresh a verified index before reviewing updates.</string>
+    <string name="uxm04_no_updates">No compatible updates in the current verified catalog.</string>
+    <string name="uxm04_no_results">No matching modules.</string>
+    <string name="uxm04_version_history">Version history</string>
+    <string name="uxm04_publisher_signature">Publisher and signature</string>
+    <string name="uxm04_recovery">Recovery and runtime selection</string>
+    <string name="uxm04_rollback_review">%1$s → %2$s\nPublication and target restart remain separate.</string>
+    <string name="uxm04_selected">Selected version</string>
+    <string name="uxm04_no_previous">No verified prior archive is retained.</string>
+    <string name="uxm04_no_publisher">No publisher enrolled. Built-in modules do not need archive enrollment.</string>
+</resources>

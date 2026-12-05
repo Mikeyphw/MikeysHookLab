@@ -96,7 +96,7 @@
     <string name="ui_apps_intro">Choose an app to manage its LSPosed scope and tweak together.</string>
     <string name="ui_configure">Configure</string>
     <string name="ui_app_configuration">Integration setup</string>
-    <string name="ui_tweak_setting">Tweak preference</string>
+    <string name="ui_tweak_setting">Activation</string>
     <string name="ui_enable_tweak">Enable tweak</string>
     <string name="ui_current_status">Configuration status</string>
     <string name="ui_status_caution">Configuration status does not prove that a hook has executed.</string>

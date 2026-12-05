@@ -78,6 +78,17 @@ class UiEnvironment {
         try { return app.getPackageManager().getPackageInfo(spec.packageName, 0).getLongVersionCode(); }
         catch (PackageManager.NameNotFoundException | SecurityException ignored) { return null; }
     }
+    /** Read-only catalog distribution inputs. Release always uses app-private
+     * files and PackageManager; only the isolated debug factory may substitute. */
+    java.nio.file.Path catalogRoot(){return app.getFilesDir().toPath();}
+    java.util.Map<String,Long> catalogVersions(Collection<String> packages){
+        java.util.Map<String,Long> versions=new java.util.HashMap<>();
+        for(String pkg:packages)if(knowsPackage(pkg))try{
+            versions.put(pkg,app.getPackageManager().getPackageInfo(pkg,0).getLongVersionCode());
+        }catch(PackageManager.NameNotFoundException|SecurityException ignored){}
+        return Collections.unmodifiableMap(versions);
+    }
+    long catalogEpochSeconds(){return wallTime()/1000L;}
     long elapsedRealtime() { return SystemClock.elapsedRealtime(); }
     long wallTime() { return System.currentTimeMillis(); }
 

@@ -8,7 +8,7 @@ import math
 import re
 from qualification import require
 
-FIXTURES = ('disconnected-debug', 'catalog-readback-debug')
+FIXTURES = ('disconnected-debug', 'catalog-readback-debug', 'catalog-signed-readback-debug')
 PREDICATES = {'text': str, 'contains': str, 'checked': bool, 'enabled': bool,
               'focused': bool, 'visible': bool, 'selected': bool, 'count': int,
               'action': str}
@@ -23,6 +23,8 @@ def native_step(s):
     if op in ('back', 'recreate'):
         require(fields == {'op'}, 'Unexpected native lifecycle argument'); return
     require(type(s.get('id')) is str and ID.fullmatch(s['id']) is not None, 'Missing/invalid native view identity')
+    if op == 'await':
+        require(fields == {'op','id','contains'} and string(s['contains']), 'Await requires exact visible text witness'); return
     if op == 'expect':
         predicates = fields - {'op','id'}
         require(predicates and predicates <= PREDICATES.keys(), 'Unknown or empty native predicate')
