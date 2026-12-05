@@ -162,8 +162,8 @@ class LegacyM04Tests(unittest.TestCase):
         git(c.ROOT, 'merge-base', '--is-ancestor', acquired, 'HEAD')
         self.assertEqual(git(c.ROOT, 'diff', '--name-only', m.BASE, acquired, '--', 'app/src/main', 'runtime', 'app/src/androidTest'), '')
         # Deferred landscape acceptance must remain intact in the current tree.
-        landscape = 'app/src/androidTest/java/com/mikeyphw/hooklab/qa/AdaptiveUiTest.java'
-        self.assertEqual((c.ROOT/landscape).read_bytes(), git(c.ROOT, 'show', acquired+':'+landscape, raw=True))
+        from test_uxm_m05_hf02 import assert_geometry_only_extension
+        assert_geometry_only_extension(self, c.ROOT, acquired)
 
 
 if __name__ == '__main__':

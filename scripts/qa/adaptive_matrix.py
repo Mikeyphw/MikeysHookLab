@@ -83,6 +83,20 @@ def home_geometry_checkpoint(source):
   return row
  except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
 
+def target_geometry_failure(source,test,phase):
+ if test!=JOURNEY or phase not in PHASES or not phase.startswith('CAPTURE_'):return None
+ try:
+  raw=n.raw('exec-out','run-as',n.PKG,'cat','files/uxr04-adaptive/target-geometry-failure.json')
+  if not 0<len(raw)<=4096:return None
+  row=json.loads(raw);keys={'schema','source','test','phase','id','class','width_px','height_px','visible_width_px','visible_height_px','minimum_px'}
+  if not isinstance(row,dict) or set(row)!=keys or row['schema']!='hooklab.uxr04.target-geometry-failure.v1' or row['source']!=source or row['test']!=test.split('#')[-1] or row['phase']!=phase:return None
+  if not isinstance(row['class'],str) or not re.fullmatch(r'(?:android|androidx|com\.android\.internal|com\.google\.android\.material|com\.mikeyphw\.hooklab)\.[A-Za-z0-9_.$]{1,180}',row['class']):return None
+  if type(row['id']) is not int or not -1<=row['id']<2**31:return None
+  if any(type(row[k]) is not int or not 0<=row[k]<=10000 for k in ('width_px','height_px','visible_width_px','visible_height_px','minimum_px')):return None
+  if row['minimum_px']!=96 or min(row['width_px'],row['height_px'])>=row['minimum_px']:return None
+  return row
+ except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
+
 def viewport_failure(source,test):
  try:
   raw=n.raw('exec-out','run-as',n.PKG,'cat','files/uxr04-adaptive/viewport-failure.json');require(0<len(raw)<=4096,'viewport failure receipt size')
@@ -229,7 +243,7 @@ def instrument(test,cfg,source,out):
  lock_matrix_rotation(cfg)
  # A checkpoint from a different invocation must never be accepted as current.
  n.clear_failure_checkpoint()
- if test in (JOURNEY,PERF):n.adb('shell','run-as',n.PKG,'rm','-f','files/uxr04-adaptive/phase.json','files/uxr04-adaptive/phase.tmp','files/uxr04-adaptive/home-targets.json','files/uxr04-adaptive/viewport-failure.json','files/uxr04-adaptive/catalog-readiness.json','files/uxr04-adaptive/navigation-touch.json','files/uxr04-adaptive/navigation-touch.tmp','files/uxr04-adaptive/rotation-request.json','files/uxr04-adaptive/rotation-request.tmp','files/uxr04-adaptive/rotation-readiness.json','files/uxr04-adaptive/help-readiness.json','files/uxr04-adaptive/import-readiness.json','files/uxr04-adaptive/import-readiness.tmp')
+ if test in (JOURNEY,PERF):n.adb('shell','run-as',n.PKG,'rm','-f','files/uxr04-adaptive/phase.json','files/uxr04-adaptive/phase.tmp','files/uxr04-adaptive/home-targets.json','files/uxr04-adaptive/target-geometry-failure.json','files/uxr04-adaptive/target-geometry-failure.tmp','files/uxr04-adaptive/viewport-failure.json','files/uxr04-adaptive/catalog-readiness.json','files/uxr04-adaptive/navigation-touch.json','files/uxr04-adaptive/navigation-touch.tmp','files/uxr04-adaptive/rotation-request.json','files/uxr04-adaptive/rotation-request.tmp','files/uxr04-adaptive/rotation-readiness.json','files/uxr04-adaptive/help-readiness.json','files/uxr04-adaptive/import-readiness.json','files/uxr04-adaptive/import-readiness.tmp')
  output='';rc=None;reason=None;result=None
  try:
   result=run_instrumentation(test,cfg,source)
@@ -251,6 +265,7 @@ def instrument(test,cfg,source,out):
   if test==JOURNEY and failure['checkpoint_phase'] in ('SEARCH_ROTATE_SETTLE','SEARCH_ROTATE_RETURN_SETTLE'):
    failure['rotation_readiness']=rotation_readiness(source,failure['checkpoint_phase'])
   if test==JOURNEY and failure['checkpoint_phase']=='HOME_SCROLL':failure['home_target_geometry']=home_geometry_checkpoint(source)
+  if test==JOURNEY and (failure['checkpoint_phase'] or '').startswith('CAPTURE_'):failure['target_geometry_failure']=target_geometry_failure(source,test,failure['checkpoint_phase'])
   if failure['checkpoint_phase']=='HELP_RETURN_SETTLE':failure['help_readiness']=help_readiness(source,test,failure['checkpoint_phase'])
   if failure['checkpoint_phase']=='VIEWPORT_READY':failure['viewport_geometry']=viewport_failure(source,test)
   if failure['checkpoint_phase'] in ('OPEN_HOOKS','SEARCH_OPEN'):failure['catalog_readiness']=catalog_readiness(source,test,failure['checkpoint_phase'])

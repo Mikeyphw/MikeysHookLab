@@ -33,7 +33,9 @@ class CandidateM05Tests(unittest.TestCase):
         self.assertFalse(any(x.startswith(b'-') and not x.startswith(b'---') for x in patch.splitlines()))
         self.assertEqual(new.count('uxm_m05_candidate.py capture'), 2)
         self.assertEqual(new.count('uxm_m05_candidate.py verify'), 3)
-        for path in ('app/src/androidTest/java/com/mikeyphw/hooklab/qa/AdaptiveUiTest.java','scripts/qa/fixtures/UxmM05RemainingBaselineTest.java',legacy.PROPOSAL):
+        from test_uxm_m05_hf02 import assert_geometry_only_extension
+        assert_geometry_only_extension(self, c.ROOT, m.ACQUISITION)
+        for path in ('scripts/qa/fixtures/UxmM05RemainingBaselineTest.java',legacy.PROPOSAL):
             self.assertEqual((c.ROOT/path).read_bytes(),git(c.ROOT,'show',m.ACQUISITION+':'+path,raw=True))
         self.assertEqual(set(m.PATHS),{'files/hookpacks','files/repository-cache','shared_prefs'})
 

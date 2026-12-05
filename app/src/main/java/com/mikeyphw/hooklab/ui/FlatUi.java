@@ -104,6 +104,17 @@ public final class FlatUi {
                             &&params.width<dp(action,Ui08QualityPolicy.MIN_TOUCH_DP)){
                             params.width=dp(action,Ui08QualityPolicy.MIN_TOUCH_DP);action.setLayoutParams(params);
                         }
+                        // AppCompat's icon-only ActionMenuItemView can be measured
+                        // from its own theme minimum instead of View's suggested minimum.
+                        // Keep text-bearing actions flexible; allocate the full native
+                        // hit target for icon-only actions even after menu re-creation.
+                        if(action instanceof androidx.appcompat.view.menu.ActionMenuItemView
+                            &&!((androidx.appcompat.view.menu.ActionMenuItemView)action).hasText()
+                            &&params!=null&&params.width!=android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                            &&params.width<dp(action,Ui08QualityPolicy.MIN_TOUCH_DP)
+                            &&action.getMeasuredWidth()<dp(action,Ui08QualityPolicy.MIN_TOUCH_DP)){
+                            params.width=dp(action,Ui08QualityPolicy.MIN_TOUCH_DP);action.setLayoutParams(params);
+                        }
                     }
                 }else if(child instanceof android.widget.ImageButton&&child.isClickable())ensureTarget(child);
             }
@@ -120,6 +131,11 @@ public final class FlatUi {
         int minimum=dp(view,Ui08QualityPolicy.MIN_TOUCH_DP);
         if(view.getMinimumWidth()<minimum)view.setMinimumWidth(minimum);
         if(view.getMinimumHeight()<minimum)view.setMinimumHeight(minimum);
+        if(view instanceof TextView){
+            TextView text=(TextView)view;
+            if(text.getMinWidth()<minimum)text.setMinWidth(minimum);
+            if(text.getMinHeight()<minimum)text.setMinHeight(minimum);
+        }
         android.view.ViewGroup.LayoutParams lp=view.getLayoutParams();
         if(lp!=null){
             boolean changed=false;
