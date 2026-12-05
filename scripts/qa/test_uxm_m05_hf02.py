@@ -50,13 +50,26 @@ class GeometryRepairTests(unittest.TestCase):
             self.assertEqual(style.find(f"item[@name='android:{dimension}']").text, '48dp')
         flat = (ROOT/'app/src/main/java/com/mikeyphw/hooklab/ui/FlatUi.java').read_text()
         for marker in ('text.setMinWidth(minimum)', 'text.setMinHeight(minimum)',
-                       'action instanceof androidx.appcompat.view.menu.ActionMenuItemView',
-                       ').hasText()', 'action.getMeasuredWidth()<dp(action,Ui08QualityPolicy.MIN_TOUCH_DP)',
+                       'action instanceof TextView',
+                       'android.text.TextUtils.isEmpty(((TextView)action).getText())',
+                       'action.getMeasuredWidth()<dp(action,Ui08QualityPolicy.MIN_TOUCH_DP)',
                        'params.width=dp(action,Ui08QualityPolicy.MIN_TOUCH_DP);action.setLayoutParams(params)',
                        'setItemMinimumHeight(dp(nav,64))'):
             self.assertIn(marker, flat)
         self.assertIn('public static final int MIN_TOUCH_DP=48;',
                       (ROOT/'app/src/main/java/com/mikeyphw/hooklab/ui/Ui08QualityPolicy.java').read_text())
+
+    def test_production_chrome_uses_public_menu_contract(self):
+        flat = (ROOT/'app/src/main/java/com/mikeyphw/hooklab/ui/FlatUi.java').read_text()
+        self.assertNotIn('androidx.appcompat.view.menu.', flat)
+        self.assertNotIn('.hasText()', flat)
+        self.assertNotIn('SuppressLint', flat)
+        self.assertNotIn('RestrictedApi', flat)
+        # The empty-text check must guard the width allocation rather than
+        # forcing text-bearing action views to a fixed 48dp width.
+        self.assertIn('if(action instanceof TextView\n'
+                      '                            &&android.text.TextUtils.isEmpty(((TextView)action).getText())'
+                      '\n                            &&params!=null', flat)
 
     def test_immutable_assertions_and_no_private_projection(self):
         assert_geometry_only_extension(self, ROOT, BASE)

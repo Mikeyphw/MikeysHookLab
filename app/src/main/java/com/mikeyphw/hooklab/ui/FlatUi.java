@@ -104,12 +104,13 @@ public final class FlatUi {
                             &&params.width<dp(action,Ui08QualityPolicy.MIN_TOUCH_DP)){
                             params.width=dp(action,Ui08QualityPolicy.MIN_TOUCH_DP);action.setLayoutParams(params);
                         }
-                        // AppCompat's icon-only ActionMenuItemView can be measured
-                        // from its own theme minimum instead of View's suggested minimum.
-                        // Keep text-bearing actions flexible; allocate the full native
-                        // hit target for icon-only actions even after menu re-creation.
-                        if(action instanceof androidx.appcompat.view.menu.ActionMenuItemView
-                            &&!((androidx.appcompat.view.menu.ActionMenuItemView)action).hasText()
+                        // Native icon-only text controls can be measured from their
+                        // theme minimum instead of View's suggested minimum. Use the
+                        // public TextView contract; AppCompat's internal menu item
+                        // implementation is not a supported application API.
+                        // Text-bearing actions keep flexible width on menu re-creation.
+                        if(action instanceof TextView
+                            &&android.text.TextUtils.isEmpty(((TextView)action).getText())
                             &&params!=null&&params.width!=android.view.ViewGroup.LayoutParams.MATCH_PARENT
                             &&params.width<dp(action,Ui08QualityPolicy.MIN_TOUCH_DP)
                             &&action.getMeasuredWidth()<dp(action,Ui08QualityPolicy.MIN_TOUCH_DP)){
