@@ -1,0 +1,61 @@
+name: Build immutable UX predecessor with reusable download seed
+description: Build both APKs from a verified predecessor worktree using only isolated dependency downloads
+inputs:
+  checkout:
+    description: Derived predecessor worktree basename under RUNNER_TEMP
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Bind exact predecessor resolver inputs
+      id: key
+      shell: bash
+      env:
+        PREDECESSOR: ${{ inputs.checkout }}
+      run: python3 -B scripts/qa/predecessor_build.py key "$PREDECESSOR"
+    - name: Restore matching predecessor download seed
+      id: restore
+      uses: actions/cache/restore@v5
+      with:
+        path: |
+          ${{ runner.temp }}/hooklab-predecessor-gradle/caches/modules-2
+          ${{ runner.temp }}/hooklab-predecessor-gradle/wrapper/dists
+          !${{ runner.temp }}/hooklab-predecessor-gradle/caches/modules-2/**/*.lock
+          !${{ runner.temp }}/hooklab-predecessor-gradle/caches/modules-2/**/gc.properties
+          !${{ runner.temp }}/hooklab-predecessor-gradle/wrapper/dists/**/*.lck
+        key: ${{ steps.key.outputs.cache_key }}
+        restore-keys: ${{ steps.key.outputs.cache_prefix }}
+    # Existing reviewed migration seed used by hooklab-dependency-prepare.
+    # It is only a download cache, never proof of the predecessor build.
+    - name: Restore previously green main dependency seed on cold cache
+      if: steps.restore.outputs.cache-matched-key == '' && runner.os == 'Linux' && runner.arch == 'X64'
+      uses: actions/cache/restore@v5
+      with:
+        path: /home/runner/.gradle/caches
+        key: setup-java-Linux-x64-gradle-07b78d0f1734fc02f27f456392a6baafd32868b9acc9b696bf89f012fde352af
+    - name: Validate seed and build both exact predecessor APKs
+      id: build
+      shell: bash
+      env:
+        PREDECESSOR: ${{ inputs.checkout }}
+      run: python3 -B scripts/qa/predecessor_build.py build "$PREDECESSOR"
+    - name: Inspect reusable partial downloads without a readiness claim
+      id: partial
+      if: ${{ always() && !cancelled() && steps.build.outputs.seed_validated == 'true' && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
+      shell: bash
+      run: |
+        if [[ -d "$RUNNER_TEMP/hooklab-predecessor-gradle/caches/modules-2/files-2.1" ]]; then
+          python3 -B scripts/qa/predecessor_build.py cache-check "$RUNNER_TEMP/hooklab-predecessor-gradle" &&
+          echo 'present=true' >> "$GITHUB_OUTPUT"
+        fi
+    - name: Retain dependency downloads for the next attempt
+      if: ${{ always() && !cancelled() && steps.partial.outputs.present == 'true' && steps.restore.outputs.cache-hit != 'true' }}
+      uses: actions/cache/save@v5
+      with:
+        path: |
+          ${{ runner.temp }}/hooklab-predecessor-gradle/caches/modules-2
+          ${{ runner.temp }}/hooklab-predecessor-gradle/wrapper/dists
+          !${{ runner.temp }}/hooklab-predecessor-gradle/caches/modules-2/**/*.lock
+          !${{ runner.temp }}/hooklab-predecessor-gradle/caches/modules-2/**/gc.properties
+          !${{ runner.temp }}/hooklab-predecessor-gradle/wrapper/dists/**/*.lck
+        key: ${{ steps.key.outputs.cache_key }}

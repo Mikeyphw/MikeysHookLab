@@ -81,10 +81,11 @@ class LegacyM02Tests(unittest.TestCase):
         # Exact bytes enforce permissions, dependency independence, runner and all other settings
         # without introducing an undeclared PyYAML dependency into the ordinary source job.
         original=git(c.ROOT,'show','4f70f7208201756b235916b99dac05efa8f536f8:'+str(p.relative_to(c.ROOT)),raw=True)
-        self.assertEqual(p.read_bytes(),original)
+        from test_uxm_m05_hf01 import migrated_workflow
+        self.assertEqual(p.read_bytes(), migrated_workflow(original, "02"))
         self.assertIn('fetch-depth: 0',p.read_text())
         self.assertNotIn('continue-on-error',p.read_text());self.assertIn('uxm_m02_legacy.py verify',p.read_text())
-        self.assertIn(':app:assembleDebug :app:assembleDebugAndroidTest',p.read_text());self.assertIn('api-level: 36',p.read_text())
+        self.assertIn('hooklab-predecessor-build',p.read_text());self.assertIn('api-level: 36',p.read_text())
         for name in ('android.yml','hooklab-ci24.yml'):
             path='.github/workflows/'+name;self.assertEqual((c.ROOT/path).read_bytes(),git(c.ROOT,'show','654f1eb4e8a63b6be4e73f70d9ea4d34cf5d0fb4:'+path,raw=True))
 

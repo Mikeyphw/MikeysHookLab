@@ -153,7 +153,9 @@ class LegacyM04Tests(unittest.TestCase):
         self.assertNotIn('secrets.', text)
         for name in ('android.yml', 'hooklab-ci24.yml', 'hooklab-uxm02-acquisition.yml', 'hooklab-uxm03-acquisition.yml'):
             path = '.github/workflows/'+name
-            self.assertEqual((c.ROOT/path).read_bytes(), git(c.ROOT, 'show', m.BASE+':'+path, raw=True))
+            from test_uxm_m05_hf01 import migrated_workflow
+            original=git(c.ROOT, 'show', m.BASE+':'+path, raw=True)
+            self.assertEqual((c.ROOT/path).read_bytes(), migrated_workflow(original,name[11:13]) if name.startswith('hooklab-uxm') else original)
         # The acquisition must remain an immutable test-only historical change.
         acquired = '84ef9257d9af36374eda57a837eba4dfd2b46e6a'
         self.assertEqual(git(c.ROOT, 'rev-parse', acquired+'^{tree}'), 'dd987d71ea65e159a8d98f4b2f47e45f9e2b35fd')

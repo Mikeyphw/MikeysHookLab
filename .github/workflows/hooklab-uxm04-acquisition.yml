@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/hooklab-uxm04-acquisition.yml'
+      - '.github/actions/hooklab-predecessor-build/action.yml'
+      - 'scripts/qa/predecessor_build.py'
       - 'scripts/qa/uxm_m04_legacy.py'
       - 'scripts/qa/fixtures/UxmM04RepositoryBaselineTest.java'
       - 'scripts/qa/test_uxm_m04_legacy.py'
@@ -55,10 +57,12 @@ jobs:
         with:
           go-version-file: tools/hooklabctl/go.mod
           cache: false
+      - name: Derive exact test-only predecessor
+        run: python3 -B scripts/qa/uxm_m04_legacy.py prepare --checkout "$RUNNER_TEMP/m04-predecessor"
       - name: Build exact test-only predecessor APK pair
-        run: |
-          python3 -B scripts/qa/uxm_m04_legacy.py prepare --checkout "$RUNNER_TEMP/m04-predecessor" &&
-          (cd "$RUNNER_TEMP/m04-predecessor" && bash scripts/ci_gradle_retry.sh bash gradlew --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest)
+        uses: ./.github/actions/hooklab-predecessor-build
+        with:
+          checkout: m04-predecessor
       - name: Measure legacy repository and archive journeys on isolated emulator
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:

@@ -83,13 +83,14 @@ public final class MainActivity extends AppCompatActivity {
     private int diagnosticIndex(int route){return route==HEALTH?1:route==CAPTURE?2:0;}
     private boolean diagnosticRoot(int route){return route==DIAGNOSTICS||route==HEALTH||route==CAPTURE;}
     private boolean diagnosticRoute(int route){return diagnosticRoot(route)||route==HEALTH_REPORT||route==EVENT_REPORT;}
-    private final Runnable diagnosticObserver=()->{
+    private final Runnable diagnosticObserver=this::refreshDiagnosticObserver;
+    private void refreshDiagnosticObserver(){
         if(!isFinishing()&&!isDestroyed()&&(diagnosticRoute(page)||page==HOME)){
             int previous=scroll.getScrollY();int target=page;
             if(page==DIAGNOSTICS&&diagnosticRows!=null)renderDiagnosticRows();else render();
             scroll.post(()->{if(page==target)scroll.scrollTo(0,previous);});
         }
-    };
+    }
     private String selectedGroupId;
     private int detailReturnPage = MODULES;
     private static final String UI04_VIEW_KEY = "catalog.view";

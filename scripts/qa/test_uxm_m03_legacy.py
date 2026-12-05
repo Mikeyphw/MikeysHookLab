@@ -77,13 +77,17 @@ class LegacyM03Tests(unittest.TestCase):
     def test_workflow_is_independent_and_prior_files_unchanged(self):
         import hashlib
         p=c.ROOT/'.github/workflows/hooklab-uxm03-acquisition.yml'
-        self.assertEqual(hashlib.sha256(p.read_bytes()).hexdigest(),WORKFLOW_SHA)
+        from test_uxm_m05_hf01 import migrated_workflow
+        original=git(c.ROOT,'show','ed163d5eade448a7476bdc48796bf312f386b5db:'+str(p.relative_to(c.ROOT)),raw=True)
+        self.assertEqual(hashlib.sha256(original).hexdigest(),WORKFLOW_SHA)
+        self.assertEqual(p.read_bytes(),migrated_workflow(original,'03'))
         self.assertIn('uxm_m03_legacy.py verify',p.read_text())
         self.assertNotIn('continue-on-error',p.read_text())
         self.assertIn('fetch-depth: 0',p.read_text())
         for name in ('android.yml','hooklab-ci24.yml','hooklab-uxm02-acquisition.yml'):
             path='.github/workflows/'+name
-            self.assertEqual((c.ROOT/path).read_bytes(),git(c.ROOT,'show','d24a105234bc2e53303e53f38ef6eb1a7a5c8dad:'+path,raw=True))
+            original=git(c.ROOT,'show','d24a105234bc2e53303e53f38ef6eb1a7a5c8dad:'+path,raw=True)
+            self.assertEqual((c.ROOT/path).read_bytes(),migrated_workflow(original,'02') if name=='hooklab-uxm02-acquisition.yml' else original)
 
         from test_uxm_m03_candidate import verify_workflow
         verify_workflow()
