@@ -218,30 +218,36 @@ public final class MainActivity extends AppCompatActivity {
         final int cursor=catalogCursor, selectionEnd=catalogSelectionEnd, position=catalogScroll;
         final String rowKey=catalogFocusedRow;
         final long generation=userInteractionGeneration;
-        scroll.post(()->{
-            // A new user interaction supersedes pending restoration; framework
-            // auto-focus during layout does not supersede saved user focus.
-            if(!catalogRoute(page)||field!=catalogSearch||isFinishing()||isDestroyed()||generation!=userInteractionGeneration)return;
-            if(restoreSearch){
-                if(field.requestFocus()){
-                    field.setSelection(Math.min(cursor,field.length()),Math.min(selectionEnd,field.length()));
-                    if(restoreKeyboard)field.post(()->{
-                        if(catalogRoute(page)&&field==catalogSearch&&field.hasFocus()&&!isFinishing()&&!isDestroyed()&&generation==userInteractionGeneration){
-                            android.view.inputmethod.InputMethodManager ime=getSystemService(android.view.inputmethod.InputMethodManager.class);
-                            if(ime!=null)ime.showSoftInput(field,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
-                        }
-                    });
-                }
-            }else{
-                View row=rowKey!=null&&catalogResults!=null?catalogResults.findViewWithTag(rowKey):null;
-                // The catalog heading is nested in a layout, unlike other page
-                // headings. Explicitly restore non-editor focus on fresh routes.
-                if((row==null||!row.requestFocus())&&heading!=null&&heading==catalogHeading){
-                    heading.setFocusableInTouchMode(true);heading.requestFocus();
-                }
+        // Restore focus and selection before the first traversal. Deferring
+        // them until after layout lets the framework choose an incidental
+        // editor focus first and then restart the input connection.
+        if(!catalogRoute(page)||field!=catalogSearch||isFinishing()||isDestroyed()||generation!=userInteractionGeneration)return;
+        if(restoreSearch){
+            if(field.requestFocus()){
+                field.setSelection(Math.min(cursor,field.length()),Math.min(selectionEnd,field.length()));
             }
+        }else{
+            View row=rowKey!=null&&catalogResults!=null?catalogResults.findViewWithTag(rowKey):null;
+            if((row==null||!row.requestFocus())&&heading!=null&&heading==catalogHeading){
+                heading.setFocusableInTouchMode(true);heading.requestFocus();
+            }
+        }
+        // Geometry still requires a laid-out hierarchy. Do not steal focus
+        // or scroll after a new user interaction or destination change.
+        scroll.post(()->{
+            if(!catalogRoute(page)||field!=catalogSearch||isFinishing()||isDestroyed()||generation!=userInteractionGeneration)return;
             scroll.scrollTo(0,position);
-            if(restoreSearch&&field.hasFocus())field.requestRectangleOnScreen(new android.graphics.Rect(0,0,field.getWidth(),field.getHeight()),true);
+            if(restoreSearch&&field.hasFocus()){
+                field.requestRectangleOnScreen(new android.graphics.Rect(0,0,field.getWidth(),field.getHeight()),true);
+                // Preserve the deferred, user-owned keyboard restoration. Only
+                // focus and selection moved before traversal, not the IME show.
+                if(restoreKeyboard)field.post(()->{
+                    if(catalogRoute(page)&&field==catalogSearch&&field.hasFocus()&&!isFinishing()&&!isDestroyed()&&generation==userInteractionGeneration){
+                        android.view.inputmethod.InputMethodManager ime=getSystemService(android.view.inputmethod.InputMethodManager.class);
+                        if(ime!=null)ime.showSoftInput(field,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                    }
+                });
+            }
         });
     }
 
@@ -472,6 +478,9 @@ public final class MainActivity extends AppCompatActivity {
             MaterialButton browse=new MaterialButton(this);browse.setText(R.string.uxm_browse);FlatUi.button(browse);browse.setAllCaps(false);browse.setTextSize(15);browse.setMinWidth(dp(104));browse.setOnClickListener(v->startActivity(new Intent(this,com.mikeyphw.hooklab.packs.RepositoryActivity.class)));semantic(browse,"repository","repository");
             LinearLayout.LayoutParams browseLp=new LinearLayout.LayoutParams(-2,-2);if(stack)browseLp.topMargin=dp(8);else browseLp.setMarginStart(dp(12));pageHead.addView(browse,browseLp);
         }
+        // Establish non-editor focus before attaching the editable view.
+        // The initial focus must not create an unwanted IME connection.
+        if(!catalogSearchFocused){title.setFocusableInTouchMode(true);title.requestFocus();}
         android.widget.EditText search = new android.widget.EditText(this);
         catalogSearch=search;
         search.setId(R.id.hooklab_catalog_search);
@@ -1314,6 +1323,7 @@ public final class MainActivity extends AppCompatActivity {
         if(diagnosticRoot(target))diagnosticTab=target;
         render();
         scroll.scrollTo(0, 0);
+        if(catalogRoute(target))restoreCatalog();
 
         // UI-08: keyboard/TalkBack navigation begins at the new page heading.
         // Only user-directed navigation changes focus; asynchronous framework
@@ -1327,7 +1337,6 @@ public final class MainActivity extends AppCompatActivity {
                 first.requestFocus();
             }
             if(diagnosticRoot(target)&&!refreshSamePage)restoreDiagnosticScroll(target);
-            if(catalogRoute(target))restoreCatalog();
         });
     }
     @Override protected void onStart() {

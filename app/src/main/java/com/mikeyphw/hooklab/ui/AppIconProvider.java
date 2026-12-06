@@ -24,9 +24,14 @@ final class AppIconProvider {
     private final Context context;
     private final PackageManager manager;
     private final Set<String> visible;
+    private static final class CachedIcon {
+        final Drawable.ConstantState state;
+        final String label;
+        CachedIcon(Drawable.ConstantState state,String label){this.state=state;this.label=label;}
+    }
     /** No Context, View, Entry or live Drawable survives Activity recreation. */
     static final class Retained {
-        final IconStateCache<Drawable.ConstantState> cache=new IconStateCache<>(MAX);
+        final IconStateCache<CachedIcon> cache=new IconStateCache<>(MAX);
         private Configuration configuration;
         private String themeKey;
         void prepare(Configuration now,String theme){
@@ -36,7 +41,7 @@ final class AppIconProvider {
         }
     }
     private final Retained retained;
-    private final IconStateCache<Drawable.ConstantState> cache;
+    private final IconStateCache<CachedIcon> cache;
     private final String themeKey;
     AppIconProvider(Context context,Set<String> visible){this(context,visible,new Retained(),"");}
     AppIconProvider(Context context,Set<String> visible,Retained retained,String themeKey){
@@ -56,16 +61,21 @@ final class AppIconProvider {
             ApplicationInfo app=info.applicationInfo;
             if(app==null){cache.invalidate(pkg);return fallback(pkg,Availability.UNKNOWN);}
             long version=info.getLongVersionCode();
-            Drawable.ConstantState state=cache.get(pkg,version,info.lastUpdateTime);
+            CachedIcon cached=cache.get(pkg,version,info.lastUpdateTime);
             Drawable icon;
-            if(state==null){
+            String label;
+            if(cached==null){
                 icon=manager.getApplicationIcon(app);
                 if(icon==null){cache.invalidate(pkg);return fallback(pkg,Availability.UNKNOWN);}
-                state=icon.getConstantState();
-                if(state!=null){cache.put(pkg,version,info.lastUpdateTime,state);icon=state.newDrawable(context.getResources(),context.getTheme());}
-            }else icon=state.newDrawable(context.getResources(),context.getTheme());
-            CharSequence label=manager.getApplicationLabel(app);
-            return new Entry(label==null||label.toString().trim().isEmpty()?pkg:label.toString(),icon.mutate(),Availability.AVAILABLE);
+                CharSequence value=manager.getApplicationLabel(app);
+                label=value==null||value.toString().trim().isEmpty()?pkg:value.toString();
+                Drawable.ConstantState state=icon.getConstantState();
+                if(state!=null){cache.put(pkg,version,info.lastUpdateTime,new CachedIcon(state,label));icon=state.newDrawable(context.getResources(),context.getTheme());}
+            }else{
+                Drawable.ConstantState state=cached.state;
+                icon=state.newDrawable(context.getResources(),context.getTheme());label=cached.label;
+            }
+            return new Entry(label,icon.mutate(),Availability.AVAILABLE);
         }catch(PackageManager.NameNotFoundException failure){cache.invalidate(pkg);return fallback(pkg,Availability.NOT_INSTALLED);}
         catch(RuntimeException failure){cache.invalidate(pkg);return fallback(pkg,Availability.UNKNOWN);}
     }

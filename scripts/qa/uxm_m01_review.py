@@ -80,7 +80,7 @@ M01_TASKS = {
 from uxm_m01_cases import REVIEW_SHA
 
 
-def check_candidate(root, observations):
+def candidate_comparison(root, observations):
     path=root/contract.REL/'calibration/m01-technical-review.json'
     require(c.sha(path)==REVIEW_SHA,'M01 pre-redesign performance review drift')
     r=c.obj(path)
@@ -99,7 +99,7 @@ def check_candidate(root, observations):
             cap=settings_caps[op]
             if max(samples)>cap:
                 violations.append(f'M01 {op} exceeds frozen predecessor cap: {max(samples)} > {cap}')
-            results[op]={'status':'WITHIN_MEASURED_PREDECESSOR_CAP','max_ns':max(samples),'cap_ns':cap}
+            results[op]={'status':'WITHIN_MEASURED_PREDECESSOR_CAP' if max(samples)<=cap else 'EXCEEDS_MEASURED_PREDECESSOR_CAP','max_ns':max(samples),'cap_ns':cap}
             continue
         family=M01_TASKS.get(op)
         if family is None:
@@ -108,7 +108,12 @@ def check_candidate(root, observations):
         cap=r['performance_caps'][family]['cap_ns']
         if max(samples)>cap:
             violations.append(f'M01 {op} exceeds measured {family} cap: {max(samples)} > {cap}')
-        results[op]={'status':'WITHIN_MEASURED_FAMILY_CAP','family':family,'max_ns':max(samples),'cap_ns':cap}
+        results[op]={'status':'WITHIN_MEASURED_FAMILY_CAP' if max(samples)<=cap else 'EXCEEDS_MEASURED_FAMILY_CAP','family':family,'max_ns':max(samples),'cap_ns':cap}
+    return results, violations
+
+
+def check_candidate(root, observations):
+    results, violations = candidate_comparison(root, observations)
     # A single overrun must not hide failures of later measured operations.
     require(not violations, '; '.join(violations))
     return results

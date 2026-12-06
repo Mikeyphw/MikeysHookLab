@@ -57,6 +57,58 @@ class M01Baseline(unittest.TestCase):
             c.write(out/'binding.json',expected);row=self.observation();row['samples']['apps-open']=[2,3,4];c.write(out/'performance.json',row)
             with self.assertRaises(ValueError):m.verify(out,IDENT,APP,TEST)
 
+    def test_complete_overrun_capture_is_retained_but_never_qualified(self):
+        import json
+        display = {'size': ['1080x2400', '780x1688'], 'rotation_state': {}, 'viewport': {
+            'source': IDENT['source_sha'], 'hardware_accelerated': True, 'density': 2, 'screen_px': [780, 1688],
+            'insets_px': [0, 24, 0, 24], 'rotation': 0}}
+        env = {'width_px': 780, 'height_px': 1688}
+        row = self.observation()
+        row['samples']['apps-search'] = [2_073_511_787, 666_738_041, 395_909_865]
+        row['samples']['apps-recreate'] = [378_850_425, 432_974_644, 167_072_826]
+        phases = {'schema': 'hooklab.uxm.m01-search-phases.v1', 'source': IDENT['source_sha'],
+                  'unit': 'nanoseconds', 'samples': [[0, 0, x, 0, 0, 0] for x in row['samples']['apps-search']]}
+        with (tempfile.TemporaryDirectory() as folder, patch.object(n, 'guard'),
+              patch.object(n, 'expected_identity', return_value=IDENT), patch.object(n, 'environment', return_value=env),
+              patch.object(n, 'validate_environment'), patch.object(n, 'installed_digest'), patch.object(n, 'adb'),
+              patch.object(m, 'apk_pair', return_value=(APP, TEST)), patch.object(c, 'instrument'),
+              patch.object(m.full, 'display_snapshot', return_value=display), patch.object(m.full, 'valid_rotation_state', return_value=True),
+              patch.object(m.full, 'pull', side_effect=[json.dumps(row).encode(), json.dumps(phases).encode()])):
+            out = Path(folder) / 'capture'
+            m.capture(out)
+            b = c.obj(out / 'binding.json')
+            self.assertFalse(b['admission'])
+            comparisons = b['prospective_budget_comparison']
+            self.assertEqual(comparisons['apps-search']['status'], 'EXCEEDS_MEASURED_FAMILY_CAP')
+            self.assertEqual(comparisons['apps-search']['cap_ns'], 1_000_000_000)
+            self.assertEqual(comparisons['apps-recreate']['cap_ns'], 400_000_000)
+            with self.assertRaisesRegex(ValueError, 'apps-search exceeds.*apps-recreate exceeds'):
+                m.verify(out, IDENT, APP, TEST)
+            b['prospective_budget_comparison']['apps-search']['status'] = 'WITHIN_MEASURED_FAMILY_CAP'
+            c.write(out / 'binding.json', b)
+            with self.assertRaisesRegex(ValueError, 'binding drift'):
+                m.verify(out, IDENT, APP, TEST)
+            row['appearance_restored'] = False
+            c.write(out / 'performance.json', row)
+            with self.assertRaises(ValueError):
+                m.binding(out, IDENT, env, APP, TEST, display, display)
+
+    def test_all_budget_verifiers_remain_required_after_acquisition(self):
+        import re
+        workflow = (c.ROOT / '.github/workflows/hooklab-native-ui.yml').read_text()
+        for job in ('baseline', 'workspace'):
+            section = re.split(r'(?m)^  [a-z][a-z_]*:\s*$', workflow.split(f'\n  {job}:\n', 1)[1], maxsplit=1)[0]
+            captures = list(re.finditer(r'uxm_m0([1-5])_\w+\.py capture', section))
+            verifiers = list(re.finditer(r'uxm_m0([1-5])_\w+\.py verify', section))
+            self.assertEqual(sorted(x.group(1) for x in captures), list('12345'))
+            self.assertEqual(sorted(x.group(1) for x in verifiers), list('12345'))
+            self.assertLess(captures[-1].end(), verifiers[0].start())
+            self.assertEqual(verifiers[-1].group(1), '1')
+            for check in verifiers:
+                step = section[section.rfind('\n      - ', 0, check.start()):].split('\n      - ', 2)[1]
+                self.assertNotIn('continue-on-error', step)
+                self.assertNotIn('|| true', step)
+
     def test_independent_baseline_rejects_environment_and_source_drift(self):
         env={'api':'36','abi':'x86_64','serial':n.SERIAL,'qemu':'1','fingerprint':'test/fingerprint',
              'emulator_version':'sdk-package:36.1.0','platform_tools_revision':'36.0.0', 'system_image_revision':'1',

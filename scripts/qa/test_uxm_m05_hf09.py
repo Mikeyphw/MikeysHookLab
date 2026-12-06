@@ -44,7 +44,8 @@ class Hf09Tests(unittest.TestCase):
         self.assertLess(timed.index('frame(s)'), timed.index('elapsed=end-start'))
         search = src.split('long[] marks=new long[7];', 1)[1].split('timed(rows,i,"apps-empty"', 1)[0]
         previous = -1
-        for item in ('ready(s,r->apps(r,"",false,false,true,true))', 'perform(scrollTo(),click())',
+        for item in ('if(!apps(r,"",false,false,true,true))return false', 'if(field.hasFocus())return false',
+                     'if(fullyVisible.get())onView(', 'perform(scrollTo(),click())',
                      'ready(s,r->apps(r,"",true,true,true,true))', 'perform(replaceText(CHATGPT))',
                      'r->apps(r,CHATGPT,true,true,true,false)'):
             self.assertGreater(search.index(item), previous); previous = search.index(item)

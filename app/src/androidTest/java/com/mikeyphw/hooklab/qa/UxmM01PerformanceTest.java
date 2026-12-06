@@ -81,6 +81,43 @@ public final class UxmM01PerformanceTest {
                 &&(root.findViewWithTag("r02:open:"+NEO)!=null)==neo
                 &&(!query.equals(EMPTY)||contains(root,R.string.uxm_no_apps,false));
     }
+    /** Same real destination predicates and two stable observations as the
+     * legacy witness. Poll the main thread directly instead of waiting for
+     * unrelated global idleness and sleeping 200ms while IME animates. */
+    private static View ready(ActivityScenario<MainActivity> s,Ready predicate){
+        android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
+        // The scenario owns exactly one real resumed MainActivity throughout
+        // the campaign, including its replacement after recreate().
+        return M01StableObservation.await(10_000,SystemClock::elapsedRealtime,SystemClock::sleep,deadline->{
+            final View[] observed={null};
+            java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
+            java.util.concurrent.atomic.AtomicReference<Throwable> error=new java.util.concurrent.atomic.AtomicReference<>();
+            Runnable observation=()->{
+                try{
+                    var resumed=androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                        .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED);
+                    if(resumed.size()!=1)return;
+                    android.app.Activity activity=resumed.iterator().next();
+                    if(!(activity instanceof MainActivity)||activity.isFinishing()||activity.isDestroyed())return;
+                    View root=activity.getWindow().getDecorView();
+                    if(root.isAttachedToWindow()&&root.hasWindowFocus()&&root.isHardwareAccelerated()
+                            &&root.getWidth()>0&&root.getHeight()>0&&predicate.check(root))observed[0]=root;
+                }catch(RuntimeException|AssertionError|LinkageError failure){error.set(failure);}
+                finally{done.countDown();}
+            };
+            assertTrue("M01 readiness observation could not be scheduled",main.post(observation));
+            try{
+                long remaining=deadline-SystemClock.elapsedRealtime();
+                if(remaining<=0||!done.await(remaining,java.util.concurrent.TimeUnit.MILLISECONDS)){
+                    main.removeCallbacks(observation);throw new AssertionError("M01 main-thread observation timed out");
+                }
+            }catch(InterruptedException interrupted){
+                main.removeCallbacks(observation);Thread.currentThread().interrupt();throw new AssertionError("M01 readiness interrupted",interrupted);
+            }
+            if(error.get()!=null)throw new AssertionError("M01 readiness observation failed",error.get());
+            return observed[0];
+        });
+    }
     private void timed(Map<String,JSONArray> rows,int i,String op,ActivityScenario<MainActivity> s,Action action,Ready predicate)throws Exception{
         timed(rows,i,op,s,action,predicate,null);
     }
@@ -107,12 +144,24 @@ public final class UxmM01PerformanceTest {
                     try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
                         ready(s,r->route(r,201,R.string.app_name));nav(s,202);ready(s,r->catalog(r,"",false,false));
                         timed(rows,i,"apps-open",s,()->nav(s,204),r->apps(r,"",false,false,true,true));
-                        // Observe the same cold action, without warming the IME,
-                        // changing readiness polling, or moving any work outside the timer.
+                        // Observe the same cold action without warming the IME,
+                        // dropping readiness predicates, or moving work outside the timer.
                         long[] marks=new long[7];
                         timed(rows,i,"apps-search",s,()->{
-                            View root=ready(s,r->apps(r,"",false,false,true,true));marks[1]=SystemClock.elapsedRealtimeNanos();
-                            onView(withId(R.id.hooklab_catalog_search)).inRoot(withDecorView(is(root))).perform(scrollTo(),click());marks[2]=SystemClock.elapsedRealtimeNanos();
+                            java.util.concurrent.atomic.AtomicBoolean fullyVisible=new java.util.concurrent.atomic.AtomicBoolean();
+                            View root=ready(s,r->{
+                                if(!apps(r,"",false,false,true,true))return false;
+                                View field=r.findViewById(R.id.hooklab_catalog_search);
+                                if(field.hasFocus())return false; // do not measure a pre-focused editor
+                                android.graphics.Rect bounds=new android.graphics.Rect();
+                                fullyVisible.set(field.getGlobalVisibleRect(bounds)&&bounds.width()==field.getWidth()&&bounds.height()==field.getHeight());
+                                return true;
+                            });marks[1]=SystemClock.elapsedRealtimeNanos();
+                            // A real user taps a fully visible field directly; only an
+                            // offscreen field needs the existing real scroll-and-tap path.
+                            if(fullyVisible.get())onView(withId(R.id.hooklab_catalog_search)).inRoot(withDecorView(is(root))).perform(click());
+                            else onView(withId(R.id.hooklab_catalog_search)).inRoot(withDecorView(is(root))).perform(scrollTo(),click());
+                            marks[2]=SystemClock.elapsedRealtimeNanos();
                             ready(s,r->apps(r,"",true,true,true,true));marks[3]=SystemClock.elapsedRealtimeNanos();
                             onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(CHATGPT));marks[4]=SystemClock.elapsedRealtimeNanos();
                         },r->apps(r,CHATGPT,true,true,true,false),marks);

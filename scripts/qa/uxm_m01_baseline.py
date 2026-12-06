@@ -78,8 +78,8 @@ def binding(out, ident, env, app, test, before, after):
     require(all(re.fullmatch('[0-9a-f]{64}', h) for h in (app, test)), 'Invalid APK digests')
     observations = records(out, ident)
     from uxm_m01_legacy import FROZEN_BINDING_SHA
-    from uxm_m01_review import REVIEW_SHA, check_candidate
-    comparison = check_candidate(c.ROOT, observations)
+    from uxm_m01_review import REVIEW_SHA, candidate_comparison
+    comparison, _ = candidate_comparison(c.ROOT, observations)
     return {'schema': SCHEMA, 'identity': ident, 'environment': env, 'app_apk_sha256': app,
             'test_apk_sha256': test, 'display_before': before, 'display_after': after,
             'performance_sha256': c.sha(out / 'performance.json'), 'observations': observations,
@@ -112,6 +112,11 @@ def verify(out, ident, app, test):
     b = c.obj(out / 'binding.json')
     require(b == binding(out, ident, b['environment'], app, test, b['display_before'], b['display_after']),
             'M01 acquisition binding drift')
+    # Capture can retain a complete failed measurement so later independent
+    # acquisitions run. Verification must still fail on every over-budget sample.
+    from uxm_m01_review import check_candidate
+    observations = records(out, ident)
+    check_candidate(c.ROOT, observations)
     return b
 
 
