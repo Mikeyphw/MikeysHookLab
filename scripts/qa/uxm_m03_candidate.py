@@ -11,7 +11,9 @@ import native_smoke as n
 import uxm_calibration as c
 import uxm_full_calibration as full
 import uxm_m03_legacy as legacy
+import uxm_timing_policy as policy
 from qualification import git, require
+from uxm_candidate_failure import terminal_details
 from uxm_m01_baseline import apk_pair
 
 ACQUISITION='248a9a4167dc3e5b634e0c2102ce2f566d66b27e'
@@ -22,7 +24,7 @@ ARCHIVE_SHA='45b3999f00c6f8613d941a51c2de0b9093f4f5af99226c8b425d490d2b24a92c'
 MODULES=("chatgpt",)
 OPS=tuple(op for op in legacy.OPS if op.startswith("chatgpt-"))
 CONFLICT_OPS=tuple(op for op in legacy.CONFLICT_OPS if op.startswith("chatgpt-"))
-FILES=tuple(f'{phase}-{m}-{i}.json' for m in MODULES for i in range(1,4) for phase in ('stage','restore'))
+FILES=tuple(f'{phase}-{m}-{i}.json' for m in MODULES for i in range(1,policy.TRIALS+1) for phase in ('stage','restore'))
 
 def predecessor(root):
     folder=root/FROZEN
@@ -42,7 +44,7 @@ def records(out,ident,original):
     samples=dict(row['samples']);pids=[];revisions=[]
     for module in MODULES:
         timings=[]
-        for i in range(1,4):
+        for i in range(1,policy.TRIALS+1):
             stage=c.obj(out/f'stage-{module}-{i}.json');restore=c.obj(out/f'restore-{module}-{i}.json')
             expected={'source':ident['source_sha'],'module':module,'nonce':legacy.nonce(ident,module,i),'document_sha256':legacy.reference_digest(module),'editing':'quiet','before_state_sha256':row['before_state_sha256'],'after_state_sha256':row['before_state_sha256']}
             for record,extra in ((stage,{'pid','revision'}),(restore,{'previous_pid','restored_pid','revision','nanoseconds'})):
@@ -57,8 +59,8 @@ def records(out,ident,original):
     require(set(samples)==set(OPS)|set(CONFLICT_OPS)|{m+"-draft-process-death-restoration" for m in MODULES} and set(samples)<=set(caps)==set(baseline),'M03 timing roster drift')
     result={}
     for op,values in samples.items():
-        legacy.performance_proposal(values);cap=legacy.performance_proposal(baseline[op]);require(cap==caps[op],'M03 baseline cap drift')
-        result[op]={'max_ns':max(values),'cap_ns':cap,'pass':max(values)<=cap,'baseline':'predecessor' if op in legacy.OPS else 'neutral-reference'}
+        policy.validate_samples(values);cap=legacy.performance_proposal(baseline[op]);require(cap==caps[op],'M03 baseline cap drift')
+        result[op]={**policy.evaluate(values,cap),'baseline':'predecessor' if op in legacy.OPS else 'neutral-reference'}
     return result
 
 def binding(out,ident,env,app,test,before,after):
@@ -67,9 +69,9 @@ def binding(out,ident,env,app,test,before,after):
     require(before==after and set(before)=={'size','rotation_state','viewport'} and full.valid_rotation_state(before['rotation_state']),'M03 display restoration drift')
     v=before['viewport'];require(set(v)=={'source','hardware_accelerated','density','screen_px','insets_px','rotation'} and v['source']==ident['source_sha'] and v['hardware_accelerated'] is True and v['density']==2 and v['rotation']==0 and v['screen_px']==[env['width_px'],env['height_px']] and full.natural_size(v['screen_px'],v['rotation'])==(before['size'][1] or before['size'][0]),'M03 display witness drift')
     require(all(re.fullmatch('[0-9a-f]{64}',x) for x in (app,test)),'M03 APK digest drift')
-    return {'schema':'hooklab.uxm.m03-candidate-performance.v1','identity':ident,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'predecessor_binding_sha256':BINDING_SHA,'predecessor_archive_sha256':ARCHIVE_SHA,'file_sha256':{f:c.sha(out/f) for f in ('performance.json',*FILES)},'comparison':records(out,ident,original),'admission':False,'physical_framework_qualified':False}
+    return {'schema':'hooklab.uxm.m03-candidate-performance.v2','identity':ident,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'predecessor_binding_sha256':BINDING_SHA,'predecessor_archive_sha256':ARCHIVE_SHA,'file_sha256':{f:c.sha(out/f) for f in ('performance.json',*FILES)},'comparison':records(out,ident,original),'timing_policy':policy.POLICY,'admission':False,'physical_framework_qualified':False}
 
-M03_PHASES = frozenset({'M03_SETUP','M03_FAILED_READBACK','M03_USE_LATEST','M03_LIFECYCLE','M03_WRITE','M03_STAGE','M03_RESTORE'} | {f'M03_{kind}_{i}' for kind in ('MEASURE','CONFLICT') for i in range(1,4)})
+M03_PHASES = frozenset({'M03_SETUP','M03_FAILED_READBACK','M03_USE_LATEST','M03_LIFECYCLE','M03_WRITE','M03_STAGE','M03_RESTORE'} | {f'M03_{kind}_{i}' for kind in ('MEASURE','CONFLICT') for i in range(1,policy.TRIALS+1)})
 
 
 def acquire_instrumentation(out,ident,app,test,method,output,filename,args=()):
@@ -89,7 +91,7 @@ def acquire_instrumentation(out,ident,app,test,method,output,filename,args=()):
             match=re.fullmatch(r'INSTRUMENTATION_(STATUS_CODE|CODE): (-?\d{1,3})',line.strip())
             if match and len(codes)<32:codes.append([match[1],int(match[2])])
         checkpoint=None if reason=='CHECKPOINT_CLEAR_FAILED' else n.failure_checkpoint(ident['source_sha'],test_id,M03_PHASES)
-        report={'identity':ident,'method':test_id,'app_apk_sha256':app,'test_apk_sha256':test,'returncode':rc,'status':'FAILED_NOT_ADMISSION','reason':reason,'status_codes':codes,'cause_checkpoint':checkpoint}
+        report={'identity':ident,'method':test_id,'app_apk_sha256':app,'test_apk_sha256':test,'returncode':rc,'status':'FAILED_NOT_ADMISSION','reason':reason,'status_codes':codes,'cause_checkpoint':checkpoint, 'terminal_diagnostics':terminal_details(stdout,test_id,M03_PHASES,('com.mikeyphw.hooklab.qa.UxmPlatformCalibrationTest','com.mikeyphw.hooklab.packs.UxmM03ConfigurationFixture'))}
         c.write(out/'failure.json',report)
         print('UXM_M03_INSTRUMENTATION_FAILURE '+c.canonical(report).decode(),flush=True)
         raise ValueError('M03 candidate instrumentation '+reason+' '+method) from None
@@ -132,7 +134,7 @@ def capture(out):
             acquire_instrumentation(out,ident,app,test,method,output,filename,args)
         acquire('m03CandidatePerformance','m03-candidate-performance.json','performance.json')
         for module in MODULES:
-            for i in range(1,4):
+            for i in range(1,policy.TRIALS+1):
                 args=('-e','m03_module',module,'-e','m03_nonce',legacy.nonce(ident,module,i));name=f'stage-{module}-{i}.json'
                 acquire('m03CandidateDraftStage','m03-candidate-stage.json',name,args);stage=c.obj(out/name)
                 n.adb('shell','am','force-stop',n.PKG)

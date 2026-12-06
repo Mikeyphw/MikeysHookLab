@@ -18,7 +18,12 @@ class M01Baseline(unittest.TestCase):
     def observation(self):
         return {'source': IDENT['source_sha'], 'unit': 'nanoseconds', 'real_activity': True, 'scope': m.SCOPE,
                 'installed_state_unchanged': True, 'appearance_restored': True, 'before_state_sha256': APP,
-                'after_state_sha256': APP, 'samples': {x: [1, 2, 3] for x in c.M01_OPS}}
+                'after_state_sha256': APP, 'samples': {x: list(range(1,9)) for x in c.M01_OPS}}
+
+    def write_observation(self, out):
+        row=self.observation()
+        c.write(out/'performance.json',row)
+        c.write(out/'search-phases.json',{'schema':'hooklab.uxm.m01-search-phases.v2','source':IDENT['source_sha'],'unit':'nanoseconds','samples':[[0,0,x,0,0,0] for x in row['samples']['apps-search']]})
 
     def test_exact_roster_and_rejections(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -38,11 +43,11 @@ class M01Baseline(unittest.TestCase):
             'insets_px':[0,24,0,24], 'rotation':0}}
         env = {'width_px':780,'height_px':1688}
         with tempfile.TemporaryDirectory() as folder, patch.object(n,'validate_environment'), patch.object(m.full,'valid_rotation_state',return_value=True):
-            out = Path(folder); c.write(out/'performance.json', self.observation())
+            out = Path(folder); self.write_observation(out)
             expected = m.binding(out,IDENT,env,APP,TEST,display,display); c.write(out/'binding.json',expected)
             self.assertEqual(m.verify(out,IDENT,APP,TEST),expected)
-            self.assertEqual(expected['schema'], 'hooklab.uxm.m01-candidate-performance.v1')
-            self.assertEqual(expected['prospective_budget_comparison']['settings-open']['status'], 'WITHIN_MEASURED_PREDECESSOR_CAP')
+            self.assertEqual(expected['schema'], 'hooklab.uxm.m01-candidate-performance.v2')
+            self.assertEqual(expected['prospective_budget_comparison']['settings-open']['status'], 'WITHIN_STABILIZATION_BUDGET')
             self.assertEqual(expected['unmeasured_action_equivalence'], ['app-scope-confirm','module-configure-target'])
             for changed in ({**expected,'admission':True},{**expected,'budgets':{}},{**expected,'test_apk_sha256':APP},
                             {**expected,'schema':'hooklab.uxm.m01-legacy-baseline.v1'},
@@ -54,7 +59,7 @@ class M01Baseline(unittest.TestCase):
                             {**expected,'performance_sha256':TEST}):
                 c.write(out/'binding.json',changed)
                 with self.assertRaises(ValueError):m.verify(out,IDENT,APP,TEST)
-            c.write(out/'binding.json',expected);row=self.observation();row['samples']['apps-open']=[2,3,4];c.write(out/'performance.json',row)
+            c.write(out/'binding.json',expected);row=self.observation();row['samples']['apps-open']=[2,3,4,5,6,7,8,9];c.write(out/'performance.json',row)
             with self.assertRaises(ValueError):m.verify(out,IDENT,APP,TEST)
 
     def test_complete_overrun_capture_is_retained_but_never_qualified(self):
@@ -64,9 +69,9 @@ class M01Baseline(unittest.TestCase):
             'insets_px': [0, 24, 0, 24], 'rotation': 0}}
         env = {'width_px': 780, 'height_px': 1688}
         row = self.observation()
-        row['samples']['apps-search'] = [2_073_511_787, 666_738_041, 395_909_865]
-        row['samples']['apps-recreate'] = [378_850_425, 432_974_644, 167_072_826]
-        phases = {'schema': 'hooklab.uxm.m01-search-phases.v1', 'source': IDENT['source_sha'],
+        row['samples']['apps-search'] = [6_000_000_001]+[666_738_041]*7
+        row['samples']['apps-recreate'] = [378_850_425]*7+[800_000_001]
+        phases = {'schema': 'hooklab.uxm.m01-search-phases.v2', 'source': IDENT['source_sha'],
                   'unit': 'nanoseconds', 'samples': [[0, 0, x, 0, 0, 0] for x in row['samples']['apps-search']]}
         with (tempfile.TemporaryDirectory() as folder, patch.object(n, 'guard'),
               patch.object(n, 'expected_identity', return_value=IDENT), patch.object(n, 'environment', return_value=env),
@@ -79,12 +84,12 @@ class M01Baseline(unittest.TestCase):
             b = c.obj(out / 'binding.json')
             self.assertFalse(b['admission'])
             comparisons = b['prospective_budget_comparison']
-            self.assertEqual(comparisons['apps-search']['status'], 'EXCEEDS_MEASURED_FAMILY_CAP')
+            self.assertEqual(comparisons['apps-search']['status'], 'EXCEEDS_STABILIZATION_BUDGET')
             self.assertEqual(comparisons['apps-search']['cap_ns'], 1_000_000_000)
             self.assertEqual(comparisons['apps-recreate']['cap_ns'], 400_000_000)
             with self.assertRaisesRegex(ValueError, 'apps-search exceeds.*apps-recreate exceeds'):
                 m.verify(out, IDENT, APP, TEST)
-            b['prospective_budget_comparison']['apps-search']['status'] = 'WITHIN_MEASURED_FAMILY_CAP'
+            b['prospective_budget_comparison']['apps-search']['status'] = 'WITHIN_STABILIZATION_BUDGET'
             c.write(out / 'binding.json', b)
             with self.assertRaisesRegex(ValueError, 'binding drift'):
                 m.verify(out, IDENT, APP, TEST)
@@ -126,7 +131,7 @@ class M01Baseline(unittest.TestCase):
                              'screen_px':[780,1688],'insets_px':[0,24,0,24],'rotation':0}}
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder); out=root/'out'; baseline=root/'baseline';out.mkdir();baseline.mkdir()
-            c.write(out/'performance.json',self.observation());c.write(out/'binding.json',m.binding(out,IDENT,env,APP,TEST,display,display))
+            self.write_observation(out);c.write(out/'binding.json',m.binding(out,IDENT,env,APP,TEST,display,display))
             c.write(baseline/'environment.json',env); receipt={**IDENT,'status':'BASELINE_PASS_NOT_VISUAL_APPROVAL',
                 'app_apk_sha256':APP,'android_test_apk_sha256':TEST,'environment_sha256':c.sha(baseline/'environment.json')}
             c.write(baseline/'receipt.json',receipt);self.assertEqual(m.verify_with_baseline(out,baseline,IDENT)['scope'],m.SCOPE)
@@ -153,7 +158,7 @@ class M01Baseline(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.object(n,'clear_failure_checkpoint'), patch.object(n,'failure_checkpoint') as query, patch.object(c.subprocess,'run',return_value=subprocess.CompletedProcess([],0,terminal,'')) as child:
             c.instrument(method,Path(folder),IDENT,APP,TEST)
             self.assertIn(name,child.call_args.args[0]); query.assert_not_called()
-        self.assertEqual(len(c.M01_PHASES),65)
+        self.assertEqual(len(c.M01_PHASES),170)
         self.assertIn('M01_3_SETTINGS_BACK_FRAME',c.M01_PHASES)
         java=c.ROOT/'app/src/androidTest/java/com/mikeyphw/hooklab/qa'
         evidence=(java/'QaFailureEvidence.java').read_text()

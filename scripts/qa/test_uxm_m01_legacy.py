@@ -1,14 +1,12 @@
 """Exact predecessor derivation and rejection controls; no synthetic native PASS."""
-import copy
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import uxm_m01_legacy as m
-import uxm_m01_baseline as candidate_module
 import uxm_calibration as c
-import native_smoke as n
+import uxm_m01_baseline as candidate_module
+import uxm_m01_legacy as m
 from qualification import git
 
 
@@ -47,7 +45,7 @@ class LegacySettingsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             candidate=Path(temp);c.write(candidate/'binding.json',{'test_fixture':True})
             new={'environment':env,'display_before':{**display,'viewport':{**display['viewport'],'source':ident['source_sha']}},
-                 'observations':{op:{'samples':[200_000_000]*3} for op in m.OPS}}
+                 'observations':{op:{'samples':[200_000_000]*8} for op in m.OPS}}
             with patch.object(candidate_module,'verify_with_baseline',return_value=new):
                 result=m.compare(c.ROOT,out,candidate,Path(temp),ident)
                 self.assertFalse(result['admission']);self.assertEqual(set(result['results']),set(m.OPS))
@@ -56,12 +54,12 @@ class LegacySettingsTests(unittest.TestCase):
                 self.assertEqual(result['legacy_binding_sha256'],m.FROZEN_BINDING_SHA)
                 self.assertEqual(result['acquisition_archive_sha256'],m.ACQUISITION_ARCHIVE_SHA)
                 with self.assertRaisesRegex(ValueError,'Only the frozen'):m.compare(c.ROOT,candidate,candidate,Path(temp),ident)
-                new['observations']['settings-open']['samples']=[1_400_000_001]*3
+                new['observations']['settings-open']['samples']=[1_700_000_001]*8
                 with self.assertRaisesRegex(ValueError,'exceeds independent'):m.compare(c.ROOT,out,candidate,Path(temp),ident)
-                new['observations']['settings-open']['samples']=[1_400_000_000]*3
-                new['observations']['settings-back']['samples']=[500_000_001]*3
+                new['observations']['settings-open']['samples']=[1_400_000_000]*7+[2_800_000_000]
+                new['observations']['settings-back']['samples']=[500_000_000]*7+[1_000_000_001]
                 with self.assertRaisesRegex(ValueError,'exceeds independent'):m.compare(c.ROOT,out,candidate,Path(temp),ident)
-                new['observations']['settings-back']['samples']=[500_000_000]*3
+                new['observations']['settings-back']['samples']=[500_000_000]*7+[724_209_425]
                 m.compare(c.ROOT,out,candidate,Path(temp),ident)
                 new['environment']={**env,'fingerprint':'other'}
                 with self.assertRaisesRegex(ValueError,'renderer drift'):m.compare(c.ROOT,out,candidate,Path(temp),ident)

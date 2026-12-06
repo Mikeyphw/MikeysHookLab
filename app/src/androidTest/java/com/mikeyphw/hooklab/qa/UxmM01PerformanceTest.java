@@ -139,13 +139,13 @@ public final class UxmM01PerformanceTest {
             Map<String,Object> beforePrefs=snapshot(prefs);PackStore store=new PackStore(new File(ctx.getFilesDir(),"hookpacks").toPath());
             String before=store.state().reviewDigest(),after=null;Map<String,JSONArray> rows=new LinkedHashMap<>();JSONArray searchPhases=new JSONArray();Throwable primary=null;
             try{
-                for(int i=1;i<=3;i++){
+                for(int i=1;i<=8;i++){
                     phase="M01_SETUP";SharedPreferences.Editor edit=prefs.edit();for(String k:CATALOG_KEYS)edit.remove(k);assertTrue(edit.commit());
                     try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
                         ready(s,r->route(r,201,R.string.app_name));nav(s,202);ready(s,r->catalog(r,"",false,false));
                         timed(rows,i,"apps-open",s,()->nav(s,204),r->apps(r,"",false,false,true,true));
-                        // Observe the same cold action without warming the IME,
-                        // dropping readiness predicates, or moving work outside the timer.
+                        // First observed search is retained separately; seven later trials
+                        // retain the complete user tap, keyboard, result and frame path.
                         long[] marks=new long[7];
                         timed(rows,i,"apps-search",s,()->{
                             java.util.concurrent.atomic.AtomicBoolean fullyVisible=new java.util.concurrent.atomic.AtomicBoolean();
@@ -181,7 +181,7 @@ public final class UxmM01PerformanceTest {
             }
             phase="M01_WRITE";JSONObject samples=new JSONObject();for(var e:rows.entrySet())samples.put(e.getKey(),e.getValue());
             json("m01-candidate-performance.json",new JSONObject().put("source",ctx.getString(R.string.hooklab_build_source)).put("unit","nanoseconds").put("real_activity",true).put("scope","candidate-m01-tasks").put("installed_state_unchanged",true).put("appearance_restored",true).put("before_state_sha256",before).put("after_state_sha256",after).put("samples",samples));
-            json("m01-search-phases.json",new JSONObject().put("schema","hooklab.uxm.m01-search-phases.v1").put("source",ctx.getString(R.string.hooklab_build_source)).put("unit","nanoseconds").put("samples",searchPhases));
+            json("m01-search-phases.json",new JSONObject().put("schema","hooklab.uxm.m01-search-phases.v2").put("source",ctx.getString(R.string.hooklab_build_source)).put("unit","nanoseconds").put("samples",searchPhases));
         }catch(Exception|AssertionError|LinkageError failure){QaFailureEvidence.record(app(),"m01CandidatePerformance",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
     }
 }

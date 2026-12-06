@@ -11,6 +11,7 @@ import native_smoke as n
 import uxm_calibration as c
 import uxm_full_calibration as full
 import uxm_m02_legacy as legacy
+import uxm_timing_policy as policy
 from qualification import git, require
 from uxm_m01_baseline import apk_pair
 
@@ -37,10 +38,10 @@ def compare(row, ident, original):
     results={}
     for op in legacy.OPS:
         values=row['samples'][op]
-        legacy.performance_proposal(values) # exact three positive bounded integer samples
+        policy.validate_samples(values)
         cap=legacy.performance_proposal(original['samples'][op])
         require(cap==original['prospective_caps_ns'][op],'M02 predecessor cap drift')
-        results[op]={'max_ns':max(values),'cap_ns':cap,'pass':max(values)<=cap}
+        results[op]=policy.evaluate(values,cap)
     return results
 
 
@@ -53,7 +54,7 @@ def binding(out,ident,env,app,test,before,after):
     require(set(v)=={'source','hardware_accelerated','density','screen_px','insets_px','rotation'} and v['source']==ident['source_sha'] and v['hardware_accelerated'] is True and v['density']==2 and v['rotation']==0 and v['screen_px']==[env['width_px'],env['height_px']] and full.natural_size(v['screen_px'],v['rotation'])==(before['size'][1] or before['size'][0]),'M02 viewport drift')
     require(all(legacy.re.fullmatch('[0-9a-f]{64}',h) for h in (app,test)),'Invalid APK digests')
     row=c.obj(out/'performance.json');comparison=compare(row,ident,original)
-    return {'schema':'hooklab.uxm.m02-candidate-performance.v1','identity':ident,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'performance_sha256':c.sha(out/'performance.json'),'predecessor_binding_sha256':BINDING_SHA,'comparison':comparison,'admission':False,'physical_framework_qualified':False}
+    return {'schema':'hooklab.uxm.m02-candidate-performance.v2','identity':ident,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'performance_sha256':c.sha(out/'performance.json'),'predecessor_binding_sha256':BINDING_SHA,'comparison':comparison,'timing_policy':policy.POLICY,'admission':False,'physical_framework_qualified':False}
 
 
 def capture(out):

@@ -16,9 +16,9 @@ UI = ROOT / 'app/src/main/java/com/mikeyphw/hooklab/ui'
 class Hf09Tests(unittest.TestCase):
     def test_search_diagnostics_exact_source_roster_and_sums(self):
         ident = {'source_sha': 'a'*40}
-        values = [[10, 20, 30, 40, 50, 60], [1, 2, 3, 4, 5, 6], [0, 2, 3, 4, 5, 6]]
+        values = [[10, 20, 30, 40, 50, 60], [1, 2, 3, 4, 5, 6], [0, 2, 3, 4, 5, 6]] + [[1, 2, 3, 4, 5, 6] for _ in range(5)]
         observations = {'apps-search': {'samples': [sum(x) for x in values]}}
-        row = {'schema': 'hooklab.uxm.m01-search-phases.v1', 'source': ident['source_sha'],
+        row = {'schema': 'hooklab.uxm.m01-search-phases.v2', 'source': ident['source_sha'],
                'unit': 'nanoseconds', 'samples': values}
         def encode(obj):
             return json.dumps(obj).encode()
@@ -50,7 +50,7 @@ class Hf09Tests(unittest.TestCase):
                      'r->apps(r,CHATGPT,true,true,true,false)'):
             self.assertGreater(search.index(item), previous); previous = search.index(item)
         self.assertNotIn('showSoftInput', search)
-        self.assertIn('check_candidate(c.ROOT, observations)', (ROOT/'scripts/qa/uxm_m01_baseline.py').read_text())
+        self.assertIn('check_stabilization_candidate(c.ROOT, observations)', (ROOT/'scripts/qa/uxm_m01_baseline.py').read_text())
 
     def test_real_search_and_icon_lifecycle_ownership(self):
         main = (UI/'MainActivity.java').read_text()

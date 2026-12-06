@@ -143,7 +143,7 @@ public final class UxmM05RemainingCandidateTest {
             assertEquals(3,app.diagnostics().importStream(new ByteArrayInputStream(fixture),"LSPOSED_MODULE").accepted);
             PackStore store=new PackStore(APP.getFilesDir().toPath().resolve("hookpacks"));assertNull(store.state().key());
             String before=digest(app,store);
-            for(int i=0;i<3;i++)try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+            for(int i=0;i<7;i++)try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
                 diagnostics(s,app);settings(s);assertEquals(before,digest(app,store));
             }
             String after=digest(app,store);assertEquals(before,after);
@@ -152,6 +152,6 @@ public final class UxmM05RemainingCandidateTest {
                 .put("scope","candidate-m05-offline-disposable").put("fixture_sha256",HookPack.digest(fixture))
                 .put("before_state_sha256",before).put("after_state_sha256",after)
                 .put("real_activity",true).put("framework_disconnected",true).put("privileged_actions_cancelled",true).put("samples",samples));
-        }catch(Exception|AssertionError failure){throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
+        }catch(Exception|AssertionError|LinkageError failure){QaFailureEvidence.record(APP,"candidateRemainingPerformance",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
     }
 }

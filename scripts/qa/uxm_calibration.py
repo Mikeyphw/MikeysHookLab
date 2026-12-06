@@ -140,7 +140,7 @@ WORKSPACE_PHASES = frozenset(('WORKSPACE_SETUP','WORKSPACE_WRITE', *(f'WORKSPACE
 
 
 M01_OPS = ('apps-open', 'apps-search', 'apps-empty', 'apps-clear', 'apps-recreate', 'settings-open', 'settings-back')
-M01_PHASES = frozenset(('M01_SETUP','M01_WRITE', *(f'M01_{i}_{op.replace("-","_").upper()}_{step}' for i in range(1,4) for op in M01_OPS for step in ('ACTION','READY','FRAME'))))
+M01_PHASES = frozenset(('M01_SETUP','M01_WRITE', *(f'M01_{i}_{op.replace("-","_").upper()}_{step}' for i in range(1,9) for op in M01_OPS for step in ('ACTION','READY','FRAME'))))
 M01_TEST = 'com.mikeyphw.hooklab.qa.UxmM01PerformanceTest#'
 
 
@@ -153,7 +153,7 @@ def instrument(method, out, ident, app_hash, test_hash):
     name=(M01_TEST if method=='m01CandidatePerformance' else TEST)+method;output='';rc=None;reason='CHECKPOINT_CLEAR_FAILED'
     try:
         n.clear_failure_checkpoint();reason='TRANSPORT_FAILED'
-        result=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',name,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],check=False,capture_output=True,text=True,timeout=300)
+        result=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',name,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],check=False,capture_output=True,text=True,timeout=600 if method in ('m01CandidatePerformance','m02CandidatePerformance') else 300)
         rc=result.returncode;output=result.stdout
         require(rc==0,'Calibration instrumentation transport failed');reason='TEST_FAILED'
         n.parse_instrumentation(output,name)

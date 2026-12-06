@@ -74,7 +74,7 @@ public final class UxmM03ConfigurationFixture {
         androidx.test.espresso.Espresso.onData(org.hamcrest.Matchers.is((Object)option)).perform(androidx.test.espresso.action.ViewActions.click());
     }
     private static void m03Selected(int label,String expected){androidx.test.espresso.Espresso.onView(m03Spinner(label)).check((v,err)->{if(err!=null)throw err;assertEquals(expected,((android.widget.Spinner)v).getSelectedItem());});}
-    private static void m03Dialog(int button){androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText(button)).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(androidx.test.espresso.action.ViewActions.click());}
+    private static void m03Dialog(int button){androidx.test.espresso.Espresso.onView(org.hamcrest.Matchers.allOf(m03Button(button),androidx.test.espresso.matcher.ViewMatchers.isDisplayed(),androidx.test.espresso.matcher.ViewMatchers.isEnabled())).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(androidx.test.espresso.action.ViewActions.click());}
     private static long m03Sample(java.util.Map<String,org.json.JSONArray> samples,String key,long start){long elapsed=android.os.SystemClock.elapsedRealtimeNanos()-start;assertTrue(elapsed>0);samples.computeIfAbsent(key,k->new org.json.JSONArray()).put(elapsed);return elapsed;}
     private static View m03Find(View view,int label,boolean spinner){
         if(spinner&&view instanceof android.widget.Spinner&&view.getResources().getText(label).toString().contentEquals(view.getContentDescription()==null?"":view.getContentDescription()))return view;

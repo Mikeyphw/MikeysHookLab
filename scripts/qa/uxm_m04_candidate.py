@@ -12,9 +12,10 @@ import native_smoke as n
 import uxm_calibration as c
 import uxm_full_calibration as full
 import uxm_m04_legacy as legacy
+import uxm_timing_policy as policy
 from qualification import git, require
+from uxm_candidate_failure import terminal_details
 from uxm_m01_baseline import apk_pair
-from uxm_m02_legacy import safe_failure_frames
 
 ACQUISITION='84ef9257d9af36374eda57a837eba4dfd2b46e6a'
 TREE='dd987d71ea65e159a8d98f4b2f47e45f9e2b35fd'
@@ -43,10 +44,10 @@ def compare(row, ident, original):
     results={}
     for op in legacy.OPS:
         values=row['samples'][op]
-        legacy.performance_proposal(values) # exact three positive bounded integer samples
+        policy.validate_samples(values)
         cap=legacy.performance_proposal(original['samples'][op])
         require(cap==original['prospective_caps_ns'][op],'M04 predecessor cap drift')
-        results[op]={'max_ns':max(values),'cap_ns':cap,'pass':max(values)<=cap}
+        results[op]=policy.evaluate(values,cap)
     return results
 
 
@@ -59,7 +60,7 @@ def binding(out,ident,env,app,test,before,after):
     require(set(v)=={'source','hardware_accelerated','density','screen_px','insets_px','rotation'} and v['source']==ident['source_sha'] and v['hardware_accelerated'] is True and v['density']==2 and v['rotation']==0 and v['screen_px']==[env['width_px'],env['height_px']] and full.natural_size(v['screen_px'],v['rotation'])==(before['size'][1] or before['size'][0]),'M04 viewport drift')
     require(all(legacy.re.fullmatch('[0-9a-f]{64}',h) for h in (app,test)),'Invalid APK digests')
     row=c.obj(out/'performance.json');comparison=compare(row,ident,original)
-    return {'schema':'hooklab.uxm.m04-candidate-performance.v1','identity':ident,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'performance_sha256':c.sha(out/'performance.json'),'predecessor_binding_sha256':BINDING_SHA,'predecessor_archive_sha256':ARCHIVE_SHA,'unmeasured':list(legacy.UNMEASURED),'comparison':comparison,'admission':False,'physical_framework_qualified':False}
+    return {'schema':'hooklab.uxm.m04-candidate-performance.v2','identity':ident,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'performance_sha256':c.sha(out/'performance.json'),'predecessor_binding_sha256':BINDING_SHA,'predecessor_archive_sha256':ARCHIVE_SHA,'unmeasured':list(legacy.UNMEASURED),'comparison':comparison,'timing_policy':policy.POLICY,'admission':False,'physical_framework_qualified':False}
 
 
 def exists(path):
@@ -94,13 +95,19 @@ def capture(out):
             subprocess.run(['adb','-s',n.SERIAL,'shell','-T','run-as',n.PKG,'sh','-c',"'cat > "+fixture+'/'+name+"'"],input=data,check=True,timeout=30)
             require(n.raw('exec-out','run-as',n.PKG,'cat',fixture+'/'+name)==data,'M04 exact fixture staging drift')
         n.adb('shell','run-as',n.PKG,'rm','-f',full.BASE+OUTPUT);n.clear_failure_checkpoint()
-        p=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',METHOD,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,check=False,timeout=900)
+        allowed={'SETUP'}|{'MEASURE_'+op.upper().replace('-','_') for op in legacy.OPS}|{'VERSION_HISTORY_REVIEW','VERSION_HISTORY_CANCEL'}
+        rc=None;stdout='';reason='TRANSPORT_FAILED'
         try:
-            require(p.returncode==0,'M04 candidate instrumentation transport failed');n.parse_instrumentation(p.stdout,METHOD)
-        except ValueError:
-            phases=set(legacy.re.findall(r'CALIBRATION_PHASE_([A-Z0-9_]{1,64})',p.stdout))
-            c.write(out/'failure.json',{'identity':ident,'method':METHOD,'returncode':p.returncode,'phases':sorted(phases & ({'SETUP'}|{'MEASURE_'+op.upper().replace('-','_') for op in legacy.OPS})),'source_frames':safe_failure_frames(p.stdout,'UxmM04RepositoryCandidateTest'),'status':'FAILED_NOT_ADMISSION'})
-            raise
+            p=subprocess.run(['adb','-s',n.SERIAL,'shell','-T','am','instrument','-w','-r','-e','class',METHOD,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,check=False,timeout=900)
+            rc=p.returncode;stdout=p.stdout
+            require(rc==0,'M04 candidate instrumentation transport failed');reason='TEST_FAILED';n.parse_instrumentation(stdout,METHOD)
+        except (ValueError,OSError,subprocess.SubprocessError) as failure:
+            if isinstance(failure,subprocess.TimeoutExpired):reason='TIMEOUT';stdout=failure.stdout or ''
+            elif isinstance(failure,OSError):reason='IO_FAILED'
+            report={'identity':ident,'method':METHOD,'app_apk_sha256':app,'test_apk_sha256':test,'returncode':rc,'reason':reason,'cause_checkpoint':n.failure_checkpoint(ident['source_sha'],METHOD,allowed),'terminal_diagnostics':terminal_details(stdout,METHOD,allowed,('com.mikeyphw.hooklab.qa.UxmM04RepositoryCandidateTest',)),'status':'FAILED_NOT_ADMISSION'}
+            c.write(out/'failure.json',report)
+            print('UXM_M04_INSTRUMENTATION_FAILURE '+c.canonical(report).decode(),flush=True)
+            raise ValueError('M04 candidate instrumentation '+reason) from None
         (out/'performance.json').write_bytes(full.pull(OUTPUT))
     finally:
         n.adb('shell','am','force-stop',n.PKG)

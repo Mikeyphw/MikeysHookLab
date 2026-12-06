@@ -52,7 +52,12 @@ public final class UxmM04RepositoryCandidateTest {
     private static void tagged(String tag){onView(withTagValue(is((Object)tag))).perform(scrollTo(),click());}
     private static void dialogEdit(int id,String value){onView(withHint(id)).perform(replaceText(value),closeSoftKeyboard());}
     private static Matcher<View> prompt(int id){return withText(containsString(APP.getString(id)));}
-    private static void dialog(int id){onView(button(id)).perform(click());}
+    private static void dialog(int id){
+        Matcher<View> control=allOf(button(id),isDisplayed(),isEnabled());
+        if(id==android.R.string.cancel)control=allOf(control,withId(android.R.id.button2));
+        else if(id==android.R.string.ok)control=allOf(control,withId(android.R.id.button1));
+        onView(control).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(click());
+    }
     private static void edit(int id,String value){onView(withHint(id)).perform(scrollTo(),replaceText(value),closeSoftKeyboard());}
     private static void absent(Matcher<View> target){onView(target).check(doesNotExist());}
     private static void waitReady(Matcher<View> target,boolean scroll) throws Exception {
@@ -217,7 +222,7 @@ public final class UxmM04RepositoryCandidateTest {
             String current=APP.getString(R.string.mod03_selected_version,"1.2.0")+" · personal";
             String previous=APP.getString(R.string.mod03_selected_version,"1.1.0")+" · personal";
             measure("about-open",()->onView(about).perform(scrollTo(),click()),currentArchive(current),true);
-            tap(R.string.uxm04_version_history);onView(withText(allOf(containsString(next),containsString(old)))).check(matches(isDisplayed()));dialog(android.R.string.cancel);
+            phase="VERSION_HISTORY_REVIEW";tap(R.string.uxm04_version_history);onView(withText(allOf(containsString(next),containsString(old)))).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).check(matches(isDisplayed()));phase="VERSION_HISTORY_CANCEL";dialog(android.R.string.cancel);unchanged(store,before);
             measure("rollback-review",()->{tap(R.string.uxm04_version_history);dialog(R.string.pack_rollback);},prompt(R.string.pack_rollback_prompt),false);dialog(android.R.string.cancel);unchanged(store,before);
             tap(R.string.uxm04_version_history);dialog(R.string.pack_rollback);measure("rollback-confirm",()->dialog(android.R.string.ok),currentArchive(previous),true);
             assertEquals(old,store.catalog().current.get("chatgpt").archiveSha256);
@@ -285,9 +290,9 @@ public final class UxmM04RepositoryCandidateTest {
             store.trust(key,fp,"personal");store.installBatch(Map.of(a.archiveSha256,old),store.state().reviewDigest());store.installBatch(Map.of(b.archiveSha256,next),store.state().reviewDigest());
             Path cache=files.resolve("repository-cache");Path cachePath=writeCache(cache,key,encoded);var entry=new GithubRepository.Cache(cache).read(DistributionIndex.OFFICIAL,key);assertNotNull(entry);assertFalse(entry.online);
             String before=store.state().reviewDigest();unchanged(store,before);
-            for(int i=0;i<3;i++){repository(store,before,fp);workspace(store,before,a.archiveSha256,b.archiveSha256,fp);cacheNegative(cachePath,store,before);unchanged(store,before);}
+            for(int i=0;i<7;i++){repository(store,before,fp);workspace(store,before,a.archiveSha256,b.archiveSha256,fp);cacheNegative(cachePath,store,before);unchanged(store,before);}
             assertEquals(appearanceBefore,appearance.getAll());assertEquals(choicesBefore,choices.getAll());
             UxmPlatformCalibrationTest.json("m04-candidate-repository-performance.json",new JSONObject().put("source",APP.getString(R.string.hooklab_build_source)).put("unit","nanoseconds").put("real_activity",true).put("scope","candidate-m04-offline-disposable").put("before_state_sha256",before).put("after_state_sha256",store.state().reviewDigest()).put("appearance_unchanged",true).put("distribution_choices_unchanged",true).put("credential_cleared_on_stop",true).put("framework_disconnected",true).put("fixture_sha256",new JSONObject().put("publisher.der",HookPack.digest(key)).put("installed.hookpack",HookPack.digest(old)).put("candidate.hookpack",HookPack.digest(next)).put("index.json",HookPack.digest(encoded))).put("samples",samples));
-        }catch(Exception|AssertionError e){QaFailureEvidence.record(APP,"candidateRepositoryPerformance",phase,e);throw new AssertionError("CALIBRATION_PHASE_"+phase,e);}
+        }catch(Exception|AssertionError|LinkageError e){QaFailureEvidence.record(APP,"candidateRepositoryPerformance",phase,e);throw new AssertionError("CALIBRATION_PHASE_"+phase,e);}
     }
 }

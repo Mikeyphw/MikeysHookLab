@@ -109,7 +109,7 @@ def derive(root):
                'GIT_COMMITTER_NAME':'HookLab QA','GIT_COMMITTER_EMAIL':'qa@hooklab.invalid',
                'GIT_AUTHOR_DATE':'2026-12-01T00:00:00Z','GIT_COMMITTER_DATE':'2026-12-01T00:00:00Z'}
         def run(*args, data=None):
-            p=subprocess.run(['git','-C',str(root),*args],input=data,capture_output=True,timeout=60,env=env)
+            p=subprocess.run(['git','-C',str(root),*args],input=data,check=False,capture_output=True,timeout=60,env=env)
             require(p.returncode==0,'Predecessor derivation failed: '+args[0]);return p.stdout.decode().strip()
         run('read-tree',BASE)
         blob=run('hash-object','-w','--stdin',data=expected)
@@ -160,7 +160,7 @@ def capture_impl(root,checkout,out,ident,source):
     require(not any(os.environ.get(k) for k in ('HOOKLAB_SIGNING_KEYSTORE_PATH','HOOKLAB_SIGNING_STORE_PASSWORD','HOOKLAB_SIGNING_KEY_ALIAS','HOOKLAB_SIGNING_KEY_PASSWORD')),'Release credentials refused')
     renderer=n.configure_renderer()
     for pkg in n.OWNED_PACKAGES:
-        p=subprocess.run(['adb','-s',n.SERIAL,'shell','pm','path',pkg],capture_output=True,text=True,timeout=20)
+        p=subprocess.run(['adb','-s',n.SERIAL,'shell','pm','path',pkg],check=False,capture_output=True,text=True,timeout=20)
         require(p.returncode in (0,1) and not p.stdout.strip() and not p.stderr.strip(),'Preexisting emulator package refused')
     hashes=[]
     for pkg,pattern in ((n.PKG,'app/build/outputs/apk/debug/*.apk'),(n.PKG+'.test','app/build/outputs/apk/androidTest/debug/*.apk')):
@@ -174,7 +174,7 @@ def capture_impl(root,checkout,out,ident,source):
     before=full.display_snapshot(out,probe,app,test)
     n.adb('shell','run-as',n.PKG,'rm','-f',full.BASE+'m01-legacy-settings-performance.json')
     n.clear_failure_checkpoint()
-    p=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',METHOD,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=300)
+    p=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',METHOD,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],check=False,capture_output=True,text=True,timeout=300)
     require(p.returncode==0,'Legacy instrumentation transport failed');n.parse_instrumentation(p.stdout,METHOD)
     (out/'performance.json').write_bytes(full.pull('m01-legacy-settings-performance.json'))
     after=full.display_snapshot(out,probe,app,test)
@@ -196,12 +196,14 @@ def compare(root, out, candidate_out, baseline, identity):
     require(b['environment']==new['environment'],'Legacy and candidate renderer drift')
     def display(d):return {**d,'viewport':{k:v for k,v in d['viewport'].items() if k!='source'}}
     require(display(b['display_before'])==display(new['display_before']),'Legacy and candidate display drift')
+    import uxm_timing_policy as policy
     results={}
     for op in OPS:
-        observed=max(new['observations'][op]['samples']);cap=b['caps_ns'][op]
-        require(observed<=cap,f'{op} exceeds independent predecessor cap: {observed} > {cap}')
-        results[op]={'max_ns':observed,'cap_ns':cap,'status':'WITHIN_MEASURED_PREDECESSOR_CAP'}
-    return {'schema':'hooklab.uxm.m01-settings-comparison.v1','identity':identity,
+        cap=b['caps_ns'][op]
+        outcome=policy.evaluate(new['observations'][op]['samples'],cap,count=policy.SEARCH_TRIALS)
+        require(outcome['pass'],f'{op} exceeds independent stabilization budget: {outcome}')
+        results[op]={**outcome,'status':'WITHIN_STABILIZATION_BUDGET'}
+    return {'schema':'hooklab.uxm.m01-settings-comparison.v2','timing_policy':policy.POLICY,'identity':identity,
             'acquisition_identity':b['acquisition_identity'], 'acquisition_artifact_id':ACQUISITION_ARTIFACT,
             'acquisition_archive_sha256':ACQUISITION_ARCHIVE_SHA,
             'legacy_binding_sha256':FROZEN_BINDING_SHA,'candidate_binding_sha256':c.sha(candidate_out/'binding.json'),

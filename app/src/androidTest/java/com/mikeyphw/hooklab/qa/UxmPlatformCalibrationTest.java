@@ -329,7 +329,7 @@ public final class UxmPlatformCalibrationTest {
     @Test public void m03CandidatePerformance()throws Exception{
         try{
         phase="M03_SETUP";guard();Context ctx=app();PackStore store=new PackStore(new File(ctx.getFilesDir(),"hookpacks").toPath());String before=store.state().reviewDigest();Map<String,?> appearance=new LinkedHashMap<>(ctx.getSharedPreferences("appearance",Context.MODE_PRIVATE).getAll());Map<String,JSONArray> data=new LinkedHashMap<>();
-        for(String module:new String[]{"chatgpt"}){phase="M03_FAILED_READBACK";com.mikeyphw.hooklab.packs.UxmM03ConfigurationFixture.failedReadback(module);phase="M03_USE_LATEST";com.mikeyphw.hooklab.packs.UxmM03ConfigurationFixture.useLatest(module);phase="M03_LIFECYCLE";com.mikeyphw.hooklab.packs.UxmM03ConfigurationFixture.lifecycle(module);for(int i=0;i<3;i++){phase="M03_MEASURE_"+(i+1);com.mikeyphw.hooklab.packs.UxmM03ConfigurationFixture.measure(module,data);phase="M03_CONFLICT_"+(i+1);com.mikeyphw.hooklab.packs.UxmM03ConfigurationFixture.conflict(module,data);}}
+        for(String module:new String[]{"chatgpt"}){phase="M03_FAILED_READBACK";com.mikeyphw.hooklab.packs.UxmM03ConfigurationFixture.failedReadback(module);phase="M03_USE_LATEST";com.mikeyphw.hooklab.packs.UxmM03ConfigurationFixture.useLatest(module);phase="M03_LIFECYCLE";com.mikeyphw.hooklab.packs.UxmM03ConfigurationFixture.lifecycle(module);for(int i=0;i<7;i++){phase="M03_MEASURE_"+(i+1);com.mikeyphw.hooklab.packs.UxmM03ConfigurationFixture.measure(module,data);phase="M03_CONFLICT_"+(i+1);com.mikeyphw.hooklab.packs.UxmM03ConfigurationFixture.conflict(module,data);}}
         phase="M03_WRITE";assertEquals(appearance,ctx.getSharedPreferences("appearance",Context.MODE_PRIVATE).getAll());assertEquals(before,store.state().reviewDigest());guard();JSONObject samples=new JSONObject();for(var e:data.entrySet())samples.put(e.getKey(),e.getValue());json("m03-candidate-performance.json",new JSONObject().put("source",ctx.getString(R.string.hooklab_build_source)).put("unit","nanoseconds").put("real_activity",true).put("scope","candidate-m03-synthetic-service").put("synthetic_framework_only",true).put("independent_fixture_server_readback",true).put("cancel_no_write",true).put("installed_state_unchanged",true).put("appearance_unchanged",true).put("before_state_sha256",before).put("after_state_sha256",store.state().reviewDigest()).put("samples",samples));
         }catch(Exception|AssertionError|LinkageError failure){QaFailureEvidence.record(app(),"m03CandidatePerformance",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
     }
@@ -468,7 +468,7 @@ public final class UxmPlatformCalibrationTest {
             Map<String,?> original=new LinkedHashMap<>(prefs.getAll());PackStore store=new PackStore(new File(ctx.getFilesDir(),"hookpacks").toPath());
             String before=store.state().reviewDigest();Map<String,JSONArray> data=new LinkedHashMap<>();Throwable primary=null;
             try{
-                for(int i=1;i<=3;i++){
+                for(int i=1;i<=7;i++){
                     phase="M02_CATALOG_SETUP";assertTrue(prefs.edit().remove("catalog.view").remove("catalog.search").remove("catalog.scroll").remove("catalog.expanded.group").remove("catalog.expanded.app").remove("catalog.search.collapsed").commit());
                     try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
                         ready(s,r->route(r,201,R.string.app_name));nav(s,202);ready(s,r->catalog(r,"",false,false));

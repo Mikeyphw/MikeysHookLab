@@ -184,7 +184,7 @@ public final class FrameworkFixtureTest {
         FakePort port=new FakePort(app,"m02-timing");FixtureEnvironment env=new FixtureEnvironment(app,port);
         Throwable primary=null;
         try(AutoCloseable lease=UiEnvironmentFactory.installInstrumentationFixture(env)){
-            for(int i=1;i<=3;i++){
+            for(int i=1;i<=7;i++){
                 Intent intent=MainActivity.appIntent(app,PKG).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 try(ActivityScenario<MainActivity> s=ActivityScenario.launch(intent)){
                     assertTrue(port.scope.isEmpty());assertNull(port.pending.get());int calls=port.scopeCalls.get();

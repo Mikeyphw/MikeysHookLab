@@ -47,7 +47,7 @@ class CandidateM05Tests(unittest.TestCase):
         ident = {**original['acquisition_identity'], 'source_sha':'a'*40}
         row = {'source':ident['source_sha'], 'unit':'nanoseconds', 'scope':'candidate-m05-offline-disposable',
                'before_state_sha256':original['initial_state_sha256'], 'after_state_sha256':original['initial_state_sha256'],
-               'fixture_sha256':original['fixture_sha256'], 'samples':{op:[1,2,3] for op in legacy.OPS},
+               'fixture_sha256':original['fixture_sha256'], 'samples':{op:[1]*7 for op in legacy.OPS},
                **{k:True for k in m.FLAGS}}
         self.assertTrue(all(v['pass'] for v in m.compare(row, ident, original).values()))
         for k, bad in [('source','b'*40), ('privileged_actions_cancelled',False), ('after_state_sha256','e'*64),
@@ -57,7 +57,7 @@ class CandidateM05Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.compare({**row,'before_state_sha256':'e'*64,'after_state_sha256':'e'*64},ident,original)
         op=legacy.OPS[0]; cap=original['prospective_caps_ns'][op]
-        self.assertFalse(m.compare({**row,'samples':{**row['samples'],op:[1,2,cap+1]}},ident,original)[op]['pass'])
+        self.assertFalse(m.compare({**row,'samples':{**row['samples'],op:[1]*6+[2*cap+1]}},ident,original)[op]['pass'])
         for bad in ([1,2],[1,2,False],[0,1,2]):
             with self.assertRaises(ValueError):
                 m.compare({**row,'samples':{**row['samples'],op:bad}},ident,original)

@@ -80,16 +80,21 @@ M01_TASKS = {
 from uxm_m01_cases import REVIEW_SHA
 
 
-def candidate_comparison(root, observations):
+def candidate_caps(root):
     path=root/contract.REL/'calibration/m01-technical-review.json'
     require(c.sha(path)==REVIEW_SHA,'M01 pre-redesign performance review drift')
     r=c.obj(path)
     require(r['identity']['source_sha']=='f508ea8b020e4536930559aab38d588d024577bb' and
             r['identity']['source_tree']=='55e3297b2b5f304e6626531283d2c945ddcefd9b' and
             r['performance_caps']==performance_caps(r['legacy_measurements']), 'M01 measured budget binding drift')
-    require(set(observations)==set(c.M01_OPS),'M01 candidate timing roster drift')
     from uxm_m01_legacy import frozen_caps
     settings_caps=frozen_caps(root)
+    return r, settings_caps
+
+
+def candidate_comparison(root, observations):
+    r, settings_caps = candidate_caps(root)
+    require(set(observations)==set(c.M01_OPS),'M01 candidate timing roster drift')
     results={}
     violations=[]
     for op, row in observations.items():
@@ -117,6 +122,39 @@ def check_candidate(root, observations):
     # A single overrun must not hide failures of later measured operations.
     require(not violations, '; '.join(violations))
     return results
+
+
+def stabilization_comparison(root, observations):
+    import uxm_timing_policy as policy
+    r, settings_caps = candidate_caps(root)
+    require(set(observations) == set(c.M01_OPS), 'M01 candidate timing roster drift')
+    result = {}
+    violations = []
+    for op, row in observations.items():
+        samples = row['samples']
+        policy.validate_samples(samples, policy.SEARCH_TRIALS)
+        family = M01_TASKS.get(op)
+        if op in settings_caps:
+            cap = settings_caps[op]
+        elif family is not None:
+            cap = r['performance_caps'][family]['cap_ns']
+        else:
+            raise ValueError('M01 task equivalence unavailable '+op)
+        if op == 'apps-search':
+            require(cap == 1_000_000_000, 'M01 frozen search cap drift')
+            outcome = policy.search(samples)
+        else:
+            outcome = policy.evaluate(samples, cap, count=policy.SEARCH_TRIALS)
+        result[op] = {**outcome, 'status': 'WITHIN_STABILIZATION_BUDGET' if outcome['pass'] else 'EXCEEDS_STABILIZATION_BUDGET'}
+        if not outcome['pass']:
+            violations.append('M01 '+op+' exceeds stabilization budget: '+str(outcome))
+    return result, violations
+
+
+def check_stabilization_candidate(root, observations):
+    result, violations = stabilization_comparison(root, observations)
+    require(not violations, '; '.join(violations))
+    return result
 
 
 def review(root, region_path, region_sha, calibration, baseline, qualification):

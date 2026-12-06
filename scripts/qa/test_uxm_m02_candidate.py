@@ -5,19 +5,21 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
 import uxm_m02_candidate as m
 import visual_routes as v
+
 
 class CandidateM02(unittest.TestCase):
     def setUp(self):
         self.old=m.predecessor(m.c.ROOT)
         self.ident={**self.old['acquisition_identity'],'source_sha':'a'*40,'source_tree':'b'*40}
-        self.row={'source':self.ident['source_sha'],'unit':'nanoseconds','scope':'candidate-m02-actions','real_activity':True,'synthetic_framework_only':True,'appearance_unchanged':True,'installed_state_unchanged':True,'before_state_sha256':'c'*64,'after_state_sha256':'c'*64,'samples':{k:[1,2,n] for k,n in self.old['prospective_caps_ns'].items()}}
+        self.row={'source':self.ident['source_sha'],'unit':'nanoseconds','scope':'candidate-m02-actions','real_activity':True,'synthetic_framework_only':True,'appearance_unchanged':True,'installed_state_unchanged':True,'before_state_sha256':'c'*64,'after_state_sha256':'c'*64,'samples':{k:[1]*6+[n] for k,n in self.old['prospective_caps_ns'].items()}}
     def test_real_predecessor_caps_and_boundary(self):
         self.assertEqual(self.old['prospective_caps_ns'],{'catalog-row-to-tweaks':2800000000,'hook-detail':650000000,'app-scope-grant-confirm':1150000000,'app-scope-remove-confirm':2000000000})
         self.assertTrue(all(x['pass'] for x in m.compare(self.row,self.ident,self.old).values()))
         for k,cap in self.old['prospective_caps_ns'].items():
-            r=copy.deepcopy(self.row);r['samples'][k][2]=cap+1
+            r=copy.deepcopy(self.row);r['samples'][k][-1]=2*cap+1
             self.assertFalse(m.compare(r,self.ident,self.old)[k]['pass'])
     def test_reject_unbound_or_incomplete_evidence(self):
         for change in (lambda r:r.update(source='b'*40),lambda r:r.update(appearance_unchanged=False),lambda r:r.update(after_state_sha256='a'*64),lambda r:r.update(admission=True),lambda r:r.update(synthetic_framework_only=False),lambda r:r['samples'].pop('hook-detail'),lambda r:r['samples'].update({'hook-detail':[True,2,3]}),lambda r:r['samples'].update({'hook-detail':[1,2]})):
@@ -33,7 +35,7 @@ class CandidateM02(unittest.TestCase):
             with self.assertRaises(ValueError):m.binding(out,self.ident,{**env,'platform_tools_revision':'999.0'},app,test,display,display)
             m.c.write(out/'binding.json',{**b,'admission':True})
             with self.assertRaises(ValueError):m.verify(out,self.ident,app,test)
-            self.row['samples']['hook-detail'][2]+=1;m.c.write(out/'performance.json',self.row);m.c.write(out/'binding.json',m.binding(out,self.ident,env,app,test,display,display))
+            self.row['samples']['hook-detail'][-1]=1_300_000_001;m.c.write(out/'performance.json',self.row);m.c.write(out/'binding.json',m.binding(out,self.ident,env,app,test,display,display))
             with self.assertRaisesRegex(ValueError,'exceeds measured cap'):m.verify(out,self.ident,app,test)
     def test_new_body_roster_preserves_old_readers(self):
         for schema,expected in ((v.M01_SCHEMA,'Tweak preference'),(v.M02_SCHEMA,'Activation'),(None,'Tweak preference')):

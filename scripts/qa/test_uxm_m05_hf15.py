@@ -5,6 +5,7 @@ import subprocess
 import tarfile
 import tempfile
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
@@ -85,9 +86,9 @@ public class FrameCheck {
                     calls.append(argv[0]);return int(scenario in ('safe','unsafe') and argv[0]=='uxm_m03_candidate.py')
                 def observe(scenario=scenario,recovered=recovered):
                     if scenario=='precheck':raise ValueError('no proof')
-                    return {'state':'changed' if scenario=='unsafe' and recovered else 'original'}
+                    return {'state':'changed' if scenario=='unsafe' and len(recovered)>=3 else 'original'}
                 root=Path(folder)
-                rc=campaign.run_campaign(root,'shared',IDENT,observe=observe,execute=execute,recover=lambda recovered=recovered:recovered.append(True))
+                rc=campaign.run_campaign(root,'shared',IDENT,observe=observe,execute=execute,isolate=lambda _:nullcontext(),recover=lambda recovered=recovered:recovered.append(True))
                 report=m.c.obj(root/'hooklab-uxm-candidate-campaign.json')
                 self.assertEqual(rc,0 if scenario=='success' else 1)
                 self.assertEqual(len(calls),{'success':7,'safe':7,'unsafe':3,'precheck':0}[scenario]);self.assertEqual(len(report['stages']),7);self.assertFalse(report['admission'])

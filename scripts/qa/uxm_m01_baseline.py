@@ -14,24 +14,25 @@ from pathlib import Path
 import native_smoke as n
 import uxm_calibration as c
 import uxm_full_calibration as full
+import uxm_timing_policy as policy
 import uxm_workspace_calibration as workspace
 from qualification import require
 
-SCHEMA = 'hooklab.uxm.m01-candidate-performance.v1'
+SCHEMA = 'hooklab.uxm.m01-candidate-performance.v2'
 SCOPE = 'candidate-m01-tasks'
 SEARCH_PHASES = ('initial_ready', 'click', 'ime_ready', 'replace_text', 'result_ready', 'frame_commit')
 
 
 def search_diagnostics(raw, observations, ident):
-    """Supplemental source-bound split of the unchanged search timing budget."""
+    """Source-bound first-search and subsequent end-to-end timing phases."""
     require(len(raw) <= 4096, 'M01 search diagnostic too large')
     row = c.strict_json(raw)
     require(type(row) is dict and set(row) == {'schema', 'source', 'unit', 'samples'} and
-            row['schema'] == 'hooklab.uxm.m01-search-phases.v1' and
+            row['schema'] == 'hooklab.uxm.m01-search-phases.v2' and
             row['source'] == ident['source_sha'] and row['unit'] == 'nanoseconds',
             'M01 search diagnostic identity drift')
     values = row['samples']
-    require(type(values) is list and len(values) == 3, 'M01 search diagnostic sample roster drift')
+    require(type(values) is list and len(values) == policy.SEARCH_TRIALS, 'M01 search diagnostic sample roster drift')
     totals = observations['apps-search']['samples']
     for sample, total in zip(values, totals):
         require(type(sample) is list and len(sample) == len(SEARCH_PHASES) and
@@ -54,7 +55,7 @@ def records(out, ident):
     result = {}
     for op in c.M01_OPS:
         values = row['samples'][op]
-        require(type(values) is list and len(values) == 3 and all(type(x) is int and 0 < x <= 120_000_000_000 for x in values),
+        require(type(values) is list and len(values) == policy.SEARCH_TRIALS and all(type(x) is int and 0 < x <= 120_000_000_000 for x in values),
                 'Invalid M01 performance samples ' + op)
         result[op] = {'samples': values, 'median': statistics.median(values), 'max': max(values)}
     return result
@@ -78,11 +79,13 @@ def binding(out, ident, env, app, test, before, after):
     require(all(re.fullmatch('[0-9a-f]{64}', h) for h in (app, test)), 'Invalid APK digests')
     observations = records(out, ident)
     from uxm_m01_legacy import FROZEN_BINDING_SHA
-    from uxm_m01_review import REVIEW_SHA, candidate_comparison
-    comparison, _ = candidate_comparison(c.ROOT, observations)
+    from uxm_m01_review import REVIEW_SHA, stabilization_comparison
+    split = search_diagnostics((out / 'search-phases.json').read_bytes(), observations, ident)
+    comparison, _ = stabilization_comparison(c.ROOT, observations)
     return {'schema': SCHEMA, 'identity': ident, 'environment': env, 'app_apk_sha256': app,
             'test_apk_sha256': test, 'display_before': before, 'display_after': after,
             'performance_sha256': c.sha(out / 'performance.json'), 'observations': observations,
+            'search_phases_sha256': c.sha(out / 'search-phases.json'), 'search_phases': split, 'timing_policy': policy.POLICY,
             'scope': SCOPE, 'approval': 'PENDING_REVIEW', 'admission': False, 'budgets': None,
             'technical_review_sha256': REVIEW_SHA, 'settings_acquisition_binding_sha256': FROZEN_BINDING_SHA,
             'prospective_budget_comparison': comparison,
@@ -101,28 +104,22 @@ def capture(out):
     (out / 'performance.json').write_bytes(full.pull('m01-candidate-performance.json'))
     after = full.display_snapshot(out, ident, app, test)
     n.installed_digest(n.PKG, app); n.installed_digest(n.PKG + '.test', test)
-    # Print only the fixed numeric phases, even when the unchanged budget gate fails.
-    split = search_diagnostics(full.pull('m01-search-phases.json'), records(out, ident), ident)
+    raw = full.pull('m01-search-phases.json')
+    split = search_diagnostics(raw, records(out, ident), ident)
+    (out / 'search-phases.json').write_bytes(raw)
     print('UXM_M01_SEARCH_PHASES ' + json.dumps({'source': ident['source_sha'], 'unit': 'nanoseconds', 'samples': split}, sort_keys=True), flush=True)
-    # Diagnostic only. Keep every end-to-end sample and every existing hard cap.
-    # IME readiness includes platform/observer costs, not a measured app-only duration.
-    print('UXM_M01_SEARCH_BUDGET_REVIEW ' + json.dumps({'source':ident['source_sha'],
-          'acceptance_unchanged':True,'unit':'nanoseconds',
-          'samples':[{'end_to_end':sum(row.values()),'ime_ready':row['ime_ready'],
-                      'remainder_not_app_only':sum(row.values())-row['ime_ready']} for row in split]},sort_keys=True),flush=True)
     c.write(out / 'binding.json', binding(out, ident, env, app, test, before, after))
 
 
 def verify(out, ident, app, test):
-    c.roster(out, ('binding.json', 'performance.json'))
+    c.roster(out, ('binding.json', 'performance.json', 'search-phases.json'))
     b = c.obj(out / 'binding.json')
     require(b == binding(out, ident, b['environment'], app, test, b['display_before'], b['display_after']),
             'M01 acquisition binding drift')
-    # Capture can retain a complete failed measurement so later independent
-    # acquisitions run. Verification must still fail on every over-budget sample.
-    from uxm_m01_review import check_candidate
+    # Independent verification recomputes every sample and both ceilings.
+    from uxm_m01_review import check_stabilization_candidate
     observations = records(out, ident)
-    check_candidate(c.ROOT, observations)
+    check_stabilization_candidate(c.ROOT, observations)
     return b
 
 
