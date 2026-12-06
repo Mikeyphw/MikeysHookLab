@@ -88,6 +88,7 @@ public final class FlatUi {
     public static void enforceChromeTargets(MaterialToolbar toolbar,NavigationBarView nav){
         if(nav instanceof com.google.android.material.navigationrail.NavigationRailView){
             ((com.google.android.material.navigationrail.NavigationRailView)nav).setItemMinimumHeight(dp(nav,64));
+            fillRailMenuWidth(nav);
         }
         Runnable update=()->{
             for(int i=0;i<toolbar.getChildCount();i++){
@@ -119,6 +120,7 @@ public final class FlatUi {
                     }
                 }else if(child instanceof android.widget.ImageButton&&child.isClickable())ensureTarget(child);
             }
+            if(nav instanceof com.google.android.material.navigationrail.NavigationRailView)fillRailMenuWidth(nav);
             for(int i=0;i<nav.getMenu().size();i++){
                 View item=nav.findViewById(nav.getMenu().getItem(i).getItemId());
                 if(item!=null)ensureTarget(item);
@@ -127,6 +129,29 @@ public final class FlatUi {
         toolbar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->update.run());
         nav.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->update.run());
         toolbar.post(update);
+    }
+    // Material 1.13 measures its rail item children with the menu width spec.
+    // A WRAP_CONTENT menu receives AT_MOST: items measure to their label width
+    // even though the menu later lays them out across its entire allocated rail.
+    // Size the menu itself, using only public Android parent/layout contracts.
+    private static void fillRailMenuWidth(NavigationBarView rail){
+        android.view.ViewGroup menu=null;
+        for(int i=0;i<rail.getMenu().size();i++){
+            View item=rail.findViewById(rail.getMenu().getItem(i).getItemId());
+            if(item==null||!(item.getParent() instanceof android.view.ViewGroup))return;
+            android.view.ViewGroup parent=(android.view.ViewGroup)item.getParent();
+            if(menu!=null&&menu!=parent)return;
+            menu=parent;
+        }
+        if(menu==null||menu==rail)return;
+        android.view.ViewParent ancestor=menu.getParent();
+        while(ancestor instanceof View&&ancestor!=rail)ancestor=ancestor.getParent();
+        if(ancestor!=rail)return;
+        android.view.ViewGroup.LayoutParams params=menu.getLayoutParams();
+        if(params!=null&&params.width!=android.view.ViewGroup.LayoutParams.MATCH_PARENT){
+            params.width=android.view.ViewGroup.LayoutParams.MATCH_PARENT;
+            menu.setLayoutParams(params);
+        }
     }
     private static void ensureTarget(View view){
         int minimum=dp(view,Ui08QualityPolicy.MIN_TOUCH_DP);

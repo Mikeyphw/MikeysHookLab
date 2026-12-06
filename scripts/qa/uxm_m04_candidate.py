@@ -34,7 +34,7 @@ def predecessor(root):
     git(root,'merge-base','--is-ancestor',ACQUISITION,'HEAD')
     identity=c.obj(folder/'binding.json')['acquisition_identity']
     require(identity['source_sha']==ACQUISITION and identity['source_tree']==TREE and str(identity['run_id'])=='47227713059' and str(identity['run_attempt'])=='1','M04 acquisition identity drift')
-    return legacy.verify(root,folder,identity)
+    return legacy.verify(root,folder,identity,frozen=True)
 
 
 def compare(row, ident, original):

@@ -20,6 +20,9 @@ from uxm_m02_legacy import safe_failure_frames
 
 BASE = '1ad243e6fa2da988c00c1e86beb9e9f4b8dc0c69'
 TREE = 'b363641c5910e6a07871f94f82a06e93c118c5f3'
+FROZEN_ACQUISITION = '84ef9257d9af36374eda57a837eba4dfd2b46e6a'
+FROZEN_TREE = 'dd987d71ea65e159a8d98f4b2f47e45f9e2b35fd'
+FROZEN_PROBE_SHA256 = '9d80e94ce283df4e3b17722c837bf1fd1ded041a730ac5e971a2861a23653c57'
 SOURCE = 'scripts/qa/fixtures/UxmM04RepositoryBaselineTest.java'
 TEST = 'app/src/androidTest/java/com/mikeyphw/hooklab/qa/UxmM04RepositoryBaselineTest.java'
 VIEWPORT_TEST = 'app/src/androidTest/java/com/mikeyphw/hooklab/qa/UxmPlatformCalibrationTest.java'
@@ -45,11 +48,19 @@ FIXTURE_FILES = tuple(fixture.FILES)
 FILES = ('performance.json', 'binding.json', 'fixture')
 
 
-def derive(root):
+def derive(root, *, frozen=False):
     require(git(root, 'rev-parse', BASE+'^{tree}') == TREE, 'M04 predecessor tree drift')
     git(root, 'merge-base', '--is-ancestor', BASE, 'HEAD')
     require(TEST not in git(root, 'ls-tree', '-r', '--name-only', BASE).splitlines(), 'M04 test path collision')
-    content = c.read(root/SOURCE)
+    if frozen:
+        require(git(root, 'rev-parse', FROZEN_ACQUISITION+'^{tree}') == FROZEN_TREE,
+                'M04 frozen acquisition tree drift')
+        git(root, 'merge-base', '--is-ancestor', FROZEN_ACQUISITION, 'HEAD')
+        content = git(root, 'show', FROZEN_ACQUISITION+':'+SOURCE, raw=True)
+        require(hashlib.sha256(content).hexdigest() == FROZEN_PROBE_SHA256,
+                'M04 frozen probe drift')
+    else:
+        content = c.read(root/SOURCE)
     require(content.endswith(b'\n'), 'M04 fixture terminator')
     viewport = git(root, 'show', BASE+':'+VIEWPORT_TEST, raw=True)
     require(hashlib.sha256(viewport).hexdigest() == VIEWPORT_PIN and viewport.count(VIEWPORT_FRAME) == 1,
@@ -242,11 +253,14 @@ def capture_impl(root, checkout, out, identity, source):
     c.write(out/'binding.json', binding(out, identity, source, env, app, test, before, after))
 
 
-def verify(root, out, identity):
+def verify(root, out, identity, *, frozen=False):
+    if frozen:
+        require(identity.get('source_sha') == FROZEN_ACQUISITION and identity.get('source_tree') == FROZEN_TREE,
+                'M04 frozen identity drift')
     c.roster(out, FILES)
     verify_fixture(root, out)
     b = c.obj(out/'binding.json')
-    require(b == binding(out, identity, derive(root), b['environment'], b['app_apk_sha256'], b['test_apk_sha256'],
+    require(b == binding(out, identity, derive(root, frozen=frozen), b['environment'], b['app_apk_sha256'], b['test_apk_sha256'],
                          b['display_before'], b['display_after']), 'M04 binding drift')
     return b
 

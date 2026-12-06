@@ -114,6 +114,38 @@ public final class UxmM04RepositoryBaselineTest {
             return ref.get();
         });
     }
+    // Espresso click requires 90% visibility. isDisplayed() alone permits a
+    // clipped tab while the horizontal strip is still settling after render.
+    // Wait outside the measured action; never replay that action after failure.
+    private static void waitAboutTab(Matcher<View> target) throws Exception {
+        long end=SystemClock.elapsedRealtime()+15000;
+        View previous=null;
+        android.graphics.Rect previousBounds=null;
+        do{
+            INS.waitForIdleSync();
+            try{
+                onView(target).perform(scrollTo());
+                AtomicReference<View> found=new AtomicReference<>();
+                AtomicReference<android.graphics.Rect> geometry=new AtomicReference<>();
+                onView(target).check((v,e)->{
+                    if(e!=null)throw e;
+                    android.graphics.Rect r=new android.graphics.Rect();
+                    if(v.isAttachedToWindow()&&v.hasWindowFocus()&&v.isEnabled()
+                            &&v.getWidth()>0&&v.getHeight()>0&&isDisplayingAtLeast(90).matches(v)
+                            &&v.getGlobalVisibleRect(r)){
+                        found.set(v);geometry.set(r);
+                    }
+                });
+                View current=found.get();android.graphics.Rect bounds=geometry.get();
+                if(current!=null&&current==previous&&bounds.equals(previousBounds))return;
+                previous=current;previousBounds=bounds;
+            }catch(androidx.test.espresso.NoMatchingViewException|androidx.test.espresso.PerformException|AssertionError e){
+                previous=null;previousBounds=null;
+            }
+            SystemClock.sleep(100);
+        }while(SystemClock.elapsedRealtime()<end);
+        throw new AssertionError("M04 About tab not stably clickable");
+    }
     private void measure(String name,Action action,Matcher<View> ready,boolean scroll) throws Exception {
         phase="MEASURE_"+name.toUpperCase(java.util.Locale.ROOT).replace('-','_');
         long start=SystemClock.elapsedRealtimeNanos();action.run();committed(ready,scroll);
@@ -176,7 +208,7 @@ public final class UxmM04RepositoryBaselineTest {
     }
     private void workspace(PackStore store,String before,String old,String next,String fingerprint)throws Exception{
         try(ActivityScenario<PackManagerActivity> s=ActivityScenario.launch(PackManagerActivity.moduleIntent(APP,"chatgpt"))){
-            Matcher<View> about=withTagValue(is((Object)"uxm02:tab:3"));waitReady(about,true);
+            Matcher<View> about=withTagValue(is((Object)"uxm02:tab:3"));waitAboutTab(about);
             String current=APP.getString(R.string.mod03_archive,"1.2.0","personal",next);
             String previous=APP.getString(R.string.mod03_archive,"1.1.0","personal",old);
             measure("about-open",()->onView(about).perform(scrollTo(),click()),currentArchive(current),true);
