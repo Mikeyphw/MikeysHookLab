@@ -47,12 +47,19 @@ def assert_geometry_only_extension(test, root, predecessor):
     reviewed_search = (root / 'scripts/qa/fixtures/m05-hf07-search.patch').read_bytes()
     test.assertEqual(hashlib.sha256(reviewed_search).hexdigest(), 'df6133486273749d4d8e8efa6afd9038d0c9743eee58bf16a8392fd1d88baf51')
     test.assertEqual(latest, reviewed_search)
-    current = (root / ADAPTIVE).read_bytes()
+    hf08 = git(root, 'show', '13da16b1b47ef46e265dc06685cde6855b73559f:'+ADAPTIVE, raw=True)
     mcc_actions = ''.join(difflib.unified_diff(hf07.decode().splitlines(True),
-        current.decode().splitlines(True), fromfile='before', tofile='after')).encode()
+        hf08.decode().splitlines(True), fromfile='before', tofile='after')).encode()
     reviewed_actions = (root / 'scripts/qa/fixtures/m05-hf08-mcc-actions.patch').read_bytes()
     test.assertEqual(hashlib.sha256(reviewed_actions).hexdigest(), '3df2a642b625deb190bc67b6186514a13b4f351a77a1d7e10c92fa37d0786a55')
     test.assertEqual(mcc_actions, reviewed_actions)
+    # Keep HF08 MCC actions byte-exact. Bind the separately reviewed HF13
+    # rotation/transport-only successor to its complete unified delta.
+    current = (root / ADAPTIVE).read_bytes()
+    rotation = ''.join(difflib.unified_diff(hf08.decode().splitlines(True),
+        current.decode().splitlines(True), fromfile='before', tofile='after')).encode()
+    test.assertEqual(hashlib.sha256(rotation).hexdigest(),
+                     'f53c480970c008ec1c4711c6f11b1ad60000c13ae21d096c10d86ce1fe8ca288')
 
 
 class GeometryRepairTests(unittest.TestCase):

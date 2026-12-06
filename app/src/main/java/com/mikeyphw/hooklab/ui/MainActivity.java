@@ -108,6 +108,7 @@ public final class MainActivity extends AppCompatActivity {
     private String catalogQuery = "";
     private LinearLayout catalogResults;
     private android.widget.EditText catalogSearch;
+    private TextView catalogHeading;
     private int catalogScroll, catalogCursor, catalogSelectionEnd;
     private boolean catalogSearchFocused, catalogKeyboard;
     private boolean imeVisible;
@@ -211,6 +212,7 @@ public final class MainActivity extends AppCompatActivity {
     }
     private void restoreCatalog(){
         final android.widget.EditText field=catalogSearch;
+        final TextView heading=catalogHeading;
         if(field==null)return;
         final boolean restoreSearch=catalogSearchFocused, restoreKeyboard=catalogKeyboard;
         final int cursor=catalogCursor, selectionEnd=catalogSelectionEnd, position=catalogScroll;
@@ -230,8 +232,13 @@ public final class MainActivity extends AppCompatActivity {
                         }
                     });
                 }
-            }else if(rowKey!=null&&catalogResults!=null){
-                View row=catalogResults.findViewWithTag(rowKey);if(row!=null)row.requestFocus();
+            }else{
+                View row=rowKey!=null&&catalogResults!=null?catalogResults.findViewWithTag(rowKey):null;
+                // The catalog heading is nested in a layout, unlike other page
+                // headings. Explicitly restore non-editor focus on fresh routes.
+                if((row==null||!row.requestFocus())&&heading!=null&&heading==catalogHeading){
+                    heading.setFocusableInTouchMode(true);heading.requestFocus();
+                }
             }
             scroll.scrollTo(0,position);
             if(restoreSearch&&field.hasFocus())field.requestRectangleOnScreen(new android.graphics.Rect(0,0,field.getWidth(),field.getHeight()),true);
@@ -456,7 +463,7 @@ public final class MainActivity extends AppCompatActivity {
         copy.addView(muted(getString(apps?R.string.uxm_apps_eyebrow:R.string.uxm_extensions_eyebrow),13));
         int titleId=apps?R.string.apps:R.string.uxm_modules;
         TextView title=text(getString(titleId),UiLayoutPolicy.useRail(getResources().getConfiguration().screenWidthDp)?29:27);
-        title.setTypeface(title.getTypeface(),android.graphics.Typeface.BOLD);FlatUi.sectionHeading(title);semantic(title,"h1:"+getString(titleId),null);copy.addView(title);
+        title.setTypeface(title.getTypeface(),android.graphics.Typeface.BOLD);FlatUi.sectionHeading(title);semantic(title,"h1:"+getString(titleId),null);catalogHeading=title;copy.addView(title);
         copy.addView(muted(getString(apps?R.string.uxm_apps_intro:R.string.uxm_modules_intro),13));
         boolean stack= getResources().getConfiguration().fontScale>=1.6f;
         if(stack){pageHead.setOrientation(LinearLayout.VERTICAL);pageHead.addView(copy,new LinearLayout.LayoutParams(-1,-2));}
@@ -472,8 +479,10 @@ public final class MainActivity extends AppCompatActivity {
         search.setFocusableInTouchMode(true);
         // Catalog terms are literal labels and identifiers, not prose. Do not
         // request dictionary suggestions, personalized learning or autofill.
-        search.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         search.setSingleLine(true);
+        // Set the literal input type last: single-line configuration must not
+        // reintroduce prose input flags or restart a configured connection.
+        search.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         search.setImeOptions(search.getImeOptions()|android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         // CatalogNavigation owns query/cursor restoration; avoid a second
@@ -1289,7 +1298,14 @@ public final class MainActivity extends AppCompatActivity {
         if(page!=target){
             if(!returning&&rewindTo(target,null))return;
             rememberCatalog();
-            if(catalogRoute(page)&&catalogSearch!=null){android.view.inputmethod.InputMethodManager ime=getSystemService(android.view.inputmethod.InputMethodManager.class);if(ime!=null)ime.hideSoftInputFromWindow(catalogSearch.getWindowToken(),0);}
+            // An unfocused, hidden editor has no IME session to cancel. A
+            // needless hide IPC on a cold Modules -> Apps transition can race
+            // the next editor's real user-initiated show request. Still cancel
+            // an outgoing focused editor (including a pending show).
+            if(catalogRoute(page)&&catalogSearch!=null&&CatalogNavigation.shouldDismissIme(catalogSearch.hasFocus(),catalogKeyboard)){
+                android.view.inputmethod.InputMethodManager ime=getSystemService(android.view.inputmethod.InputMethodManager.class);
+                if(ime!=null)ime.hideSoftInputFromWindow(catalogSearch.getWindowToken(),0);
+            }
             if(!returning&&!(diagnosticRoot(page)&&diagnosticRoot(target)))pushOrigin();
         }
         if(diagnosticRoot(page)&&page!=target)diagnosticState.scroll[diagnosticIndex(page)]=scroll.getScrollY();
@@ -2045,7 +2061,7 @@ public final class MainActivity extends AppCompatActivity {
                 break;
             default: toolbar.setTitle(R.string.app_name);
         }
-        captureElapsedStatus=null;captureStatusOwner=null;captureImportAction=null;captureStopAction=null;diagnosticRows=null;diagnosticEventRows=null;diagnosticFilter=null;diagnosticCounts=null;diagnosticEmpty=null;diagnosticPrevious=null;diagnosticNext=null;diagnosticPageLabel=null;diagnosticEventViews.clear();catalogResults=null;catalogSearch=null;clearAppPresentation();body.removeAllViews();
+        captureElapsedStatus=null;captureStatusOwner=null;captureImportAction=null;captureStopAction=null;diagnosticRows=null;diagnosticEventRows=null;diagnosticFilter=null;diagnosticCounts=null;diagnosticEmpty=null;diagnosticPrevious=null;diagnosticNext=null;diagnosticPageLabel=null;diagnosticEventViews.clear();catalogResults=null;catalogSearch=null;catalogHeading=null;clearAppPresentation();body.removeAllViews();
         switch (page) {
             case MODULES: case APPS: apps();requestCatalogUpdates(); break;
             case DIAGNOSTICS: diagnosticsPage(); break;

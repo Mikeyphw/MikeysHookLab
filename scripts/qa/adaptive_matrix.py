@@ -205,7 +205,8 @@ def rotation_readiness(source,phase):
   raw=n.raw('exec-out','run-as',n.PKG,'cat','files/uxr04-adaptive/rotation-readiness.json');require(0<len(raw)<=4096,'rotation readiness size')
   row=json.loads(raw);flags={'single_resumed_main','window_ready','display_rotation','display_size','configuration_orientation','search_attached','search_focused','search_text_matches','search_visible','ime_hidden','hooks_navigation','stable_samples'}
   if set(row)!=flags|{'schema','source','phase','test'} or row['schema']!='hooklab.uxr04.rotation-readiness.v1' or row['source']!=source or row['phase']!=phase or row['test']!='adaptiveJourney':return None
-  if not all(type(row[k]) is bool for k in flags-{'stable_samples'}) or type(row['stable_samples']) is not int or not 0<=row['stable_samples']<2:return None
+  if not all(type(row[k]) is bool for k in flags-{'stable_samples'}) or type(row['stable_samples']) is not int or not 0<=row['stable_samples']<=2:return None
+  if row['stable_samples']>0 and not all(row[k] for k in flags-{'stable_samples'}):return None
   return row
  except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
 
@@ -261,10 +262,10 @@ def lock_matrix_rotation(cfg):
 def run_instrumentation(test,cfg,source):
  nonce=secrets.token_hex(16)
  bridge=rotation_bridge.Bridge(cfg,source,nonce,lock_matrix_rotation) if test==JOURNEY else None
- args=['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',test,'-e','uxr04_theme',cfg['theme'],'-e','uxr04_source',source,'-e','uxr04_width_px',str(cfg['width_px']),'-e','uxr04_height_px',str(cfg['height_px']),'-e','uxr04_font_scale',str(cfg['font_scale']),'-e','uxr04_rotation_nonce',nonce,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner']
+ args=['adb','-s',n.SERIAL,'shell','-T','-n','am','instrument','-w','-r','-e','class',test,'-e','uxr04_theme',cfg['theme'],'-e','uxr04_source',source,'-e','uxr04_width_px',str(cfg['width_px']),'-e','uxr04_height_px',str(cfg['height_px']),'-e','uxr04_font_scale',str(cfg['font_scale']),'-e','uxr04_rotation_nonce',nonce,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner']
  if bridge:bridge.start()
  try:
-  result=subprocess.run(args,check=False,capture_output=True,text=True,timeout=900)
+  result=subprocess.run(args,check=False,stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=900)
  except BaseException:
   if bridge:bridge.finish(False)
   raise
@@ -281,7 +282,7 @@ def instrument(test,cfg,source,out):
  lock_matrix_rotation(cfg)
  # A checkpoint from a different invocation must never be accepted as current.
  n.clear_failure_checkpoint()
- if test in (JOURNEY,PERF):n.adb('shell','run-as',n.PKG,'rm','-f','files/uxr04-adaptive/phase.json','files/uxr04-adaptive/phase.tmp','files/uxr04-adaptive/home-targets.json','files/uxr04-adaptive/target-geometry-failure.json','files/uxr04-adaptive/target-geometry-failure.tmp','files/uxr04-adaptive/viewport-failure.json','files/uxr04-adaptive/catalog-readiness.json','files/uxr04-adaptive/navigation-touch.json','files/uxr04-adaptive/navigation-touch.tmp','files/uxr04-adaptive/rotation-request.json','files/uxr04-adaptive/rotation-request.tmp','files/uxr04-adaptive/rotation-readiness.json','files/uxr04-adaptive/help-readiness.json','files/uxr04-adaptive/import-readiness.json','files/uxr04-adaptive/import-readiness.tmp','files/uxr04-adaptive/search-readiness.json','files/uxr04-adaptive/search-readiness.tmp')
+ if test in (JOURNEY,PERF):n.adb('shell','run-as',n.PKG,'rm','-f','files/uxr04-adaptive/phase.json','files/uxr04-adaptive/phase.tmp','files/uxr04-adaptive/home-targets.json','files/uxr04-adaptive/target-geometry-failure.json','files/uxr04-adaptive/target-geometry-failure.tmp','files/uxr04-adaptive/viewport-failure.json','files/uxr04-adaptive/catalog-readiness.json','files/uxr04-adaptive/navigation-touch.json','files/uxr04-adaptive/navigation-touch.tmp','files/uxr04-adaptive/rotation-request.json','files/uxr04-adaptive/rotation-request.tmp','files/uxr04-adaptive/rotation-readiness.json','files/uxr04-adaptive/rotation-readiness.tmp','files/uxr04-adaptive/help-readiness.json','files/uxr04-adaptive/import-readiness.json','files/uxr04-adaptive/import-readiness.tmp','files/uxr04-adaptive/search-readiness.json','files/uxr04-adaptive/search-readiness.tmp')
  output='';rc=None;reason=None;result=None
  try:
   result=run_instrumentation(test,cfg,source)
@@ -300,6 +301,10 @@ def instrument(test,cfg,source,out):
   # A test assertion and host-bridge failure are independent observations.
   if result is not None and hasattr(result,'rotation_bridge_diagnostic'):
    failure['rotation_bridge']=result.rotation_bridge_diagnostic
+  if result is not None:
+   # Never export stderr (which may contain hierarchy data); distinguish an
+   # empty runner response from an observed diagnostic transport stream.
+   failure['runner_stderr_present']=bool(getattr(result,'stderr',None))
   if test==JOURNEY and failure['checkpoint_phase'] in ('SEARCH_ROTATE_SETTLE','SEARCH_ROTATE_RETURN_SETTLE'):
    failure['rotation_readiness']=rotation_readiness(source,failure['checkpoint_phase'])
   if test==JOURNEY and failure['checkpoint_phase']=='HOME_SCROLL':failure['home_target_geometry']=home_geometry_checkpoint(source)

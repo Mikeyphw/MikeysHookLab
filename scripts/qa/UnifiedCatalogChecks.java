@@ -72,6 +72,10 @@ public final class UnifiedCatalogChecks {
         var clipped=new CatalogNavigation.State("literal",-1,100,0,null,true,true,UnifiedCatalog.Filter.INSTALLED);
         check(clipped.cursor==0&&clipped.selectionEnd==7,"bound both selection endpoints");
         check(CatalogNavigation.filter("invalid")==UnifiedCatalog.Filter.INSTALLED&&CatalogNavigation.filter("UPDATES")==UnifiedCatalog.Filter.UPDATES,"persisted filter decoding");
+        check(!CatalogNavigation.shouldDismissIme(false,false),"inactive hidden editor never issues an IME hide");
+        check(CatalogNavigation.shouldDismissIme(true,false),"focused editor cancels pending input on navigation");
+        check(CatalogNavigation.shouldDismissIme(false,true),"visible input cancelled after focus transition");
+        check(CatalogNavigation.shouldDismissIme(true,true),"focused visible input closes on navigation");
         System.out.println("TOTAL="+count);
     }
 }

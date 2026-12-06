@@ -183,13 +183,16 @@ class AdaptiveMatrixTests(unittest.TestCase):
  def test_rotation_readiness_observes_real_resumed_window_without_state_mutation(self):
   root=Path(__file__).resolve().parents[2];source=(root/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/AdaptiveUiTest.java').read_text()
   helper=source.split('private void awaitRotatedSearch(',1)[1].split('private void requestSearchRotation(',1)[0]
-  for marker in ('ins.runOnMainSync','Stage.RESUMED','resumed.size()!=1','root.hasWindowFocus()','display.getRotation()==rotation','size.x==expectedWidth&&size.y==expectedHeight','field.hasFocus()','query.contentEquals(field.getText())','getGlobalVisibleRect','Type.ime()','nav.getSelectedItemId()==202','nav.isShown()','++stable>=2','i<50'):
+  for marker in ('main.post(observation)','complete.await(5,TimeUnit.SECONDS)','main.removeCallbacks(observation)','finally{complete.countDown();}','Stage.RESUMED','resumed.size()!=1','root.hasWindowFocus()','display.getRotation()==rotation','size.x==expectedWidth&&size.y==expectedHeight','field.hasFocus()','query.contentEquals(field.getText())','getGlobalVisibleRect','Type.ime()','nav.getSelectedItemId()==202','nav.isShown()','++stable','if(stable>=2)return','writeRotationReadiness(sample,stable)','i<50'):
    self.assertIn(marker,helper)
   for forbidden in ('.setRotation(','.requestFocus(','.setText(','.performClick(','.onActivity(','.setSelectedItemId('):self.assertNotIn(forbidden,helper)
   journey=source.split('phase("SEARCH_ROTATE_REQUEST")',1)[1].split('phase("SEARCH_CLEAR")',1)[0]
   self.assertEqual(journey.count('requestSearchRotation('),2);self.assertEqual(journey.count('awaitRotatedSearch('),2)
-  self.assertIn('requestSearchRotation(opposite)',journey);self.assertIn('requestSearchRotation(rotation[0])',journey)
-  self.assertIn('phase("SEARCH_ROTATE_SETTLE")',journey);self.assertIn('phase("SEARCH_ROTATE_RETURN_SETTLE")',journey)
+  self.assertIn('requestSearchRotation(opposite,"SEARCH_ROTATE_SETTLE")',journey);self.assertIn('requestSearchRotation(rotation[0],"SEARCH_ROTATE_RETURN_SETTLE")',journey)
+  request=source.split('private void requestSearchRotation(',1)[1].split('private View awaitFocusedActivityRoot(',1)[0]
+  self.assertLess(request.index('phase(settlePhase);writeRotationReadiness'),request.index('Files.move(tmp.toPath(),target.toPath()'))
+  self.assertIn('new boolean[ROTATION_FLAGS.length],0',request)
+  self.assertNotIn('ins.runOnMainSync',helper)
  def test_import_retains_single_native_sheet_real_cancel_and_focus(self):
   root=Path(__file__).resolve().parents[2];activity=(root/'app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java').read_text();source=(root/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/AdaptiveUiTest.java').read_text()
   sheet=activity.split('private void showImportSheet()',1)[1].split('private void diagnosticsTimelinePage()',1)[0]
@@ -258,6 +261,11 @@ class AdaptiveMatrixTests(unittest.TestCase):
    row=json.loads((out/'failure.json').read_text());self.assertEqual(row['reason'],'TEST_FAILED');self.assertTrue(row['terminal_result_present']);self.assertEqual(row['rotation_bridge'],result.rotation_bridge_diagnostic);self.assertEqual(row['rotation_readiness'],ready)
   with patch.object(a.n,'raw',side_effect=lambda *args:json.dumps(ready).encode()):
    self.assertEqual(a.rotation_readiness('a'*40,'SEARCH_ROTATE_SETTLE'),ready);self.assertIsNone(a.rotation_readiness('b'*40,'SEARCH_ROTATE_SETTLE'));self.assertIsNone(a.rotation_readiness('a'*40,'SEARCH_ROTATE_RETURN_SETTLE'));ready['search_text_matches']='PRIVATE';self.assertIsNone(a.rotation_readiness('a'*40,'SEARCH_ROTATE_SETTLE'))
+   ready['search_text_matches']=False;ready['stable_samples']=2;self.assertIsNone(a.rotation_readiness('a'*40,'SEARCH_ROTATE_SETTLE'))
+   for key, value in ready.items():
+    if type(value) is bool:ready[key]=True
+   self.assertEqual(a.rotation_readiness('a'*40,'SEARCH_ROTATE_SETTLE'),ready)
+   ready['stable_samples']=3;self.assertIsNone(a.rotation_readiness('a'*40,'SEARCH_ROTATE_SETTLE'))
  def test_home_uses_semantic_action_and_keeps_full_accessibility_gate(self):
   root=Path(__file__).resolve().parents[2];test=(root/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/AdaptiveUiTest.java').read_text();activity=(root/'app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java').read_text()
   home=test.split('phase("HOME_SCROLL")',1)[1].split('phase("OPEN_HOOKS")',1)[0]

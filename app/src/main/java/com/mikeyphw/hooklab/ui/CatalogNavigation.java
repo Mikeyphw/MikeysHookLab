@@ -11,6 +11,10 @@ public final class CatalogNavigation {
     private CatalogNavigation() { }
     public static boolean primary(int route) { return route==HOME||route==MODULES||route==APPS||route==SETTINGS; }
     public static boolean catalog(int route) { return route==MODULES||route==APPS; }
+    /** Cancel visible or potentially pending input only when the outgoing editor owns it. */
+    public static boolean shouldDismissIme(boolean editorFocused, boolean imeVisible) {
+        return editorFocused||imeVisible;
+    }
     public static int routeForItem(int item) {
         switch (item) {
             case NAV_HOME: return HOME;
