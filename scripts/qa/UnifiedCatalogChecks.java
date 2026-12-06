@@ -66,6 +66,11 @@ public final class UnifiedCatalogChecks {
         check(saved.query.length()==256&&saved.cursor==256&&saved.scroll==0&&saved.focus==null&&!saved.keyboard,"bounded and coherent saved state");
         var appSaved=new CatalogNavigation.State("app",1,200,"app:row",true,true,UnifiedCatalog.Filter.INSTALLED);
         check(appSaved.query.equals("app")&&appSaved.keyboard&&appSaved.scroll==200&&saved.filter==UnifiedCatalog.Filter.ENABLED,"independent immutable route state");
+        check(appSaved.selectionEnd==appSaved.cursor,"legacy cursor-only state collapses selection");
+        var selection=new CatalogNavigation.State("literal",6,2,20,null,true,false,UnifiedCatalog.Filter.INSTALLED);
+        check(selection.cursor==6&&selection.selectionEnd==2&&!selection.keyboard,"preserve selection direction while keyboard closed");
+        var clipped=new CatalogNavigation.State("literal",-1,100,0,null,true,true,UnifiedCatalog.Filter.INSTALLED);
+        check(clipped.cursor==0&&clipped.selectionEnd==7,"bound both selection endpoints");
         check(CatalogNavigation.filter("invalid")==UnifiedCatalog.Filter.INSTALLED&&CatalogNavigation.filter("UPDATES")==UnifiedCatalog.Filter.UPDATES,"persisted filter decoding");
         System.out.println("TOTAL="+count);
     }

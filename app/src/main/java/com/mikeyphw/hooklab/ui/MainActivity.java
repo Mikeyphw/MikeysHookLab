@@ -108,7 +108,7 @@ public final class MainActivity extends AppCompatActivity {
     private String catalogQuery = "";
     private LinearLayout catalogResults;
     private android.widget.EditText catalogSearch;
-    private int catalogScroll, catalogCursor;
+    private int catalogScroll, catalogCursor, catalogSelectionEnd;
     private boolean catalogSearchFocused, catalogKeyboard;
     private boolean imeVisible;
     private long userInteractionGeneration;
@@ -202,7 +202,7 @@ public final class MainActivity extends AppCompatActivity {
     }
     private void rememberCatalog(){
         if(!catalogRoute(page)||catalogSearch==null)return;
-        catalogScroll=scroll.getScrollY();catalogCursor=Math.max(0,catalogSearch.getSelectionStart());
+        catalogScroll=scroll.getScrollY();catalogCursor=Math.max(0,catalogSearch.getSelectionStart());catalogSelectionEnd=Math.max(0,catalogSearch.getSelectionEnd());
         catalogSearchFocused=catalogSearch.hasFocus();
         View focused=catalogResults==null?null:catalogResults.findFocus();
         catalogFocusedRow=focused!=null&&focused.getTag() instanceof String?(String)focused.getTag():null;
@@ -213,7 +213,7 @@ public final class MainActivity extends AppCompatActivity {
         final android.widget.EditText field=catalogSearch;
         if(field==null)return;
         final boolean restoreSearch=catalogSearchFocused, restoreKeyboard=catalogKeyboard;
-        final int cursor=catalogCursor, position=catalogScroll;
+        final int cursor=catalogCursor, selectionEnd=catalogSelectionEnd, position=catalogScroll;
         final String rowKey=catalogFocusedRow;
         final long generation=userInteractionGeneration;
         scroll.post(()->{
@@ -222,7 +222,7 @@ public final class MainActivity extends AppCompatActivity {
             if(!catalogRoute(page)||field!=catalogSearch||isFinishing()||isDestroyed()||generation!=userInteractionGeneration)return;
             if(restoreSearch){
                 if(field.requestFocus()){
-                    field.setSelection(Math.min(cursor,field.length()));
+                    field.setSelection(Math.min(cursor,field.length()),Math.min(selectionEnd,field.length()));
                     if(restoreKeyboard)field.post(()->{
                         if(catalogRoute(page)&&field==catalogSearch&&field.hasFocus()&&!isFinishing()&&!isDestroyed()&&generation==userInteractionGeneration){
                             android.view.inputmethod.InputMethodManager ime=getSystemService(android.view.inputmethod.InputMethodManager.class);
@@ -331,7 +331,7 @@ public final class MainActivity extends AppCompatActivity {
     private String catalogKey(int route,String field){return "uxm.catalog."+(route==APPS?"apps":"modules")+"."+field;}
     private void saveCatalogState(int route){
         if(!catalogRoute(route))return;
-        CatalogNavigation.State saved=new CatalogNavigation.State(catalogQuery,catalogCursor,catalogScroll,catalogFocusedRow,catalogSearchFocused,catalogKeyboard,catalogFilter);
+        CatalogNavigation.State saved=new CatalogNavigation.State(catalogQuery,catalogCursor,catalogSelectionEnd,catalogScroll,catalogFocusedRow,catalogSearchFocused,catalogKeyboard,catalogFilter);
         catalogStates.put(route,saved);
         // Keep cursor/focus in memory even when persistent fields did not change.
         String queryKey=catalogKey(route,"query"),scrollKey=catalogKey(route,"scroll"),filterKey=catalogKey(route,"filter");
@@ -345,7 +345,7 @@ public final class MainActivity extends AppCompatActivity {
         CatalogNavigation.State saved=catalogStates.get(route);
         if(saved==null)saved=new CatalogNavigation.State(appearance.getString(catalogKey(route,"query"),""),0,
                 appearance.getInt(catalogKey(route,"scroll"),0),null,false,false,CatalogNavigation.filter(appearance.getString(catalogKey(route,"filter"),"INSTALLED")));
-        catalogQuery=saved.query;catalogCursor=saved.cursor;catalogScroll=saved.scroll;catalogFocusedRow=saved.focus;
+        catalogQuery=saved.query;catalogCursor=saved.cursor;catalogSelectionEnd=saved.selectionEnd;catalogScroll=saved.scroll;catalogFocusedRow=saved.focus;
         catalogSearchFocused=saved.searchFocused;catalogKeyboard=saved.keyboard;catalogFilter=saved.filter;
     }
     private Chip filterChip(int label,UnifiedCatalog.Filter filter){
@@ -425,10 +425,10 @@ public final class MainActivity extends AppCompatActivity {
             java.util.List<View> ordered=new java.util.ArrayList<>();
             for(UnifiedCatalog.Match match:unifiedCatalog.searchApps(catalogQuery,pkg->apps.computeIfAbsent(pkg,icons::load).label)){
                 String pkg=match.packageName;AppIconProvider.Entry app=apps.computeIfAbsent(pkg,icons::load);List<TweakSpec> members=unifiedCatalog.apps().get(pkg);visible++;
-                Boolean scope=snapshot.catalogScope(pkg);
-                String details=appIdentity(pkg,app)+" · "+getString(R.string.ui_app_members,members.size())+" · "+getString(scope==null?R.string.ui_scope_unknown:scope?R.string.ui_scope_approved:R.string.ui_scope_needed);
                 View row=appPresentationRows.get(pkg);
                 if(row==null){
+                    Boolean scope=snapshot.catalogScope(pkg);
+                    String details=appIdentity(pkg,app)+" · "+getString(R.string.ui_app_members,members.size())+" · "+getString(scope==null?R.string.ui_scope_unknown:scope?R.string.ui_scope_approved:R.string.ui_scope_needed);
                     LinearLayout card=catalogSurface(catalogResults);
                     catalogHeader(card,pkg,app.label,details,java.util.Collections.singletonList(pkg),v->openCatalogApp(pkg),app);
                     row=(View)card.getParent();appPresentationRows.put(pkg,row);
@@ -471,7 +471,15 @@ public final class MainActivity extends AppCompatActivity {
         search.setId(R.id.hooklab_catalog_search);
         search.setTag(R.id.hooklab_uxm_identity,"uxm:search#1");
         search.setFocusableInTouchMode(true);
+        // Catalog terms are literal labels and identifiers, not prose. Do not
+        // request dictionary suggestions, personalized learning or autofill.
+        search.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         search.setSingleLine(true);
+        search.setImeOptions(search.getImeOptions()|android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        // CatalogNavigation owns query/cursor restoration; avoid a second
+        // framework restore of the same EditText, which can restart input.
+        search.setSaveEnabled(false);
         search.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});
         search.setHint(apps?R.string.uxm_search_apps:R.string.uxm_search_modules);
         search.setText(catalogQuery);
@@ -1023,7 +1031,9 @@ public final class MainActivity extends AppCompatActivity {
         if(fixedUxmPalette)getTheme().applyStyle(R.style.ThemeOverlay_HookLab_Uxm01,true);
         linkedDestination=state!=null&&state.getBoolean("uxm.linkedDestination");
         // These are the catalog target packages declared individually in the manifest.
-        icons=new AppIconProvider(this,new HashSet<>(java.util.Arrays.asList("br.art.code.meucronogramacapilar","com.machiav3lli.fdroid","com.looker.droidify","com.fugo.wowsolitaire","com.openai.chatgpt")));
+        CatalogIconState retainedIcons=new androidx.lifecycle.ViewModelProvider(this).get(CatalogIconState.class);
+        String iconTheme=appearance.getInt("night",AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)+":"+appearance.getBoolean("dynamicColors",true);
+        icons=new AppIconProvider(this,new HashSet<>(java.util.Arrays.asList("br.art.code.meucronogramacapilar","com.machiav3lli.fdroid","com.looker.droidify","com.fugo.wowsolitaire","com.openai.chatgpt")),retainedIcons.icons,iconTheme);
         diagnosticState=new androidx.lifecycle.ViewModelProvider(this).get(DiagnosticWorkspaceState.class);
         stateStore = new FrameworkStateStore(environment);
         if(environment.currentService()==null)snapshot=FrameworkSnapshot.disconnected();
@@ -1049,6 +1059,7 @@ public final class MainActivity extends AppCompatActivity {
         selectedAppPackage=state==null?null:state.getString("selectedAppPackage");
         catalogScroll=boundedScroll(state==null?appearance.getInt("catalog.scroll",0):state.getInt("catalogScroll"));
         catalogCursor=state==null?0:Math.max(0,state.getInt("catalogCursor"));
+        catalogSelectionEnd=state==null?0:Math.max(0,state.getInt("catalogSelectionEnd",catalogCursor));
         catalogSearchFocused=state!=null&&state.getBoolean("catalogSearchFocused");catalogKeyboard=state!=null&&state.getBoolean("catalogKeyboard");catalogFocusedRow=state==null?null:state.getString("catalogFocusedRow");
         if(state!=null){java.util.ArrayList<Bundle> history=state.getParcelableArrayList("r02BackRoutes");if(history!=null)for(Bundle frame:history)if(frame!=null&&validFrame(frame))backRoutes.push(frame);}
         detailReturnPage = state == null ? MODULES : state.getInt("detailReturnPage", MODULES);
@@ -1066,7 +1077,7 @@ public final class MainActivity extends AppCompatActivity {
         if(!newCatalogSchema){int old=legacyByApp?APPS:MODULES;
             appearance.edit().putString(catalogKey(old,"query"),appearance.getString(UI04_QUERY_KEY,""))
                 .putInt(catalogKey(old,"scroll"),appearance.getInt("catalog.scroll",0)).putBoolean("uxm.catalog.v1",true).apply();}
-        if(state!=null){for(int route:new int[]{MODULES,APPS}){Bundle saved=state.getBundle(catalogKey(route,"saved"));if(saved!=null)catalogStates.put(route,new CatalogNavigation.State(saved.getString("query"),saved.getInt("cursor"),saved.getInt("scroll"),saved.getString("focus"),saved.getBoolean("searchFocused"),saved.getBoolean("keyboard"),CatalogNavigation.filter(saved.getString("filter"))));}}
+        if(state!=null){for(int route:new int[]{MODULES,APPS}){Bundle saved=state.getBundle(catalogKey(route,"saved"));if(saved!=null)catalogStates.put(route,new CatalogNavigation.State(saved.getString("query"),saved.getInt("cursor"),saved.getInt("selectionEnd",saved.getInt("cursor")),saved.getInt("scroll"),saved.getString("focus"),saved.getBoolean("searchFocused"),saved.getBoolean("keyboard"),CatalogNavigation.filter(saved.getString("filter"))));}}
         loadCatalogState(page);
         // Explicit-component deep link accepts only an exact registered hook ID.
         if (state == null && getIntent() != null
@@ -1343,7 +1354,7 @@ public final class MainActivity extends AppCompatActivity {
         });
     }
     @Override protected void onStop() {
-        catalogVisible=false;catalogUpdatesRequested=false;clearAppPresentation();invalidateHome();++updateGeneration;catalogHandler.removeCallbacks(expireCatalogUpdates);rememberCatalog();if(packageReceiverRegistered){unregisterReceiver(packageReceiver);packageReceiverRegistered=false;}icons.clear();
+        catalogVisible=false;catalogUpdatesRequested=false;clearAppPresentation();invalidateHome();++updateGeneration;catalogHandler.removeCallbacks(expireCatalogUpdates);rememberCatalog();if(packageReceiverRegistered){unregisterReceiver(packageReceiver);packageReceiverRegistered=false;}if(!isChangingConfigurations())icons.clear();
         if(diagnosticRoot(page))diagnosticState.scroll[diagnosticIndex(page)]=scroll.getScrollY();
         captureDeadlineHandler.removeCallbacks(captureDeadlineRefresh);
         ((HookLabApp) getApplication()).removeObserver(frameworkObserver);
@@ -1362,10 +1373,10 @@ public final class MainActivity extends AppCompatActivity {
     @Override protected void onSaveInstanceState(Bundle out) {
         out.putInt("r04.scroll",boundedScroll(scroll.getScrollY()));
         out.putString("r04.staticFocus",staticFocusRoute()?staticFocusKey():null);
-        rememberCatalog();out.putString("selectedAppPackage",selectedAppPackage);out.putInt("catalogScroll",catalogScroll);out.putInt("catalogCursor",catalogCursor);out.putBoolean("catalogSearchFocused",catalogSearchFocused);out.putBoolean("catalogKeyboard",catalogKeyboard);out.putString("catalogFocusedRow",catalogFocusedRow);out.putParcelableArrayList("r02BackRoutes",new java.util.ArrayList<>(backRoutes.snapshot()));
+        rememberCatalog();out.putString("selectedAppPackage",selectedAppPackage);out.putInt("catalogScroll",catalogScroll);out.putInt("catalogCursor",catalogCursor);out.putInt("catalogSelectionEnd",catalogSelectionEnd);out.putBoolean("catalogSearchFocused",catalogSearchFocused);out.putBoolean("catalogKeyboard",catalogKeyboard);out.putString("catalogFocusedRow",catalogFocusedRow);out.putParcelableArrayList("r02BackRoutes",new java.util.ArrayList<>(backRoutes.snapshot()));
         out.putBoolean("uxm.catalog.v1",true);out.putBoolean("uxm.linkedDestination",linkedDestination);
         for(java.util.Map.Entry<Integer,CatalogNavigation.State> entry:catalogStates.entrySet()){
-            CatalogNavigation.State v=entry.getValue();Bundle saved=new Bundle();saved.putString("query",v.query);saved.putInt("cursor",v.cursor);saved.putInt("scroll",v.scroll);saved.putString("focus",v.focus);saved.putBoolean("searchFocused",v.searchFocused);saved.putBoolean("keyboard",v.keyboard);saved.putString("filter",v.filter.name());out.putBundle(catalogKey(entry.getKey(),"saved"),saved);
+            CatalogNavigation.State v=entry.getValue();Bundle saved=new Bundle();saved.putString("query",v.query);saved.putInt("cursor",v.cursor);saved.putInt("selectionEnd",v.selectionEnd);saved.putInt("scroll",v.scroll);saved.putString("focus",v.focus);saved.putBoolean("searchFocused",v.searchFocused);saved.putBoolean("keyboard",v.keyboard);saved.putString("filter",v.filter.name());out.putBundle(catalogKey(entry.getKey(),"saved"),saved);
         }
         out.putInt("page", page); out.putString("selectedHookId", selectedHookId);
         out.putInt("helpReturnPage", helpReturnPage);

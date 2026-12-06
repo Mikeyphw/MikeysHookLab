@@ -310,6 +310,22 @@ public final class FrameworkFixtureTest {
                 }catch(android.content.pm.PackageManager.NameNotFoundException absent){throw new AssertionError(absent);}
                 assertEquals(AppIconProvider.Availability.NOT_INSTALLED,icons.load(PKG).availability);
                 assertEquals(AppIconProvider.Availability.UNKNOWN,icons.load("com.hooklab.unreviewed.fixture").availability);
+                AppIconProvider.Retained retained=new AppIconProvider.Retained();
+                AppIconProvider first=new AppIconProvider(a,Set.of(a.getPackageName(),PKG),retained,"theme-a");
+                AppIconProvider.Entry initialIcon=first.load(a.getPackageName());
+                assertEquals(AppIconProvider.Availability.AVAILABLE,initialIcon.availability);
+                assertEquals(1,retained.cache.size());
+                AppIconProvider successor=new AppIconProvider(a,Set.of(a.getPackageName(),PKG),retained,"theme-a");
+                assertEquals(1,retained.cache.size());
+                AppIconProvider.Entry successorIcon=successor.load(a.getPackageName());
+                assertNotSame(initialIcon.drawable,successorIcon.drawable);
+                assertTrue(iconPixels(initialIcon.drawable).sameAs(iconPixels(successorIcon.drawable)));
+                successor.load(PKG);successor.load("com.hooklab.unreviewed.fixture");assertEquals(1,retained.cache.size());
+                new AppIconProvider(a,Set.of(a.getPackageName()),retained,"theme-b");assertEquals(0,retained.cache.size());
+                AppIconProvider changedTheme=new AppIconProvider(a,Set.of(a.getPackageName()),retained,"theme-b");
+                changedTheme.load(a.getPackageName());assertEquals(1,retained.cache.size());
+                android.content.res.Configuration changed=new android.content.res.Configuration(a.getResources().getConfiguration());
+                changed.fontScale+=0.1f;retained.prepare(changed,"theme-b");assertEquals(0,retained.cache.size());
             });
             stage="R02_CATALOG_ROUTES";
             androidx.test.espresso.Espresso.pressBack();

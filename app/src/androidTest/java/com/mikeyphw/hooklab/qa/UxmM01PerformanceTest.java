@@ -82,10 +82,17 @@ public final class UxmM01PerformanceTest {
                 &&(!query.equals(EMPTY)||contains(root,R.string.uxm_no_apps,false));
     }
     private void timed(Map<String,JSONArray> rows,int i,String op,ActivityScenario<MainActivity> s,Action action,Ready predicate)throws Exception{
+        timed(rows,i,op,s,action,predicate,null);
+    }
+    private void timed(Map<String,JSONArray> rows,int i,String op,ActivityScenario<MainActivity> s,Action action,Ready predicate,long[] searchMarks)throws Exception{
         String key="M01_"+i+"_"+op.replace('-','_').toUpperCase(Locale.ROOT);
-        phase=key+"_ACTION";long start=SystemClock.elapsedRealtimeNanos();action.run();
+        phase=key+"_ACTION";long start=SystemClock.elapsedRealtimeNanos();
+        if(searchMarks!=null)searchMarks[0]=start;
+        action.run();
         phase=key+"_READY";ready(s,predicate);
-        phase=key+"_FRAME";frame(s);long elapsed=SystemClock.elapsedRealtimeNanos()-start;
+        if(searchMarks!=null)searchMarks[5]=SystemClock.elapsedRealtimeNanos();
+        phase=key+"_FRAME";frame(s);long end=SystemClock.elapsedRealtimeNanos(),elapsed=end-start;
+        if(searchMarks!=null)searchMarks[6]=end;
         assertTrue(elapsed>0);rows.computeIfAbsent(op,k->new JSONArray()).put(elapsed);
     }
     @Test public void m01CandidatePerformance()throws Exception{
@@ -93,14 +100,23 @@ public final class UxmM01PerformanceTest {
         try{
             guard();Context ctx=app();SharedPreferences prefs=ctx.getSharedPreferences("appearance",Context.MODE_PRIVATE);
             Map<String,Object> beforePrefs=snapshot(prefs);PackStore store=new PackStore(new File(ctx.getFilesDir(),"hookpacks").toPath());
-            String before=store.state().reviewDigest(),after=null;Map<String,JSONArray> rows=new LinkedHashMap<>();Throwable primary=null;
+            String before=store.state().reviewDigest(),after=null;Map<String,JSONArray> rows=new LinkedHashMap<>();JSONArray searchPhases=new JSONArray();Throwable primary=null;
             try{
                 for(int i=1;i<=3;i++){
                     phase="M01_SETUP";SharedPreferences.Editor edit=prefs.edit();for(String k:CATALOG_KEYS)edit.remove(k);assertTrue(edit.commit());
                     try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
                         ready(s,r->route(r,201,R.string.app_name));nav(s,202);ready(s,r->catalog(r,"",false,false));
                         timed(rows,i,"apps-open",s,()->nav(s,204),r->apps(r,"",false,false,true,true));
-                        timed(rows,i,"apps-search",s,()->{View root=ready(s,r->apps(r,"",false,false,true,true));onView(withId(R.id.hooklab_catalog_search)).inRoot(withDecorView(is(root))).perform(scrollTo(),click());ready(s,r->apps(r,"",true,true,true,true));onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(CHATGPT));},r->apps(r,CHATGPT,true,true,true,false));
+                        // Observe the same cold action, without warming the IME,
+                        // changing readiness polling, or moving any work outside the timer.
+                        long[] marks=new long[7];
+                        timed(rows,i,"apps-search",s,()->{
+                            View root=ready(s,r->apps(r,"",false,false,true,true));marks[1]=SystemClock.elapsedRealtimeNanos();
+                            onView(withId(R.id.hooklab_catalog_search)).inRoot(withDecorView(is(root))).perform(scrollTo(),click());marks[2]=SystemClock.elapsedRealtimeNanos();
+                            ready(s,r->apps(r,"",true,true,true,true));marks[3]=SystemClock.elapsedRealtimeNanos();
+                            onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(CHATGPT));marks[4]=SystemClock.elapsedRealtimeNanos();
+                        },r->apps(r,CHATGPT,true,true,true,false),marks);
+                        JSONArray parts=new JSONArray();for(int step=1;step<marks.length;step++)parts.put(marks[step]-marks[step-1]);searchPhases.put(parts);
                         timed(rows,i,"apps-empty",s,()->onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(EMPTY)),r->apps(r,EMPTY,true,true,false,false));
                         timed(rows,i,"apps-clear",s,()->{onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(""));closeSoftKeyboard();},r->apps(r,"",false,true,true,true));
                         timed(rows,i,"apps-recreate",s,s::recreate,r->apps(r,"",false,true,true,true));
@@ -116,6 +132,7 @@ public final class UxmM01PerformanceTest {
             }
             phase="M01_WRITE";JSONObject samples=new JSONObject();for(var e:rows.entrySet())samples.put(e.getKey(),e.getValue());
             json("m01-candidate-performance.json",new JSONObject().put("source",ctx.getString(R.string.hooklab_build_source)).put("unit","nanoseconds").put("real_activity",true).put("scope","candidate-m01-tasks").put("installed_state_unchanged",true).put("appearance_restored",true).put("before_state_sha256",before).put("after_state_sha256",after).put("samples",samples));
+            json("m01-search-phases.json",new JSONObject().put("schema","hooklab.uxm.m01-search-phases.v1").put("source",ctx.getString(R.string.hooklab_build_source)).put("unit","nanoseconds").put("samples",searchPhases));
         }catch(Exception|AssertionError|LinkageError failure){QaFailureEvidence.record(app(),"m01CandidatePerformance",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
     }
 }

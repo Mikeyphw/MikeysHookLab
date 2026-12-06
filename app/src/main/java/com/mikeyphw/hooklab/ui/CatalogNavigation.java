@@ -35,13 +35,17 @@ public final class CatalogNavigation {
     }
     public static final class State {
         public final String query, focus;
-        public final int cursor, scroll;
+        public final int cursor, selectionEnd, scroll;
         public final boolean searchFocused, keyboard;
         public final UnifiedCatalog.Filter filter;
         public State(String query,int cursor,int scroll,String focus,boolean searchFocused,boolean keyboard,UnifiedCatalog.Filter filter) {
+            this(query,cursor,cursor,scroll,focus,searchFocused,keyboard,filter);
+        }
+        public State(String query,int cursor,int selectionEnd,int scroll,String focus,boolean searchFocused,boolean keyboard,UnifiedCatalog.Filter filter) {
             String q=query==null?"":query;
             this.query=q.substring(0,Math.min(q.length(),256));
             this.cursor=Math.max(0,Math.min(cursor,this.query.length()));
+            this.selectionEnd=Math.max(0,Math.min(selectionEnd,this.query.length()));
             this.scroll=Math.max(0,Math.min(scroll,1000000));
             this.focus=focus!=null&&focus.length()<=256?focus:null;
             this.searchFocused=searchFocused;

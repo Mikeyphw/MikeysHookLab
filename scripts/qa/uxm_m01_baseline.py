@@ -6,18 +6,38 @@ The preparation step is the existing workspace worker's verified preparation.
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import statistics
 from pathlib import Path
 
-from qualification import require
 import native_smoke as n
 import uxm_calibration as c
 import uxm_full_calibration as full
 import uxm_workspace_calibration as workspace
+from qualification import require
 
 SCHEMA = 'hooklab.uxm.m01-candidate-performance.v1'
 SCOPE = 'candidate-m01-tasks'
+SEARCH_PHASES = ('initial_ready', 'click', 'ime_ready', 'replace_text', 'result_ready', 'frame_commit')
+
+
+def search_diagnostics(raw, observations, ident):
+    """Supplemental source-bound split of the unchanged search timing budget."""
+    require(len(raw) <= 4096, 'M01 search diagnostic too large')
+    row = c.strict_json(raw)
+    require(type(row) is dict and set(row) == {'schema', 'source', 'unit', 'samples'} and
+            row['schema'] == 'hooklab.uxm.m01-search-phases.v1' and
+            row['source'] == ident['source_sha'] and row['unit'] == 'nanoseconds',
+            'M01 search diagnostic identity drift')
+    values = row['samples']
+    require(type(values) is list and len(values) == 3, 'M01 search diagnostic sample roster drift')
+    totals = observations['apps-search']['samples']
+    for sample, total in zip(values, totals):
+        require(type(sample) is list and len(sample) == len(SEARCH_PHASES) and
+                all(type(x) is int and 0 <= x <= total for x in sample) and sum(sample) == total,
+                'M01 search diagnostic timing mismatch')
+    return [dict(zip(SEARCH_PHASES, sample)) for sample in values]
 
 
 def records(out, ident):
@@ -57,8 +77,8 @@ def binding(out, ident, env, app, test, before, after):
             'M01 display witness drift')
     require(all(re.fullmatch('[0-9a-f]{64}', h) for h in (app, test)), 'Invalid APK digests')
     observations = records(out, ident)
-    from uxm_m01_review import check_candidate, REVIEW_SHA
     from uxm_m01_legacy import FROZEN_BINDING_SHA
+    from uxm_m01_review import REVIEW_SHA, check_candidate
     comparison = check_candidate(c.ROOT, observations)
     return {'schema': SCHEMA, 'identity': ident, 'environment': env, 'app_apk_sha256': app,
             'test_apk_sha256': test, 'display_before': before, 'display_after': after,
@@ -75,11 +95,15 @@ def capture(out):
     app, test = apk_pair()
     n.installed_digest(n.PKG, app); n.installed_digest(n.PKG + '.test', test)
     before = full.display_snapshot(out, ident, app, test)
-    n.adb('shell', 'run-as', n.PKG, 'rm', '-f', full.BASE + 'm01-candidate-performance.json')
+    n.adb('shell', 'run-as', n.PKG, 'rm', '-f', full.BASE + 'm01-candidate-performance.json',
+          full.BASE + 'm01-search-phases.json')
     c.instrument('m01CandidatePerformance', out, ident, app, test)
     (out / 'performance.json').write_bytes(full.pull('m01-candidate-performance.json'))
     after = full.display_snapshot(out, ident, app, test)
     n.installed_digest(n.PKG, app); n.installed_digest(n.PKG + '.test', test)
+    # Print only the fixed numeric phases, even when the unchanged budget gate fails.
+    split = search_diagnostics(full.pull('m01-search-phases.json'), records(out, ident), ident)
+    print('UXM_M01_SEARCH_PHASES ' + json.dumps({'source': ident['source_sha'], 'unit': 'nanoseconds', 'samples': split}, sort_keys=True), flush=True)
     c.write(out / 'binding.json', binding(out, ident, env, app, test, before, after))
 
 

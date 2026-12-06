@@ -11,7 +11,7 @@ import com.mikeyphw.hooklab.R;
 import java.util.HashSet;
 import java.util.Set;
 
-/** Per-Activity bounded cache of independent drawable states; never caches failures. */
+/** Activity-owned loader; only positive package drawable states may survive recreation. */
 final class AppIconProvider {
     enum Availability { AVAILABLE, NOT_INSTALLED, UNKNOWN }
     static final class Entry {
@@ -24,15 +24,32 @@ final class AppIconProvider {
     private final Context context;
     private final PackageManager manager;
     private final Set<String> visible;
-    private final IconStateCache<Drawable.ConstantState> cache=new IconStateCache<>(MAX);
-    private Configuration configuration;
-    AppIconProvider(Context context,Set<String> visible){this.context=context;this.manager=context.getPackageManager();this.visible=new HashSet<>(visible);configuration=new Configuration(context.getResources().getConfiguration());}
+    /** No Context, View, Entry or live Drawable survives Activity recreation. */
+    static final class Retained {
+        final IconStateCache<Drawable.ConstantState> cache=new IconStateCache<>(MAX);
+        private Configuration configuration;
+        private String themeKey;
+        void prepare(Configuration now,String theme){
+            if(configuration==null||!configuration.equals(now)||!java.util.Objects.equals(themeKey,theme)){
+                cache.clear();configuration=new Configuration(now);themeKey=theme;
+            }
+        }
+    }
+    private final Retained retained;
+    private final IconStateCache<Drawable.ConstantState> cache;
+    private final String themeKey;
+    AppIconProvider(Context context,Set<String> visible){this(context,visible,new Retained(),"");}
+    AppIconProvider(Context context,Set<String> visible,Retained retained,String themeKey){
+        this.context=context;this.manager=context.getPackageManager();this.visible=new HashSet<>(visible);
+        this.retained=retained;this.cache=retained.cache;this.themeKey=themeKey;
+        retained.prepare(context.getResources().getConfiguration(),themeKey);
+    }
     void invalidate(String pkg){cache.invalidate(pkg);}
     void clear(){cache.clear();}
     private Entry fallback(String pkg,Availability state){return new Entry(pkg,AppCompatResources.getDrawable(context,R.drawable.ic_hooklab),state);}
     Entry load(String pkg){
         Configuration now=context.getResources().getConfiguration();
-        if(!configuration.equals(now)){clear();configuration=new Configuration(now);}
+        retained.prepare(now,themeKey);
         if(!visible.contains(pkg))return fallback(pkg,Availability.UNKNOWN);
         try{
             PackageInfo info=manager.getPackageInfo(pkg,0);
