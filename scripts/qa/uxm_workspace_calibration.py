@@ -5,14 +5,22 @@ neutral primitives through the existing F09 hardware canvas; verify every
 original image and restore the exact display state on failure as well as success.
 """
 from __future__ import annotations
-import argparse, os, re, shutil, statistics, subprocess
+
+import argparse
+import os
+import re
+import shutil
+import statistics
+import subprocess
 from pathlib import Path
-from qualification import canonical, require
-from uxm_calibration import obj, read, roster, sha, write, spec as calibration_spec
+
 import uxm_contract as contract
-import uxm_route_calibration as route
 import uxm_full_calibration as full
 import uxm_reference as reference
+import uxm_route_calibration as route
+from qualification import canonical, require
+from uxm_calibration import obj, read, roster, sha, write
+from uxm_calibration import spec as calibration_spec
 
 ROOT=contract.ROOT
 DESIGN=ROOT/contract.REL
@@ -30,7 +38,7 @@ LAYOUT=route.LAYOUT.replace(OLD_REGIONS,NEW_REGIONS).replace(
     "if(e.matches('dialog[open]'))emit('fill',screen,screen,color(getComputedStyle(e,'::backdrop').backgroundColor),{radius:0});\n  emit('fill',b,c,color(s.backgroundColor)")
 
 
-def cases():
+def historical_cases():
     data=contract.validate();_,ext,_=calibration_spec(); result={}
     for row in data['cases']:
         if row['owner'] in ('UX-M02','UX-M03'):
@@ -40,6 +48,13 @@ def cases():
             key='workspace-extension-'+row['id']+'-'+state
             result[key]={**row,'id':key,'reference_id':row['id'],'state':state,'kind':'extension','theme':'dark'}
     require(len(result)==39 and sum(x['kind']=='frozen' for x in result.values())==27,'Workspace roster drift')
+    return result
+
+
+def cases():
+    from phone_scope import phone_viewport
+    result={k:v for k,v in historical_cases().items() if phone_viewport(v['viewport'])}
+    require(len(result)==37 and sum(x['kind']=='frozen' for x in result.values())==25,'Phone workspace roster drift')
     return result
 
 
@@ -128,16 +143,16 @@ def verify_browser(out,ident):
 
 
 def browser(out,executable=None):
+    import native_smoke as n
     from playwright.sync_api import sync_playwright
     from uxm_f07 import RASTER_ARGS
-    import native_smoke as n
     ident=None if executable else n.expected_identity();out.mkdir(parents=True,exist_ok=False);rows=cases()
     with sync_playwright() as p:
         driver=p.chromium.launch(executable_path=executable,headless=True,args=list(RASTER_ARGS))
         try:
             for part in ('first','second'):browser_pass(out/part,driver,rows)
         finally:driver.close()
-    write(out/'binding.json',browser_binding(out,ident));print('UXM_WORKSPACE_BROWSER_REPEAT_PASS 39; REVIEW_PENDING',flush=True)
+    write(out/'binding.json',browser_binding(out,ident));print(f'UXM_WORKSPACE_BROWSER_REPEAT_PASS {len(rows)}; REVIEW_PENDING',flush=True)
 
 
 def capture_case(out,browser_path,ident,app,test,key,c,current):
@@ -165,9 +180,8 @@ def native_records(out,browser_path,ident):
 
 
 def capture_order(rows):
-    # Fail on the historically troublesome tablet first, then the other large
-    # viewports. Keep identical sizes contiguous; never change the case roster.
-    return sorted(rows.items(),key=lambda row:(0 if row[1]['viewport']==[840,1000] else 1, -row[1]['viewport'][0], -row[1]['viewport'][1], row[0]))
+    # Keep identical phone sizes contiguous, including landscape.
+    return sorted(rows.items(),key=lambda row:(-row[1]['viewport'][0], -row[1]['viewport'][1], row[0]))
 
 
 def prepare_parallel():
@@ -176,7 +190,7 @@ def prepare_parallel():
     n.expected_identity();n.guard();renderer=n.configure_renderer()
     require(not any(os.environ.get(k) for k in ('HOOKLAB_SIGNING_KEYSTORE_PATH','HOOKLAB_SIGNING_STORE_PASSWORD','HOOKLAB_SIGNING_KEY_ALIAS','HOOKLAB_SIGNING_KEY_PASSWORD')),'release credentials refused in workspace worker')
     for name in n.OWNED_PACKAGES:
-        res=subprocess.run(['adb','-s',n.SERIAL,'shell','pm','path',name],capture_output=True,text=True,timeout=20)
+        res=subprocess.run(['adb','-s',n.SERIAL,'shell','pm','path',name],capture_output=True,text=True,timeout=20,check=False)
         require(res.returncode in (0,1) and not res.stdout.strip() and not res.stderr.strip(),'preexisting or unobservable app refused')
     for name,pattern in ((n.PKG,'app/build/outputs/apk/debug/*.apk'),(n.PKG+'.test','app/build/outputs/apk/androidTest/debug/*.apk')):
         apk=n.one(pattern);n.install_apk(apk);n.installed_digest(name,n.digest(apk))
@@ -292,5 +306,5 @@ def main():
     if a.mode=='compare':
         with a.out.open('xb') as f:f.write(data)
     else:require(read(a.out)==data,'Workspace independent recomputation drift')
-    print('UXM_WORKSPACE_'+a.mode.upper()+'_PASS 39; REVIEW_PENDING',flush=True)
+    print('UXM_WORKSPACE_'+a.mode.upper()+f'_PASS {len(cases())}; REVIEW_PENDING',flush=True)
 if __name__=='__main__':main()

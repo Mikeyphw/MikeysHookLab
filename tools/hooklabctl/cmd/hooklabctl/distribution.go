@@ -24,6 +24,7 @@ const indexPayloadMax = 48000
 
 var repoName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$`)
 var releaseCases = []string{"api29-compact", "api29-standard", "api36-360", "api36-390", "api36-393", "api36-600", "api36-840", "api36-compact", "api36-landscape", "api36-tablet-landscape"}
+var phoneReleaseCases = []string{"api29-compact", "api29-standard", "api36-360", "api36-390", "api36-393", "api36-compact", "api36-landscape"}
 var releaseGates = []string{"source", "android", "ci24", "terminal", "design", "visual", "adaptive", "go"}
 
 func positiveBound(m map[string]any, k string, max int64) bool { return n(m, k) > 0 && n(m, k) <= max }
@@ -149,8 +150,15 @@ func checkReleaseReceipt(b []byte, repo string, p map[string]any) error {
 	if !ok || s(f, "verdict") != "NOT_APPLICABLE" || s(f, "job_result") != "skipped" {
 		return invalid
 	}
+	expectedCases := releaseCases
+	if profile, present := q["adaptive_profile"]; present {
+		if profile != "phone-v1" {
+			return invalid
+		}
+		expectedCases = phoneReleaseCases
+	}
 	cases, ok := arr(q, "adaptive_cases")
-	if !ok || len(cases) != 10 {
+	if !ok || len(cases) != len(expectedCases) {
 		return invalid
 	}
 	seen := map[string]bool{}
@@ -161,7 +169,7 @@ func checkReleaseReceipt(b []byte, repo string, p map[string]any) error {
 		}
 		seen[c] = true
 	}
-	for _, c := range releaseCases {
+	for _, c := range expectedCases {
 		if !seen[c] {
 			return invalid
 		}

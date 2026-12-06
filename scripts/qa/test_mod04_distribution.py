@@ -43,8 +43,19 @@ class DistributionChecks(unittest.TestCase):
             sources=sorted(ROOT.glob('sdk/src/main/java/**/*.java'))+sorted(ROOT.glob('runtime/src/main/java/**/*.java'))+[ROOT/'scripts/qa/Mod04DistributionChecks.java',ROOT/'scripts/qa/Mod02PackChecks.java',ROOT/'app/src/main/java/com/mikeyphw/hooklab/packs/distribution/GithubRepository.java']+[ROOT/'app/src/main/java/com/mikeyphw/hooklab'/x for x in ('core/TweakSpec.java','core/TweakCompatibility.java','core/HookGroupCatalog.java','ui/FrameworkSnapshot.java','ui/UnifiedCatalog.java','ui/CatalogUpdates.java','packs/RepositoryPresentation.java')]
             run('javac','--release','17','-Xlint:all','-Werror','-d',classes,*sources)
             gates={g:{'verdict':'PASS','job_result':'success'} for g in ('source','android','ci24','terminal','design','visual','adaptive','go')};gates['functional']={'verdict':'NOT_APPLICABLE','job_result':'skipped'}
-            q={'schema':'hooklab.qualification.receipt.v1','repository':REPO,'source_sha':'a'*40,'source_tree':'b'*40,'run_id':'123','run_attempt':'1','overall':'PASS_TARGETED_HOSTED','plan_sha256':'e'*64,'visual_partition':'workspace-v1','gates':gates,'adaptive_cases':sorted(CASES),'physical_device_qualified':False,'release_qualified':False,'visual_approved':False}
+            q={'schema':'hooklab.qualification.receipt.v1','repository':REPO,'source_sha':'a'*40,'source_tree':'b'*40,'run_id':'123','run_attempt':'1','overall':'PASS_TARGETED_HOSTED','plan_sha256':'e'*64,'visual_partition':'workspace-v1','adaptive_profile':'phone-v1','gates':gates,'adaptive_cases':sorted(CASES),'physical_device_qualified':False,'release_qualified':False,'visual_approved':False}
             qb=canonical(q);qh=digest(qb);(inputs/(qh+'.json')).write_bytes(qb)
+            from phone_scope import ALL_CASES
+            profiles=p/'profiles';profiles.mkdir()
+            unmarked={k:v for k,v in q.items() if k!='adaptive_profile'}
+            cases=sorted(CASES)
+            receipts={'phone':q,'legacy':{**unmarked,'adaptive_cases':sorted(ALL_CASES)},
+                      'unmarked':unmarked,'missing':{**q,'adaptive_cases':cases[1:]},
+                      'wide':{**q,'adaptive_cases':sorted(ALL_CASES)},
+                      'unknown':{**q,'adaptive_profile':'unknown'},'null':{**q,'adaptive_profile':None},
+                      'duplicate':{**q,'adaptive_cases':cases[1:]+[cases[1]]}}
+            for name,receipt in receipts.items():(profiles/(name+'.json')).write_bytes(canonical(receipt))
+            run('java','-cp',f'{classes}:{ROOT/"runtime/src/main/resources"}','Mod04DistributionChecks','profiles',profiles,REPO)
             def row(module,version,asset):
                 m=manifest(module,version=version);pr={'schema':'hooklab.pack.provenance.v1','source_sha':'a'*40,'source_tree':'b'*40,'run_id':123,'run_attempt':1,'settings_schema':settings_schema(module),'channel':'personal'}
                 mf=p/'manifest.json';mf.write_bytes(canonical(m));pf=p/'provenance.json';pf.write_bytes(canonical(pr));dex=p/'classes.dex';dex.write_bytes(fixture_dex(('L'+m['entrypoint'].replace('.','/')+';').encode()));pack=p/(str(asset)+'.hookpack')
@@ -108,7 +119,7 @@ class DistributionChecks(unittest.TestCase):
             skipped=['functional','ci24 / Standalone dependency preparation','adaptive / Extended UI / exact shared APK build','adaptive_priority / Extended UI / exact shared APK build'];all_jobs=[{'name':n,'run_id':123,'run_attempt':1,'head_sha':'a'*40,'status':'completed','conclusion':'skipped' if n in skipped else 'success'} for n in jobs+skipped]
             for start in range(0,len(all_jobs),5):add('/actions/runs/123/attempts/1/jobs?per_page=5&page='+str(start//5+1),{'jobs':all_jobs[start:start+5],'total_count':len(all_jobs)})
             add('/git/commits/'+'a'*40,{'sha':'a'*40,'tree':{'sha':'b'*40}})
-            archives=[('hooklab-qualification-123-1',zipped({'plan.json':canonical({'source_sha':'a'*40,'source_tree':'b'*40,'plan_sha256':'e'*64,'visual_partition':'workspace-v1'}),'receipt.json':qb})),('hooklab-mod02-test-packs-123-1',zipped({f.name:f.read_bytes() for f in signed.iterdir()}))];inventory=[]
+            archives=[('hooklab-qualification-123-1',zipped({'plan.json':canonical({'source_sha':'a'*40,'source_tree':'b'*40,'plan_sha256':'e'*64,'visual_partition':'workspace-v1','adaptive_profile':'phone-v1'}),'receipt.json':qb})),('hooklab-mod02-test-packs-123-1',zipped({f.name:f.read_bytes() for f in signed.iterdir()}))];inventory=[]
             for aid,(name,data) in enumerate(archives,101):
                 inventory.append({'id':aid,'name':name,'size_in_bytes':len(data),'digest':'sha256:'+digest(data),'expired':False,'expires_at':'2099-01-01T00:00:00Z','workflow_run':{'id':123,'head_sha':'a'*40,'repository_id':42,'head_repository_id':42}});add('/actions/artifacts/'+str(aid)+'/zip',data)
             add('/actions/runs/123/artifacts?per_page=10&page=1',{'artifacts':inventory});(fixtures/'routes.json').write_bytes(canonical(routes))

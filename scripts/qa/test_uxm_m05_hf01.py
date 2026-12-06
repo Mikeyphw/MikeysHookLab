@@ -33,7 +33,10 @@ def migrated_workflow(original, milestone):
 '''
     if text.count(path) != 1 or text.count(old) != 1:
         raise ValueError('unexpected historical acquisition workflow')
-    return text.replace(path, path+"      - '.github/actions/hooklab-predecessor-build/action.yml'\n      - 'scripts/qa/predecessor_build.py'\n").replace(old, new).encode()
+    text = text.replace(path, path+"      - '.github/actions/hooklab-predecessor-build/action.yml'\n      - 'scripts/qa/predecessor_build.py'\n").replace(old, new)
+    # HF07 owner-authorized manual-only acquisition; all execution bytes remain exact.
+    start=text.index('  pull_request:\n');end=text.index('  workflow_dispatch:',start)
+    return (text[:start]+text[end:]).encode()
 
 
 class ObserverRegression(unittest.TestCase):

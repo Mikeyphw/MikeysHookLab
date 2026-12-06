@@ -1,0 +1,54 @@
+--- before
++++ after
+@@ -429,22 +429,44 @@
+     }
+     private void awaitSearch(ActivityScenario<MainActivity> scenario,boolean imeExpected,String query)throws Exception {
+         // Insets and focus are asynchronous across real keyboard transitions.
+-        // Wait for all observable conditions, never manufacture focus in the test.
++        // Keep every original condition; capture only booleans and bounded geometry.
++        final String[] flags={"search_present","insets_present","navigation_present","search_focused",
++            "search_text_matches","search_visible","ime_matches","navigation_matches"};
++        final boolean[] sample=new boolean[flags.length];
++        final int[] geometry=new int[4];
+         for(int i=0;i<50;i++){
+             ins.waitForIdleSync();final boolean[] observed={false};
+             scenario.onActivity(a->{
+                 View root=a.getWindow().getDecorView();android.widget.EditText search=root.findViewById(R.id.hooklab_catalog_search);
+                 androidx.core.view.WindowInsetsCompat w=androidx.core.view.ViewCompat.getRootWindowInsets(root);
+                 NavigationBarView nav=find(root,NavigationBarView.class);
+-                if(search==null||w==null||nav==null)return;
+-                boolean rail=nav instanceof com.google.android.material.navigationrail.NavigationRailView;
+-                Rect bounds=new Rect();boolean visible=search.getGlobalVisibleRect(bounds)&&bounds.height()>=Math.round(48*a.getResources().getDisplayMetrics().density);
+-                observed[0]=search.hasFocus()&&query.contentEquals(search.getText())&&visible
+-                    &&w.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==imeExpected
+-                    &&nav.isShown()==(rail||!imeExpected);
++                java.util.Arrays.fill(sample,false);java.util.Arrays.fill(geometry,0);
++                sample[0]=search!=null;sample[1]=w!=null;sample[2]=nav!=null;
++                int minimum=Math.round(48*a.getResources().getDisplayMetrics().density);
++                geometry[0]=minimum;
++                if(search!=null){
++                    Rect bounds=new Rect();boolean visible=search.getGlobalVisibleRect(bounds);
++                    geometry[1]=search.getHeight();geometry[2]=visible?bounds.height():0;
++                    sample[3]=search.hasFocus();sample[4]=query.contentEquals(search.getText());
++                    sample[5]=visible&&bounds.height()>=minimum;
++                }
++                if(w!=null){geometry[3]=w.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom;
++                    sample[6]=w.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==imeExpected;}
++                if(nav!=null){boolean rail=nav instanceof com.google.android.material.navigationrail.NavigationRailView;
++                    sample[7]=nav.isShown()==(rail||!imeExpected);}
++                observed[0]=true;for(boolean ready:sample)observed[0]&=ready;
+             });
+             if(observed[0])return;SystemClock.sleep(200);
+         }
++        JSONObject evidence=new JSONObject().put("schema","hooklab.uxr04.search-readiness.v1")
++            .put("source",InstrumentationRegistry.getArguments().getString("uxr04_source",""))
++            .put("test",activeTest).put("phase",phase).put("ime_expected",imeExpected)
++            .put("minimum_px",geometry[0]).put("search_height_px",geometry[1])
++            .put("visible_height_px",geometry[2]).put("ime_bottom_px",geometry[3]);
++        for(int i=0;i<flags.length;i++)evidence.put(flags[i],sample[i]);
++        File tmp=new File(folder,"search-readiness.tmp"),target=new File(folder,"search-readiness.json");
++        Files.write(tmp.toPath(),evidence.toString().getBytes(StandardCharsets.UTF_8));
++        Files.move(tmp.toPath(),target.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+         fail("actual search focus, text, keyboard or navigation state not observed");
+     }
+     private void checkCatalogHitTargets(ActivityScenario<MainActivity> s){

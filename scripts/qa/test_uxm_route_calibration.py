@@ -1,9 +1,9 @@
 """Neutral geometry/identity and restoration controls; no browser or Android dependency."""
-import copy
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
 import native_smoke as n
 import uxm_full_calibration as f
 import uxm_route_calibration as c
@@ -72,7 +72,7 @@ class NeutralLifecycle(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError,'primary capture fault' if fail_capture else 'cleanup fault'):c.native(out,None,None,None)
                     self.assertFalse((out/'binding.json').exists());self.assertEqual((out/'restoration-failure.json').exists(),fail_restore)
                 else:
-                    c.native(out,None,None,None);self.assertEqual(len([x for x in order if x[0]=='capture']),15);self.assertEqual(len([x for x in order if x[0]=='size']),5);self.assertEqual(c.obj(out/'binding.json')['approval'],c.REVIEW)
+                    c.native(out,None,None,None);self.assertEqual(len([x for x in order if x[0]=='capture']),14);self.assertEqual(len([x for x in order if x[0]=='size']),4);self.assertEqual(c.obj(out/'binding.json')['approval'],c.REVIEW)
                 self.assertEqual(order[-1],('restore',None))
     def test_complete_matrix(self):self.exercise()
     def test_capture_failure_restores(self):self.exercise(fail_capture=True)

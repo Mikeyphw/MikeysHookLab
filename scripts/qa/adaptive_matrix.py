@@ -131,6 +131,31 @@ def catalog_readiness(source,test,phase):
   return row
  except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
 
+SEARCH_READINESS_PHASES=frozenset(('SEARCH_OPEN','SEARCH_TYPE','SEARCH_CLOSE_IME','SEARCH_RECREATE','SEARCH_CLEAR'))
+
+def search_readiness(source,test,phase):
+ if test!=JOURNEY or phase not in SEARCH_READINESS_PHASES:return None
+ try:
+  raw=n.raw('exec-out','run-as',n.PKG,'cat','files/uxr04-adaptive/search-readiness.json');require(0<len(raw)<=4096,'search readiness size')
+  def unique(items):
+   result={}
+   for key,value in items:
+    require(key not in result,'duplicate search readiness key');result[key]=value
+   return result
+  row=json.loads(raw,object_pairs_hook=unique)
+  flags={'search_present','insets_present','navigation_present','search_focused','search_text_matches','search_visible','ime_matches','navigation_matches'}
+  geometry={'minimum_px','search_height_px','visible_height_px','ime_bottom_px'}
+  if not isinstance(row,dict) or set(row)!=flags|geometry|{'schema','source','test','phase','ime_expected'} or row['schema']!='hooklab.uxr04.search-readiness.v1' or row['source']!=source or row['test']!='adaptiveJourney' or row['phase']!=phase:return None
+  if type(row['ime_expected']) is not bool or row['ime_expected']!=(phase in ('SEARCH_OPEN','SEARCH_TYPE')):return None
+  if any(type(row[k]) is not bool for k in flags) or all(row[k] for k in flags):return None
+  if any(type(row[k]) is not int or not 0<=row[k]<=10000 for k in geometry) or row['minimum_px']!=96:return None
+  if row['visible_height_px']>row['search_height_px'] or row['search_visible']!=(row['visible_height_px']>=row['minimum_px']):return None
+  if not row['search_present'] and (row['search_height_px'] or row['visible_height_px'] or any(row[k] for k in ('search_focused','search_text_matches','search_visible'))):return None
+  if not row['insets_present'] and (row['ime_bottom_px'] or row['ime_matches']):return None
+  if not row['navigation_present'] and row['navigation_matches']:return None
+  return row
+ except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
+
 def navigation_touch(source,test,phase):
  if test!=JOURNEY or phase not in ('OPEN_HOOKS','OPEN_APPS','RETURN_HOME','OPEN_SETTINGS'):return None
  try:
@@ -256,7 +281,7 @@ def instrument(test,cfg,source,out):
  lock_matrix_rotation(cfg)
  # A checkpoint from a different invocation must never be accepted as current.
  n.clear_failure_checkpoint()
- if test in (JOURNEY,PERF):n.adb('shell','run-as',n.PKG,'rm','-f','files/uxr04-adaptive/phase.json','files/uxr04-adaptive/phase.tmp','files/uxr04-adaptive/home-targets.json','files/uxr04-adaptive/target-geometry-failure.json','files/uxr04-adaptive/target-geometry-failure.tmp','files/uxr04-adaptive/viewport-failure.json','files/uxr04-adaptive/catalog-readiness.json','files/uxr04-adaptive/navigation-touch.json','files/uxr04-adaptive/navigation-touch.tmp','files/uxr04-adaptive/rotation-request.json','files/uxr04-adaptive/rotation-request.tmp','files/uxr04-adaptive/rotation-readiness.json','files/uxr04-adaptive/help-readiness.json','files/uxr04-adaptive/import-readiness.json','files/uxr04-adaptive/import-readiness.tmp')
+ if test in (JOURNEY,PERF):n.adb('shell','run-as',n.PKG,'rm','-f','files/uxr04-adaptive/phase.json','files/uxr04-adaptive/phase.tmp','files/uxr04-adaptive/home-targets.json','files/uxr04-adaptive/target-geometry-failure.json','files/uxr04-adaptive/target-geometry-failure.tmp','files/uxr04-adaptive/viewport-failure.json','files/uxr04-adaptive/catalog-readiness.json','files/uxr04-adaptive/navigation-touch.json','files/uxr04-adaptive/navigation-touch.tmp','files/uxr04-adaptive/rotation-request.json','files/uxr04-adaptive/rotation-request.tmp','files/uxr04-adaptive/rotation-readiness.json','files/uxr04-adaptive/help-readiness.json','files/uxr04-adaptive/import-readiness.json','files/uxr04-adaptive/import-readiness.tmp','files/uxr04-adaptive/search-readiness.json','files/uxr04-adaptive/search-readiness.tmp')
  output='';rc=None;reason=None;result=None
  try:
   result=run_instrumentation(test,cfg,source)
@@ -282,6 +307,7 @@ def instrument(test,cfg,source,out):
   if failure['checkpoint_phase']=='HELP_RETURN_SETTLE':failure['help_readiness']=help_readiness(source,test,failure['checkpoint_phase'])
   if failure['checkpoint_phase']=='VIEWPORT_READY':failure['viewport_geometry']=viewport_failure(source,test)
   if failure['checkpoint_phase'] in ('OPEN_HOOKS','SEARCH_OPEN'):failure['catalog_readiness']=catalog_readiness(source,test,failure['checkpoint_phase'])
+  if failure['checkpoint_phase'] in SEARCH_READINESS_PHASES:failure['search_readiness']=search_readiness(source,test,failure['checkpoint_phase'])
   if failure['checkpoint_phase'] in ('OPEN_HOOKS','OPEN_APPS','RETURN_HOME','OPEN_SETTINGS'):failure['navigation_touch']=navigation_touch(source,test,failure['checkpoint_phase'])
   if failure['checkpoint_phase'] in ('OPEN_DIAGNOSTICS','IMPORT_OPEN','IMPORT_DISMISSED'):failure['import_readiness']=import_readiness(source,test,failure['checkpoint_phase'])
   dump(out/'failure.json',failure)
@@ -558,15 +584,19 @@ def selected_matrix(raw,allow_empty=False):
 
 def verify_partition(selected,matrix,phase,result):
  from qualification import split_adaptive_cases
- priority,remaining=split_adaptive_cases(selected)
  require(phase in ('full','priority','remaining'),'invalid adaptive matrix phase')
+ if phase=='full':
+  require(selected and len(selected)==len(set(selected)) and set(selected)<=set(CASES),'invalid standalone case roster')
+  require(matrix==selected and result=='success','invalid standalone adaptive roster or failed execution');return
+ priority,remaining=split_adaptive_cases(selected)
  if phase=='priority':require(bool(priority) and not remaining and matrix==priority,'invalid priority adaptive roster')
  elif phase=='remaining':require(matrix==remaining,'invalid remaining adaptive roster')
  else:require(matrix==selected,'invalid standalone adaptive roster')
  require(result==('success' if matrix else 'skipped'),'adaptive stage execution failed')
 
 def verify_all(root,expected,build=None,selected=None):
- cases=list(CASES) if selected is None else list(selected)
+ from phone_scope import PHONE_CASES
+ cases=list(PHONE_CASES) if selected is None else list(selected)
  require(cases and len(set(cases))==len(cases) and set(cases)<=set(CASES),'invalid selected case roster')
  require({p.name for p in root.iterdir()}==set(cases),'missing or extra extended matrix shard')
  return {case:validate(root/case,case,expected,build)['performance_summary'] for case in cases}

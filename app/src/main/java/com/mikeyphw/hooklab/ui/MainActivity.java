@@ -134,6 +134,7 @@ public final class MainActivity extends AppCompatActivity {
     private final RouteTrail<Bundle> backRoutes=new RouteTrail<>();
     private boolean returning;
     private int renderedPage=-1;
+    private boolean firstStart=true;
     private String pendingStaticFocus;
     // Only fixed resource-labelled actions on these routes may survive process loss.
     private boolean staticFocusRoute(){return page==SETTINGS||page==ABOUT||page==HELP||page==PRIVACY;}
@@ -224,6 +225,19 @@ public final class MainActivity extends AppCompatActivity {
         });
     }
 
+    private void revealFocusedCatalogSearch(){
+        final android.widget.EditText field=catalogSearch;
+        if(!imeVisible||!catalogRoute(page)||field==null||!field.hasFocus())return;
+        final long generation=userInteractionGeneration;
+        field.post(()->{
+            // Never restore an obsolete route, steal focus, or reopen a closed IME.
+            if(!imeVisible||!catalogRoute(page)||field!=catalogSearch||!field.hasFocus()
+                    ||!field.isAttachedToWindow()||isFinishing()||isDestroyed()
+                    ||generation!=userInteractionGeneration||field.getWidth()<=0||field.getHeight()<=0)return;
+            field.requestRectangleOnScreen(new android.graphics.Rect(0,0,field.getWidth(),field.getHeight()),true);
+        });
+    }
+
     private LinearLayout cardTo(LinearLayout parent, CharSequence title, CharSequence description) {
         MaterialCardView surface = new MaterialCardView(this);
         FlatUi.section(surface);
@@ -306,8 +320,12 @@ public final class MainActivity extends AppCompatActivity {
         if(!catalogRoute(route))return;
         CatalogNavigation.State saved=new CatalogNavigation.State(catalogQuery,catalogCursor,catalogScroll,catalogFocusedRow,catalogSearchFocused,catalogKeyboard,catalogFilter);
         catalogStates.put(route,saved);
-        appearance.edit().putString(catalogKey(route,"query"),saved.query).putInt(catalogKey(route,"scroll"),saved.scroll)
-            .putString(catalogKey(route,"filter"),saved.filter.name()).apply();
+        // Keep cursor/focus in memory even when persistent fields did not change.
+        String queryKey=catalogKey(route,"query"),scrollKey=catalogKey(route,"scroll"),filterKey=catalogKey(route,"filter");
+        if(saved.query.equals(appearance.getString(queryKey,""))&&saved.scroll==appearance.getInt(scrollKey,0)
+                &&saved.filter.name().equals(appearance.getString(filterKey,"INSTALLED")))return;
+        appearance.edit().putString(queryKey,saved.query).putInt(scrollKey,saved.scroll)
+            .putString(filterKey,saved.filter.name()).apply();
     }
     private void loadCatalogState(int route){
         if(!catalogRoute(route))return;
@@ -387,7 +405,7 @@ public final class MainActivity extends AppCompatActivity {
             java.util.Map<String,AppIconProvider.Entry> apps=new java.util.HashMap<>();
             for(UnifiedCatalog.Match match:unifiedCatalog.searchApps(catalogQuery,pkg->apps.computeIfAbsent(pkg,icons::load).label)){
                 String pkg=match.packageName;AppIconProvider.Entry app=apps.computeIfAbsent(pkg,icons::load);List<TweakSpec> members=unifiedCatalog.apps().get(pkg);visible++;
-                Boolean scope=snapshot.ready()?snapshot.inScope(pkg):null;
+                Boolean scope=snapshot.catalogScope(pkg);
                 String details=appIdentity(pkg,app)+" · "+getString(R.string.ui_app_members,members.size())+" · "+getString(scope==null?R.string.ui_scope_unknown:scope?R.string.ui_scope_approved:R.string.ui_scope_needed);
                 LinearLayout card=catalogSurface(catalogResults);
                 catalogHeader(card,pkg,app.label,details,java.util.Collections.singletonList(pkg),v->openCatalogApp(pkg),app);
@@ -1059,9 +1077,11 @@ public final class MainActivity extends AppCompatActivity {
             // viewport. Bottom navigation yields vertical room; rail stays put.
             android.widget.EditText field=catalogSearch;
             boolean preserve=catalogRoute(page)&&field!=null&&field.hasFocus();
+            boolean opening=keyboard&&!imeVisible;
             if(imeVisible!=keyboard){imeVisible=keyboard;updateNavigationVisibility();}
             v.setPadding(i.left, i.top, i.right, Math.max(i.bottom,ime));
             if(preserve&&!field.hasFocus()&&catalogRoute(page)&&field==catalogSearch)field.requestFocus();
+            if(opening&&preserve)revealFocusedCatalogSearch();
             return w;
         });
         LinearLayout content = new LinearLayout(this);
@@ -1106,6 +1126,11 @@ public final class MainActivity extends AppCompatActivity {
 
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
+        // Inset dispatch precedes the resized ScrollView layout on older Android.
+        // Reveal the real focused field again after the actual viewport shrinks.
+        scroll.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
+            if(b-t<ob-ot&&imeVisible)revealFocusedCatalogSearch();
+        });
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         int insetDp = UiLayoutPolicy.contentInsetDp(widthDp);
@@ -1252,19 +1277,35 @@ public final class MainActivity extends AppCompatActivity {
         ((HookLabApp) getApplication()).addObserver(frameworkObserver);
         captureApp().addDiagnosticObserver(diagnosticObserver);
         scheduleCaptureDeadline();
-        if(diagnosticRoute(page)){if(page==DIAGNOSTICS&&diagnosticRows!=null)renderDiagnosticRows();else render();restoreDiagnosticScroll(page);}
-        else if(catalogRoute(page)&&catalogResults!=null)renderCatalogResults();
-        else {int position=scroll.getScrollY();int current=page;render();scroll.post(()->{if(page==current)scroll.scrollTo(0,position);});}
+        // onCreate already rendered the restored destination synchronously. Do
+        // not discard freshly restored rows/focus before the first frame. Real
+        // subsequent starts still refresh after returning from another Activity.
+        boolean initial=firstStart;firstStart=false;
+        if(!initial){
+            if(diagnosticRoute(page)){if(page==DIAGNOSTICS&&diagnosticRows!=null)renderDiagnosticRows();else render();restoreDiagnosticScroll(page);}
+            else if(catalogRoute(page)&&catalogResults!=null)renderCatalogResults();
+            else {int position=scroll.getScrollY();int current=page;render();scroll.post(()->{if(page==current)scroll.scrollTo(0,position);});}
+        }
         stateStore.start(next -> {
             if (isFinishing() || isDestroyed() || snapshot.equals(next)) return;
             int previousScroll = scroll.getScrollY();
+            FrameworkSnapshot previous=snapshot;
             snapshot = next;
-            // On the Hooks catalog, update only results so a framework status
-            // refresh cannot steal search keyboard focus or cursor position.
-            if (catalogRoute(page) && catalogResults != null) renderCatalogResults();
+            // Apps consumes only the three-valued per-package scope projection.
+            // Loading -> disconnected and unrelated hook changes do not justify
+            // rebuilding all cards or repeating package-manager work.
+            if (catalogRoute(page) && catalogResults != null) {
+                if(page==APPS&&previous.sameCatalogScope(next,unifiedCatalog.apps().keySet()))return;
+                renderCatalogResults();
+            }
             else if(page==DIAGNOSTICS&&diagnosticRows!=null)renderDiagnosticRows();
             else if(page!=CAPTURE&&page!=EVENT_REPORT&&page!=HELP&&page!=PRIVACY)render();
-            int current=page;scroll.post(() -> { if(page==current&&scroll.getScrollY()!=previousScroll)scroll.scrollTo(0, previousScroll); });
+            int current=page;long generation=userInteractionGeneration;
+            scroll.post(() -> {
+                if(page!=current||isFinishing()||isDestroyed()||generation!=userInteractionGeneration)return;
+                if(catalogRoute(page)&&catalogSearch!=null&&catalogSearch.hasFocus()&&imeVisible){revealFocusedCatalogSearch();return;}
+                if(scroll.getScrollY()!=previousScroll)scroll.scrollTo(0,previousScroll);
+            });
         });
     }
     @Override protected void onStop() {

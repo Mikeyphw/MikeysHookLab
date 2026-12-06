@@ -28,7 +28,7 @@ while (( attempt <= max_attempts )); do
     "$@" 2>&1 | tee "$log"
     statuses=("${PIPESTATUS[@]}")
     set -e
-    if (( ${statuses[1]} != 0 )); then
+    if (( statuses[1] != 0 )); then
         echo "HOOKLAB_LOG_CAPTURE_FAILED rc=${statuses[1]}" >&2
         exit "${statuses[1]}"
     fi

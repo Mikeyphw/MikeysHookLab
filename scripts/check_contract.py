@@ -1,10 +1,10 @@
-#!/usr/bin/env python3
 """M4 source guard; hosted build, lint and APK inspection remain separate gates."""
 import hashlib
 import pathlib
 import subprocess
-import xml.etree.ElementTree as ET
+import sys
 import tomllib
+import xml.etree.ElementTree as ET
 
 r = pathlib.Path(__file__).resolve().parents[1]
 def read(p): return (r/p).read_text(encoding='utf-8')
@@ -58,9 +58,9 @@ check("version '9.1.1'" in read('build.gradle') and 'version = release(37)' in r
       and 'compileSdk 37' not in read('app/build.gradle')
       and 'targetSdk 36' in read('app/build.gradle'), 'supported AGP/API37 while preserving targetSdk36')
 # The optional SDK cache must preserve the exact official installer inputs.
-import sys
 sys.path.insert(0,str(r/'scripts/qa'))
 from sdk_cache import PACKAGES
+
 sdk_action=read('.github/actions/hooklab-sdk-cache/action.yml')
 sdk_source=read('scripts/qa/sdk_cache.py')
 check(PACKAGES['build']==('platforms;android-37.0','build-tools;36.0.0')
@@ -295,8 +295,14 @@ check('selectedHookId = entry.spec.id' in main_source
     and 'HookDetailRoute.hook(environment.all(), requested) != null' in main_source
     and (r/'app/src/test/java/com/mikeyphw/hooklab/core/HookDetailRouteTest.java').is_file(),
     'UI-04/UI-05 independent hook-ID routing and invalid-selection rejection')
-check('appearance.edit().putString(catalogKey(route,"query"),saved.query)' in main_source
-    and 'catalogStates.put(route,saved)' in main_source
+catalog_save=main_source.split('private void saveCatalogState(int route)',1)[1].split('private void loadCatalogState(int route)',1)[0]
+check(all(token in catalog_save for token in (
+    'queryKey=catalogKey(route,"query")', 'scrollKey=catalogKey(route,"scroll")', 'filterKey=catalogKey(route,"filter")',
+    'appearance.edit().putString(queryKey,saved.query).putInt(scrollKey,saved.scroll)',
+    '.putString(filterKey,saved.filter.name()).apply()', 'catalogStates.put(route,saved)',
+    'saved.query.equals(appearance.getString(queryKey,""))', 'saved.scroll==appearance.getInt(scrollKey,0)',
+    'saved.filter.name().equals(appearance.getString(filterKey,"INSTALLED"))'))
+    and catalog_save.index('catalogStates.put(route,saved)') < catalog_save.index('if(saved.query.equals') < catalog_save.index('appearance.edit()')
     and 'unifiedCatalog.searchModules(catalogQuery' in main_source
     and 'unifiedCatalog.searchApps(catalogQuery' in main_source
     and 'route==APPS?"apps":"modules"' in main_source,

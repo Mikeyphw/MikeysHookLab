@@ -1,13 +1,24 @@
 """Real Git-tree and negative qualification regressions, without Gradle/ADB."""
-import copy, json, os, subprocess, sys, tempfile, unittest, zipfile
+import copy
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
-import qualification as q
+
+# Native forward validation imports this module from the repository root.
+qa_path=str(Path(__file__).resolve().parent)
+if qa_path not in sys.path:sys.path.insert(0,qa_path)
 import adaptive_matrix as a
-import native_smoke as n
 import functional_ui as f
-import shared_native_apks as shared
+import native_smoke as n
+import qualification as q
 from go_qualification import run as go_run
+
 ROOT=Path(__file__).resolve().parents[2]
 POLICY=json.loads((ROOT/q.POLICY).read_text())
 RUNTIME=next(iter(POLICY['runtime_only']))
@@ -100,9 +111,9 @@ class GitPlanTests(unittest.TestCase):
 class GateTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
-    def test_priority_partition_preserves_all_ten_cases_and_exact_results(self):
+    def test_priority_partition_preserves_all_seven_phone_cases_and_exact_results(self):
         cases=list(q.CASES);priority,remaining=q.split_adaptive_cases(cases)
-        self.assertEqual(set(priority),{'api36-landscape','api36-compact'});self.assertEqual(len(remaining),8)
+        self.assertEqual(set(priority),{'api36-landscape','api36-compact'});self.assertEqual(len(remaining),5)
         self.assertEqual(set(priority)|set(remaining),set(cases));self.assertFalse(set(priority)&set(remaining))
         p={'adaptive_cases':cases,'gates':{'adaptive':{'required':True}}}
         outputs=q.adaptive_outputs(p,True);self.assertEqual(outputs['adaptive_priority'],'true')

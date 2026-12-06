@@ -25,6 +25,7 @@ public final class DistributionIndex {
     public static final long MAX_AGE_SECONDS=31L*86400;
     public static final int MAX_BYTES=65536, MAX_RECEIPT=65536;
     private static final String[] REQUIRED_GATES={"source","android","ci24","terminal","design","visual","adaptive","go"};
+    private static final Set<String> PHONE_CASES=Set.of("api29-compact","api29-standard","api36-360","api36-390","api36-393","api36-compact","api36-landscape");
     private static final Set<String> CASES=Set.of("api29-compact","api29-standard","api36-360","api36-390","api36-393","api36-600","api36-840","api36-compact","api36-landscape","api36-tablet-landscape");
     private static final byte[] DOMAIN="HOOKLAB-DISTRIBUTION-INDEX-V1\n".getBytes(StandardCharsets.US_ASCII);
     public final String repository, signer, digest;
@@ -82,7 +83,9 @@ public final class DistributionIndex {
         Map<?,?> gates=object(q.get("gates"));require(gates.keySet().equals(Set.of("source","android","ci24","terminal","design","visual","functional","adaptive","go")));
         for(String id:REQUIRED_GATES){Map<?,?> g=object(gates.get(id));require("PASS".equals(text(g,"verdict"))&&"success".equals(text(g,"job_result")));}
         Map<?,?> functional=object(gates.get("functional"));require("NOT_APPLICABLE".equals(text(functional,"verdict"))&&"skipped".equals(text(functional,"job_result")));
-        List<?> cases=list(q,"adaptive_cases",10);require(cases.size()==10&&new HashSet<>(cases).equals(CASES));
+        Set<String> expected=CASES;
+        if(q.containsKey("adaptive_profile")){require("phone-v1".equals(q.get("adaptive_profile")));expected=PHONE_CASES;}
+        List<?> cases=list(q,"adaptive_cases",10);require(cases.size()==expected.size()&&new HashSet<>(cases).equals(expected));
         require(Boolean.FALSE.equals(q.get("physical_device_qualified"))&&Boolean.FALSE.equals(q.get("release_qualified"))&&Boolean.FALSE.equals(q.get("visual_approved")));
     }
     public static DistributionIndex verify(byte[] encoded,byte[] key,String repo)throws GeneralSecurityException {

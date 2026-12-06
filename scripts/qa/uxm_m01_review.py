@@ -5,15 +5,16 @@ inferred. Legacy timings provide explicit task-family engineering caps; they
 never certify that a redesigned action ran or met its cap.
 """
 from __future__ import annotations
+
 import argparse
-import hashlib
 from pathlib import Path
-from qualification import canonical, git, require
+
 import uxm_calibration as c
 import uxm_contract as contract
 import uxm_workspace_calibration as workspace
+from qualification import canonical, git, require
 from uxm_admission_review import performance_proposal
-from uxm_region_review import envelope, accepts_raw, accepts_review, PARTS
+from uxm_region_review import PARTS, accepts_raw, accepts_review, envelope
 
 TASKS = {
     'launch': ('launch',),
@@ -90,12 +91,14 @@ def check_candidate(root, observations):
     from uxm_m01_legacy import frozen_caps
     settings_caps=frozen_caps(root)
     results={}
+    violations=[]
     for op, row in observations.items():
         samples=row['samples']
         require(type(samples) is list and len(samples)==3 and all(type(v) is int and v>0 for v in samples),'M01 sample drift '+op)
         if op in settings_caps:
             cap=settings_caps[op]
-            require(max(samples)<=cap, f'M01 {op} exceeds frozen predecessor cap: {max(samples)} > {cap}')
+            if max(samples)>cap:
+                violations.append(f'M01 {op} exceeds frozen predecessor cap: {max(samples)} > {cap}')
             results[op]={'status':'WITHIN_MEASURED_PREDECESSOR_CAP','max_ns':max(samples),'cap_ns':cap}
             continue
         family=M01_TASKS.get(op)
@@ -103,8 +106,11 @@ def check_candidate(root, observations):
             results[op]={'status':'PENDING_TASK_EQUIVALENCE','max_ns':max(samples)}
             continue
         cap=r['performance_caps'][family]['cap_ns']
-        require(max(samples)<=cap, f'M01 {op} exceeds measured {family} cap: {max(samples)} > {cap}')
+        if max(samples)>cap:
+            violations.append(f'M01 {op} exceeds measured {family} cap: {max(samples)} > {cap}')
         results[op]={'status':'WITHIN_MEASURED_FAMILY_CAP','family':family,'max_ns':max(samples),'cap_ns':cap}
+    # A single overrun must not hide failures of later measured operations.
+    require(not violations, '; '.join(violations))
     return results
 
 

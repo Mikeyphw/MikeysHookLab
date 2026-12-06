@@ -1,14 +1,5 @@
 name: HookLab UX-M05 remaining-surface baseline acquisition
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/hooklab-uxm05-acquisition.yml'
-      - '.github/actions/hooklab-predecessor-build/action.yml'
-      - 'scripts/qa/predecessor_build.py'
-      - 'scripts/qa/uxm_m05_legacy.py'
-      - 'scripts/qa/fixtures/UxmM05RemainingBaselineTest.java'
-      - 'scripts/qa/test_uxm_m05_legacy.py'
-      - 'design/hooklab/03_UXM/m05-review/proposal.json'
   workflow_dispatch:
 permissions:
   contents: read

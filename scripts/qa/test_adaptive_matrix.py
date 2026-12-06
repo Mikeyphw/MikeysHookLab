@@ -18,7 +18,8 @@ class AdaptiveMatrixTests(unittest.TestCase):
 
   from qualification import CASES as selected_cases
   root=Path(__file__).resolve().parents[2];workflow=(root/'.github/workflows/hooklab-ui-extended.yml').read_text();self.assertIn('needs: [build, adaptive]',workflow);self.assertIn('needs: build',workflow);self.assertEqual(workflow.count(':app:assembleDebugAndroidTest'),1);self.assertIn('publish-apks',workflow);self.assertIn('if: always()',workflow)
-  matrix=json.loads(re.search(r"fromJSON\(inputs.matrix_cases \|\| inputs.cases \|\| '([^']+)'\)",workflow).group(1));self.assertEqual(matrix,[{'case':k,'api':v[0]} for k,v in a.CASES.items()]);self.assertEqual(selected_cases,{k:v[0] for k,v in a.CASES.items()})
+  from phone_scope import ALL_CASES, PHONE_CASES
+  matrix=next(line for line in workflow.splitlines() if 'fromJSON(inputs.matrix_cases' in line);arrays=[json.loads(raw) for raw in re.findall(r"'(\[\{.*?\}\])'",matrix)];self.assertEqual([{r['case']:r['api'] for r in rows} for rows in arrays],[ALL_CASES,PHONE_CASES]);self.assertEqual(selected_cases,PHONE_CASES)
   self.assertIn('workflow_call:',(root/'.github/workflows/hooklab-ci24.yml').read_text())
   coordinator=(root/'.github/workflows/android.yml').read_text();self.assertIn('needs.impact.outputs.ci24',coordinator);self.assertIn('uses: ./.github/workflows/hooklab-ci24.yml',coordinator);self.assertIn('--selected-json',workflow)
  @staticmethod

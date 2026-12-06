@@ -12,13 +12,12 @@ import argparse
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
-
-from qualification import canonical, git, require
 import uxm_calibration as calibration
 import uxm_contract as contract
 import uxm_route_calibration as route
 import uxm_workspace_calibration as workspace
+from PIL import Image
+from qualification import canonical, git, require
 from uxm_visual import image
 from visual import metrics
 
@@ -149,14 +148,15 @@ def review(data, previous_path, previous_sha, merged_commit, partition=(0, 1)):
     require(selected, 'Empty review partition')
     result = {}
     for name, specs, prefix, suffix in (
-        ('route-report', route.cases(), 'route', '.png'),
+        ('route-report', route.native_cases(), 'route', '.png'),
         ('workspace-report', workspace.cases(), 'workspace', '.neutral.png'),
     ):
         report = calibration.obj(data / (name + '.json'))
         require(report['identity'] == ident and report['admission'] is False and
                 report['raster_limits'] is None and report['performance_budgets'] is None and
                 report['goldens'] is None, 'Report admission/identity drift')
-        require(set(specs) == set(report['cases']) == set(report['native']) == set(report['browser']['records']),
+        require(set(specs) == set(report['cases']) == set(report['native']) and
+                set(report['browser']['records']) == (set(route.cases()) if prefix == 'route' else set(specs)),
                 'Neutral case roster mismatch')
         for key, spec in specs.items():
             if key not in selected:
@@ -199,7 +199,7 @@ def review(data, previous_path, previous_sha, merged_commit, partition=(0, 1)):
             result[key] = {'reference_id': spec.get('reference_id', key), 'viewport': spec['viewport'],
                            'theme': spec['theme'], 'regions': regions}
             print('UXM_REGION_REVIEW', key, len(regions), flush=True)
-    require(set(result) == selected and len(roster) == 54, 'Discrimination partition incomplete')
+    require(set(result) == selected and set(roster) == set(route.native_cases()) | set(workspace.cases()), 'Discrimination partition incomplete')
     return {'schema': SCHEMA, 'identity': ident, 'merged_commit': merged_commit,
             'previous_review_sha256': previous_sha, 'frozen_reference_sha256': contract.HTML_SHA,
             'review_code_sha256': calibration.sha(Path(__file__)), 'partition': [index, total],
@@ -220,7 +220,7 @@ def merge_partitions(previous_path, previous_sha, files):
     require(calibration.sha(previous_path) == previous_sha, 'Prior review digest drift')
     prev = calibration.obj(previous_path)
     roster = sorted(prev['specimens'])
-    require(len(roster) == 54 and 1 <= len(files) <= 16, 'Review partition roster mismatch')
+    require(set(roster) == set(route.native_cases()) | set(workspace.cases()) and 1 <= len(files) <= 16, 'Review partition roster mismatch')
     cases = {}
     part_ids = set()
     common = None

@@ -1,12 +1,5 @@
 name: HookLab UX-M03 baseline acquisition
 on:
-  pull_request:
-    paths:
-      - '.github/workflows/hooklab-uxm03-acquisition.yml'
-      - '.github/actions/hooklab-predecessor-build/action.yml'
-      - 'scripts/qa/predecessor_build.py'
-      - 'scripts/qa/uxm_m03_legacy.py'
-      - 'scripts/qa/fixtures/m03-legacy-*.java.inc'
   workflow_dispatch:
 permissions:
   contents: read

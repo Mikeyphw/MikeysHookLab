@@ -13,7 +13,7 @@ case "$profile" in
 esac
 if [[ "$profile" == jvm ]]; then unset HOOKLAB_VERIFIED_MAVEN; fi
 state=$HOOKLAB_DEPENDENCY_STATE
-mkdir -p -m 700 "$state"
+[[ -d "$state" ]] || mkdir -m 700 -- "$state"
 [[ ! -L "$state" && ! -L "$state/repository" && ! -L "$state/locks" ]]
 graph=$(python3 -B scripts/qa/dependency_prep.py graph)
 [[ "$graph" =~ ^[a-f0-9]{64}$ ]]

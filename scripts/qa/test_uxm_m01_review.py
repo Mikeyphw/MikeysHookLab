@@ -1,9 +1,10 @@
-from copy import deepcopy
 import unittest
-from pathlib import Path
-import uxm_m01_review as review
-import uxm_contract as contract
+from copy import deepcopy
+
 import uxm_calibration as calibration
+import uxm_contract as contract
+import uxm_m01_review as review
+
 
 class M01ReviewTests(unittest.TestCase):
     def test_caps_use_measured_max_with_existing_formula(self):
@@ -43,6 +44,19 @@ class M01ReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'exceeds measured'):review.check_candidate(contract.ROOT,observations)
         del observations['settings-back']
         with self.assertRaisesRegex(ValueError,'roster'):review.check_candidate(contract.ROOT,observations)
+
+    def test_all_overruns_are_reported_without_returning_pass(self):
+        observations={op:{'samples':[100_000_000]*3} for op in calibration.M01_OPS}
+        bad={'apps-open':800_000_001,'apps-search':1_000_000_001,
+             'apps-recreate':400_000_001,'settings-back':500_000_001}
+        for op, sample in bad.items():
+            observations[op]['samples'][2]=sample
+        with self.assertRaises(ValueError) as failure:
+            review.check_candidate(contract.ROOT,observations)
+        for op, sample in bad.items():
+            self.assertIn(f'M01 {op} exceeds',str(failure.exception))
+            self.assertIn(str(sample),str(failure.exception))
+        self.assertNotIn('M01 apps-empty exceeds',str(failure.exception))
 
     def test_invalid_neutral_controls_are_rejected(self):
         contract_data=contract.validate()

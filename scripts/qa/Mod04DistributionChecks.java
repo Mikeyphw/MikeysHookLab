@@ -48,7 +48,15 @@ public final class Mod04DistributionChecks {
             }
         }
     }
+    private static void qualificationProfiles(Path root,String repo)throws Exception{
+        String source="a".repeat(40),tree="b".repeat(40);
+        for(String name:java.util.List.of("phone","legacy"))
+            DistributionIndex.qualification(bytes(root.resolve(name+".json")),repo,source,tree,123,1);
+        for(String name:java.util.List.of("missing","unmarked","wide","unknown","null","duplicate"))
+            refused(()->DistributionIndex.qualification(bytes(root.resolve(name+".json")),repo,source,tree,123,1));
+    }
     public static void main(String[] args)throws Exception{
+        if("profiles".equals(args[0])){qualificationProfiles(Path.of(args[1]),args[2]);return;}
         if("testing".equals(args[0])){testing(Path.of(args[1]),bytes(Path.of(args[2])),args[3]);return;}
         byte[] key=bytes(Path.of(args[2]));Path inputs=Path.of(args[4]);DistributionIndex first=verify(Path.of(args[1]),key,args[3],inputs);
         if("verify".equals(args[0])){if(args.length>5)first.successor(DistributionIndex.verify(bytes(Path.of(args[5])),key,args[3]));System.out.println("MOD04_EXACT_DISTRIBUTION_VERIFIED_NOT_RELEASED");return;}

@@ -1,8 +1,9 @@
 """Independent controls for the prospective, additive raster review."""
 import unittest
+
+import uxm_region_review as review
 from PIL import Image, ImageDraw
 from visual import metrics
-import uxm_region_review as review
 
 
 class RegionReviewTests(unittest.TestCase):
@@ -51,17 +52,18 @@ class RegionReviewTests(unittest.TestCase):
     def test_partition_join_refuses_missing_duplicate_and_approval(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
+
         from uxm_calibration import sha, write
         with TemporaryDirectory() as tmp:
-            root=Path(tmp);prev=root/'previous.json';keys=[f'case-{i:02}' for i in range(54)]
-            ident={'source_sha':'a'*40};write(prev,{'identity':ident,'specimens':dict.fromkeys(keys,{})});digest=sha(prev)
+            root=Path(tmp);prev=root/'previous.json';keys=sorted(set(review.route.native_cases()) | set(review.workspace.cases()))
+            ident={'source_sha':'a'*40};write(prev,{'identity':ident,'specimens':{k:{} for k in keys}});digest=sha(prev)
             common={'schema':review.SCHEMA,'identity':ident,'merged_commit':'b'*40,
                     'previous_review_sha256':digest,'review_code_sha256':sha(Path(review.__file__)),
                     'status':'PROSPECTIVE_REVIEW_NOT_ADMISSION','admission':False,
                     'raster_limits_approved':False,'performance_approved':False,'visual_approved':False}
-            rows=[dict.fromkeys(keys[i::2],{'regions':{}}) for i in range(2)];parts=[root/'p0.json',root/'p1.json']
+            rows=[{k:{'regions':{}} for k in keys[i::2]} for i in range(2)];parts=[root/'p0.json',root/'p1.json']
             for i,p in enumerate(parts):write(p,{**common,'partition':[i,2],'specimens':rows[i],'summary':review.summary(rows[i])})
-            bound=[(p,sha(p)) for p in parts];self.assertEqual(review.merge_partitions(prev,digest,bound)['summary']['cases'],54)
+            bound=[(p,sha(p)) for p in parts];self.assertEqual(review.merge_partitions(prev,digest,bound)['summary']['cases'],len(keys))
             for bad in (bound[:1],[bound[0],bound[0]],[(parts[0],'0'*64),bound[1]]):
                 with self.assertRaises(ValueError):review.merge_partitions(prev,digest,bad)
             write(parts[1],{**common,'admission':True,'partition':[1,2],'specimens':rows[1],'summary':review.summary(rows[1])})

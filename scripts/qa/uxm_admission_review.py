@@ -6,16 +6,17 @@ RGB-delta counts are diagnostics only; no pixel is masked, adjusted or excluded.
 The output is a review input, never a platform delta, approved limit or golden.
 """
 from __future__ import annotations
+
 import argparse
 from pathlib import Path
 
-from qualification import canonical, require, git
 import uxm_calibration as calibration
 import uxm_contract as contract
 import uxm_full_calibration as full
 import uxm_route_calibration as route
 import uxm_visual as visual_gate
 import uxm_workspace_calibration as workspace
+from qualification import canonical, git, require
 
 SCHEMA = 'hooklab.uxm.admission-review.v1'
 
@@ -111,11 +112,11 @@ def review(root, data, baseline, design, identity):
         require(actual == calibration.obj(data/(key+'.json')), 'Original report recomputation differs '+key)
     browser = visual_gate.verify_repeat(design/'first', design/'second', frozen)
     require(calibration.obj(design/'binding.json') == {**identity, 'engine':'PINNED_PLAYWRIGHT', 'reference_sha256':contract.HTML_SHA,'records':browser}, 'Frozen browser identity drift')
-    rows = review_cases(route.cases(), inputs['route-report'], data/'route-browser', data/'route-native', False)
+    rows = review_cases(route.native_cases(), inputs['route-report'], data/'route-browser', data/'route-native', False)
     more = review_cases(workspace.cases(), inputs['workspace-report'], data/'workspace-browser', data/'workspace-native', True)
     require(not set(rows)&set(more), 'Review roster collision')
     rows.update(more)
-    require(len(rows)==54, 'Review specimen roster incomplete')
+    require(set(rows)==set(route.native_cases())|set(workspace.cases()), 'Review specimen roster incomplete')
     proposals = {}
     for section in (inputs['report']['performance'], inputs['workspace-report']['legacy_performance']['observations']):
         for op, row in section.items():
