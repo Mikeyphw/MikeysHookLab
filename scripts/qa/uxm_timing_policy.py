@@ -8,7 +8,7 @@ from statistics import median
 
 from qualification import require
 
-POLICY = 'hooklab.uxm.timing.stabilization.v2'
+POLICY = 'hooklab.uxm.timing.stabilization.v3'
 TRIALS = 7
 SEARCH_TRIALS = TRIALS + 1
 COLD_SEARCH_CEILING_NS = 6_000_000_000
@@ -41,3 +41,12 @@ def search(samples):
     return {**result, 'first_search_ns': cold, 'first_search_ceiling_ns': COLD_SEARCH_CEILING_NS,
             'first_search_pass': cold <= COLD_SEARCH_CEILING_NS,
             'pass': result['pass'] and cold <= COLD_SEARCH_CEILING_NS}
+
+
+def hook_detail(samples, cap):
+    """Owner-reviewed M02 complete transition; retain the frozen reference cap."""
+    require(cap == 650_000_000 and type(cap) is int, 'Hook-detail predecessor cap drift')
+    result = evaluate(samples, cap)
+    return {**result, 'median_target_ns': 1_000_000_000,
+            'absolute_ceiling_ns': 2_000_000_000,
+            'pass': result['median_ns'] <= 1_000_000_000 and result['max_ns'] <= 2_000_000_000}

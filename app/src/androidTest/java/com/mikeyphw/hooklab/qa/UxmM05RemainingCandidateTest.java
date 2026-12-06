@@ -83,7 +83,7 @@ public final class UxmM05RemainingCandidateTest {
         long duration=SystemClock.elapsedRealtimeNanos()-start;assertTrue(duration>0);
         JSONArray values=samples.optJSONArray(key);if(values==null){values=new JSONArray();samples.put(key,values);}values.put(duration);
     }
-    private static String digest(HookLabApp app,PackStore store)throws Exception{
+    private static JSONObject protectedState(HookLabApp app,PackStore store)throws Exception{
         JSONObject state=new JSONObject();
         for(String name:new String[]{"appearance","distribution_choices","termux_bridge","termux_replay","hooklab.dx02.capture"})
             state.put(name,new JSONObject(new TreeMap<>(APP.getSharedPreferences(name,Context.MODE_PRIVATE).getAll())));
@@ -92,7 +92,23 @@ public final class UxmM05RemainingCandidateTest {
         var mcc=MccManualOperation.shared().snapshot();state.put("mcc",mcc.stage.name()).put("mcc_generation",mcc.generation);
         assertNull(app.currentService());assertNull(app.capture());assertFalse(app.captureImportRunning());
         assertEquals(MccManualOperation.Stage.IDLE,mcc.stage);assertEquals(0L,mcc.generation);
-        return HookPack.digest(state.toString().getBytes(StandardCharsets.UTF_8));
+        return state;
+    }
+    private static String digest(JSONObject state){return HookPack.digest(state.toString().getBytes(StandardCharsets.UTF_8));}
+    private static JSONObject initializedState(JSONObject original)throws Exception{
+        // The campaign starts with isolated empty appearance preferences. MainActivity's one-time
+        // migration adds exactly these default Modules keys. No other change is authorized.
+        JSONObject expected=new JSONObject(original.toString());
+        assertEquals(0,original.getJSONObject("appearance").length());
+        TreeMap<String,Object> migration=new TreeMap<>();migration.put("uxm.catalog.modules.query","");
+        migration.put("uxm.catalog.modules.scroll",0);migration.put("uxm.catalog.v1",true);
+        expected.put("appearance",new JSONObject(migration));return expected;
+    }
+    private static void unchanged(JSONObject expected,JSONObject actual)throws Exception{
+        assertEquals(expected.length(),actual.length());
+        for(java.util.Iterator<String> keys=expected.keys();keys.hasNext();){String key=keys.next();
+            assertTrue("protected state changed: "+key,actual.has(key)&&expected.get(key).toString().equals(actual.get(key).toString()));}
+        assertEquals(digest(expected),digest(actual));
     }
     private void diagnostics(ActivityScenario<MainActivity> s,HookLabApp app)throws Exception{
         UxmPlatformCalibrationTest.nav(s,201);
@@ -142,15 +158,24 @@ public final class UxmM05RemainingCandidateTest {
             byte[] fixture=FIXTURE.getBytes(StandardCharsets.UTF_8);
             assertEquals(3,app.diagnostics().importStream(new ByteArrayInputStream(fixture),"LSPOSED_MODULE").accepted);
             PackStore store=new PackStore(APP.getFilesDir().toPath().resolve("hookpacks"));assertNull(store.state().key());
-            String before=digest(app,store);
-            for(int i=0;i<7;i++)try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
-                diagnostics(s,app);settings(s);assertEquals(before,digest(app,store));
+            JSONObject original=protectedState(app,store),initialized=initializedState(original);
+            String preinit=digest(original),before=digest(initialized);JSONArray trialStates=new JSONArray();
+            for(int i=0;i<7;i++){
+                try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+                    phase="STATE_STARTUP";INS.waitForIdleSync();unchanged(initialized,protectedState(app,store));
+                    diagnostics(s,app);phase="STATE_AFTER_DIAGNOSTICS";unchanged(initialized,protectedState(app,store));
+                    settings(s);phase="STATE_AFTER_SETTINGS";unchanged(initialized,protectedState(app,store));
+                }
+                phase="STATE_AFTER_CLOSE";INS.waitForIdleSync();JSONObject current=protectedState(app,store);unchanged(initialized,current);trialStates.put(digest(current));
             }
-            String after=digest(app,store);assertEquals(before,after);
+            // The outer acquisition transaction restores the original namespace. The test must
+            // not erase evidence of a change; observe the initialized state through the last close.
+            phase="STATE_FINAL";JSONObject finished=protectedState(app,store);unchanged(initialized,finished);String after=digest(finished);
             UxmPlatformCalibrationTest.json("m05-candidate-remaining-performance.json",new JSONObject()
                 .put("source",APP.getString(R.string.hooklab_build_source)).put("unit","nanoseconds")
                 .put("scope","candidate-m05-offline-disposable").put("fixture_sha256",HookPack.digest(fixture))
                 .put("before_state_sha256",before).put("after_state_sha256",after)
+                .put("preinit_state_sha256",preinit).put("trial_state_sha256",trialStates)
                 .put("real_activity",true).put("framework_disconnected",true).put("privileged_actions_cancelled",true).put("samples",samples));
         }catch(Exception|AssertionError|LinkageError failure){QaFailureEvidence.record(APP,"candidateRemainingPerformance",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
     }

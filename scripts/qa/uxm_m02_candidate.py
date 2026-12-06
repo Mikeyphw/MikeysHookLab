@@ -41,7 +41,7 @@ def compare(row, ident, original):
         policy.validate_samples(values)
         cap=legacy.performance_proposal(original['samples'][op])
         require(cap==original['prospective_caps_ns'][op],'M02 predecessor cap drift')
-        results[op]=policy.evaluate(values,cap)
+        results[op]=policy.hook_detail(values,cap) if op=='hook-detail' else policy.evaluate(values,cap)
     return results
 
 

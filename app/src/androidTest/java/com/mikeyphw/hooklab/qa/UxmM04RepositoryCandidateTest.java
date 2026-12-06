@@ -56,7 +56,30 @@ public final class UxmM04RepositoryCandidateTest {
         Matcher<View> control=allOf(button(id),isDisplayed(),isEnabled());
         if(id==android.R.string.cancel)control=allOf(control,withId(android.R.id.button2));
         else if(id==android.R.string.ok)control=allOf(control,withId(android.R.id.button1));
-        onView(control).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(click());
+        // Long history/provenance messages can still be laying out when their text first appears.
+        // Require two stable, fully reachable observations before exactly one real touch.
+        Matcher<View> target=allOf(control,isClickable());
+        long deadline=SystemClock.elapsedRealtime()+15000;
+        View previous=null;android.graphics.Rect previousBounds=null;
+        do{
+            AtomicReference<View> found=new AtomicReference<>();
+            AtomicReference<android.graphics.Rect> geometry=new AtomicReference<>();
+            try{
+                onView(target).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).check((v,e)->{
+                    if(e!=null)throw e;
+                    android.graphics.Rect bounds=new android.graphics.Rect();
+                    if(v.isAttachedToWindow()&&v.hasWindowFocus()&&v.isShown()&&v.isEnabled()
+                            &&isDisplayingAtLeast(90).matches(v)&&v.getGlobalVisibleRect(bounds)
+                            &&bounds.width()>0&&bounds.height()>0){found.set(v);geometry.set(bounds);}
+                });
+            }catch(androidx.test.espresso.NoMatchingViewException|androidx.test.espresso.NoActivityResumedException ignored){/* pending dialog layout */}
+            View current=found.get();android.graphics.Rect bounds=geometry.get();
+            if(current!=null&&current==previous&&bounds.equals(previousBounds)){
+                onView(allOf(target,is(current))).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(click());return;
+            }
+            previous=current;previousBounds=bounds;SystemClock.sleep(current==null?50:16);
+        }while(SystemClock.elapsedRealtime()<deadline);
+        throw new AssertionError("M04 dialog action not stably reachable");
     }
     private static void edit(int id,String value){onView(withHint(id)).perform(scrollTo(),replaceText(value),closeSoftKeyboard());}
     private static void absent(Matcher<View> target){onView(target).check(doesNotExist());}

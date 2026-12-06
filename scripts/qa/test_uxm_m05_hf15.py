@@ -26,6 +26,13 @@ class HF15(unittest.TestCase):
 import com.mikeyphw.hooklab.sdk.*;
 public class FrameCheck {
  public static void main(String[] args) {
+  String generation="a".repeat(64);
+  var valid=java.util.Map.of("builtin.generation",generation);
+  if (!M03FixtureState.registryUpdate(generation,valid).equals(valid)) throw new AssertionError("registry metadata mismatch");
+  for (var bad: java.util.List.of(java.util.Map.of("builtin.generation","b".repeat(64)),java.util.Map.of("builtin.generation",generation,"current","extra"),java.util.Map.of("current",generation))) {
+   try { M03FixtureState.registryUpdate(generation,bad); throw new AssertionError("invalid registry metadata accepted"); }
+   catch (IllegalArgumentException expected) { }
+  }
   var document=ChatGptConfig.defaults().put("other",ChatGptConfig.defaultsOptions()).choose("other");
   var frame=M03FixtureState.imported(document);
   frame.remove(ModuleConfig.PREVIOUS);

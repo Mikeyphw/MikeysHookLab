@@ -50,9 +50,15 @@ public final class UxmM03ConfigurationFixture {
                 case 10:data.enforceNoDataAvail();reply.writeNoException();reply.writeStringList(java.util.Collections.emptyList());return true;
                 case 20:{String requested=data.readString();data.enforceNoDataAvail();assertNotNull(requested);
                     android.os.Bundle result=new android.os.Bundle();result.putSerializable("map",new java.util.HashMap<>(groups.getOrDefault(requested,new java.util.HashMap<>())));reply.writeNoException();reply.writeTypedObject(result,0);return true;}
-                case 21:{String requested=data.readString();android.os.Bundle diff=data.readTypedObject(android.os.Bundle.CREATOR);data.enforceNoDataAvail();assertEquals(group,requested);assertNotNull(diff);assertFalse(diff.getBoolean("clear"));
+                case 21:{String requested=data.readString();android.os.Bundle diff=data.readTypedObject(android.os.Bundle.CREATOR);data.enforceNoDataAvail();assertNotNull(diff);assertFalse(diff.getBoolean("clear"));
                     Object deleted=diff.getSerializable("delete"),put=diff.getSerializable("put");assertTrue(deleted instanceof java.util.Set&&((java.util.Set<?>)deleted).isEmpty());assertTrue(put instanceof java.util.Map);
-                    java.util.Map<?,?> values=(java.util.Map<?,?>)put;assertEquals(java.util.Set.of("current","generation","previous"),values.keySet());
+                    java.util.Map<?,?> values=(java.util.Map<?,?>)put;
+                    // WorkspaceHookControls publishes the actual built-in registry generation on connection.
+                    // Accept only that exact metadata diff; never count it as a config write or permit other groups.
+                    if(com.mikeyphw.hooklab.runtime.BuiltinRegistry.RegistryGeneration.GROUP.equals(requested)){
+                        groups.put(requested,M03FixtureState.registryUpdate(com.mikeyphw.hooklab.runtime.BuiltinRegistry.current().generation,values));reply.writeNoException();return true;
+                    }
+                    assertEquals(group,requested);assertEquals(java.util.Set.of("current","generation","previous"),values.keySet());
                     java.util.HashMap<String,Object> next=new java.util.HashMap<>();for(var e:values.entrySet()){assertTrue(e.getKey() instanceof String&&e.getValue() instanceof String);next.put((String)e.getKey(),e.getValue());}
                     var current=com.mikeyphw.hooklab.sdk.ModuleConfig.parseForModule(module,((String)next.get("current")).getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     assertEquals(current.digest(),next.get("generation"));assertNotNull(next.get("previous"));attempts++;if(!ignoreWrite){groups.put(group,next);writes++;}reply.writeNoException();return true;}

@@ -5,6 +5,8 @@ Hosted capture only. The disposable offline fixture is never a release or physic
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import subprocess
 from pathlib import Path
 
@@ -39,9 +41,37 @@ def predecessor(root):
     return {**result,'initial_state_sha256':c.obj(folder/'performance.json')['before_state_sha256']}
 
 
+# Bind the current disposable fixture explicitly, without editing the predecessor archive.
+# The current catalog has four pack-eligible hooks; MCC is independently controlled.
+PACK_HOOKS=('chatgpt.codeblock.copy.probe','chatgpt.codeblock.termux.handoff',
+            'droidify.obtainx.manual','neostore.obtainx.manual')
+
+
+def candidate_state_digests(original):
+    require(original['initial_state_sha256']=='0970140f0194cf5228ddb4da0d947612e9b23965bd225f9dafde886f6a98df3a',
+            'M05 frozen predecessor state drift')
+    registry=c.obj(c.ROOT/'runtime/src/main/resources/META-INF/hooklab/builtin-registry.json')
+    require(tuple(sorted(x['id'] for x in registry['hooks'] if x['module'] in ('chatgpt','obtainx')))==PACK_HOOKS,
+            'M05 candidate pack roster drift')
+    def sha(text):
+        return hashlib.sha256(text.encode('utf-8')).hexdigest()
+    fixture=original['fixture_sha256']
+    require(fixture==legacy.FIXTURE_SHA,'M05 fixture drift')
+    pack=sha('HOOKLAB-PACK-STORE-V1\n-\n-\n'+''.join(f'hook {hook} builtin\n' for hook in PACK_HOOKS))
+    state={name:{} for name in ('appearance','distribution_choices','termux_bridge','termux_replay','hooklab.dx02.capture')}
+    state.update(events=[f'{fixture}:{i}:{i}' for i in (3,2,1)],dropped=0,pack=pack,mcc='IDLE',mcc_generation=0)
+    def state_hash():
+        return sha(json.dumps(state,separators=(',',':'),ensure_ascii=False))
+    preinit=state_hash()
+    state['appearance']={'uxm.catalog.modules.query':'','uxm.catalog.modules.scroll':0,'uxm.catalog.v1':True}
+    return preinit,state_hash()
+
+
 def compare(row, ident, original):
-    require(set(row)=={'source','unit','scope','before_state_sha256','after_state_sha256','fixture_sha256','samples',*FLAGS},'M05 candidate measurement fields drift')
-    require(row['source']==ident['source_sha'] and row['unit']=='nanoseconds' and row['scope']=='candidate-m05-offline-disposable' and all(row[k] is True for k in FLAGS) and row['before_state_sha256']==row['after_state_sha256']==original['initial_state_sha256'] and legacy.re.fullmatch('[0-9a-f]{64}',row['before_state_sha256']) and row['fixture_sha256']==original['fixture_sha256'] and set(row['samples'])==set(legacy.OPS),'M05 candidate identity/state drift')
+    require(set(row)=={'source','unit','scope','before_state_sha256','after_state_sha256','fixture_sha256','samples','preinit_state_sha256','trial_state_sha256',*FLAGS},'M05 candidate measurement fields drift')
+    require(row['source']==ident['source_sha'] and row['unit']=='nanoseconds' and row['scope']=='candidate-m05-offline-disposable' and all(row[k] is True for k in FLAGS) and row['before_state_sha256']==row['after_state_sha256'] and legacy.re.fullmatch('[0-9a-f]{64}',row['before_state_sha256']) and row['fixture_sha256']==original['fixture_sha256'] and set(row['samples'])==set(legacy.OPS),'M05 candidate identity/state drift')
+    preinit,initialized=candidate_state_digests(original)
+    require(row['preinit_state_sha256']==preinit and row['before_state_sha256']==initialized and row['trial_state_sha256']==[initialized]*policy.TRIALS,'M05 initialized state or trial preservation drift')
     results={}
     for op in legacy.OPS:
         values=row['samples'][op]
@@ -93,7 +123,7 @@ def capture(out):
                 saved.append((path,dst))
             isolated.append(path)
         n.adb('shell','run-as',n.PKG,'rm','-f',full.BASE+OUTPUT);n.clear_failure_checkpoint()
-        allowed={'SETUP'}|{'MEASURE_'+op.upper().replace('-','_') for op in legacy.OPS}
+        allowed={'SETUP','STATE_STARTUP','STATE_AFTER_DIAGNOSTICS','STATE_AFTER_SETTINGS','STATE_AFTER_CLOSE','STATE_FINAL'}|{'MEASURE_'+op.upper().replace('-','_') for op in legacy.OPS}
         rc=None;stdout='';reason='TRANSPORT_FAILED'
         try:
             p=subprocess.run(['adb','-s',n.SERIAL,'shell','-T','am','instrument','-w','-r','-e','class',METHOD,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,check=False,timeout=900)

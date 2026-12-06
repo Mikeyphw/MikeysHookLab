@@ -2,6 +2,8 @@
 import copy
 import difflib
 import hashlib
+import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -42,16 +44,55 @@ class CandidateM05Tests(unittest.TestCase):
             self.assertEqual((c.ROOT/path).read_bytes(),git(c.ROOT,'show',m.ACQUISITION+':'+path,raw=True))
         self.assertEqual(set(m.PATHS),{'files/hookpacks','files/repository-cache','shared_prefs'})
 
+    def test_current_fixture_digest_uses_actual_jvm_pack_and_diagnostics(self):
+        # Derive the observed fixture inputs from production implementations, not a
+        # second hard-coded digest. The Android test compares every preference map.
+        root=c.ROOT
+        with tempfile.TemporaryDirectory() as folder:
+            classes=Path(folder)/'classes';classes.mkdir()
+            java=Path(folder)/'M05StateCheck.java'
+            java.write_text('''import com.mikeyphw.hooklab.diagnostics.DiagnosticTimeline;
+import com.mikeyphw.hooklab.runtime.pack.PackStore;
+import java.io.*;
+import java.nio.file.*;
+public class M05StateCheck {
+ public static void main(String[] args) throws Exception {
+  var timeline=new DiagnosticTimeline();
+  var result=timeline.importStream(Files.newInputStream(Path.of(args[0])),"LSPOSED_MODULE");
+  if(result.accepted!=3)throw new AssertionError("fixture roster");
+  System.out.println(new PackStore(Path.of(args[1])).state().reviewDigest());
+  for(var event:timeline.filtered(null))System.out.println(event.id());
+  System.out.println(timeline.dropped());
+ }
+}''')
+            fixture=Path(folder)/'fixture';fixture.write_bytes(legacy.FIXTURE)
+            sources=sorted(root.glob('sdk/src/main/java/**/*.java'))+sorted(root.glob('runtime/src/main/java/**/*.java'))+[root/'app/src/main/java/com/mikeyphw/hooklab/diagnostics/DiagnosticTimeline.java',java]
+            subprocess.run(['javac','--release','17','-Xlint:all','-Werror','-d',str(classes),*map(str,sources)],check=True,timeout=40)
+            output=subprocess.check_output(['java','-cp',str(classes)+':'+str(root/'runtime/src/main/resources'),'M05StateCheck',str(fixture),str(Path(folder)/'packs')],text=True,timeout=30).splitlines()
+        self.assertEqual(len(output),5)
+        state={name:{} for name in ('appearance','distribution_choices','termux_bridge','termux_replay','hooklab.dx02.capture')}
+        state.update(events=output[1:4],dropped=int(output[4]),pack=output[0],mcc='IDLE',mcc_generation=0)
+        preinit,initialized=m.candidate_state_digests(self.original)
+        def digest():
+            return hashlib.sha256(json.dumps(state,separators=(',',':')).encode()).hexdigest()
+        self.assertEqual(digest(),preinit)
+        state['appearance']={'uxm.catalog.modules.query':'','uxm.catalog.modules.scroll':0,'uxm.catalog.v1':True}
+        self.assertEqual(digest(),initialized)
+
     def test_exact_roster_caps_and_refusal(self):
         original = self.original
         ident = {**original['acquisition_identity'], 'source_sha':'a'*40}
+        preinit,initialized=m.candidate_state_digests(original)
+        self.assertEqual(preinit,'a75edc333106a29e7326a4da60dbfe33d394094913aa62ceb3c0b1eaa21d9340')
+        self.assertEqual(initialized,'022d55e8d2fedd39a1f865965f7ec13f456b1bf9e422e2f39282a7df83a24616')
         row = {'source':ident['source_sha'], 'unit':'nanoseconds', 'scope':'candidate-m05-offline-disposable',
-               'before_state_sha256':original['initial_state_sha256'], 'after_state_sha256':original['initial_state_sha256'],
+               'before_state_sha256':initialized, 'after_state_sha256':initialized,
+               'preinit_state_sha256':preinit, 'trial_state_sha256':[initialized]*7,
                'fixture_sha256':original['fixture_sha256'], 'samples':{op:[1]*7 for op in legacy.OPS},
                **{k:True for k in m.FLAGS}}
         self.assertTrue(all(v['pass'] for v in m.compare(row, ident, original).values()))
         for k, bad in [('source','b'*40), ('privileged_actions_cancelled',False), ('after_state_sha256','e'*64),
-                       ('fixture_sha256',{}), ('samples',{}), ('framework_disconnected',False)]:
+                       ('fixture_sha256',{}), ('samples',{}), ('trial_state_sha256',[initialized]*6), ('preinit_state_sha256','e'*64), ('trial_state_sha256',[initialized]*6+['e'*64]), ('framework_disconnected',False)]:
             with self.subTest(field=k), self.assertRaises(ValueError):
                 m.compare({**row,k:bad},ident,original)
         with self.assertRaises(ValueError):

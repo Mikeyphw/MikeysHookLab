@@ -19,8 +19,20 @@ class CandidateM02(unittest.TestCase):
         self.assertEqual(self.old['prospective_caps_ns'],{'catalog-row-to-tweaks':2800000000,'hook-detail':650000000,'app-scope-grant-confirm':1150000000,'app-scope-remove-confirm':2000000000})
         self.assertTrue(all(x['pass'] for x in m.compare(self.row,self.ident,self.old).values()))
         for k,cap in self.old['prospective_caps_ns'].items():
-            r=copy.deepcopy(self.row);r['samples'][k][-1]=2*cap+1
+            r=copy.deepcopy(self.row);r['samples'][k][-1]=(2_000_000_000 if k=='hook-detail' else 2*cap)+1
             self.assertFalse(m.compare(r,self.ident,self.old)[k]['pass'])
+    def test_hf16_actual_hook_detail_samples_and_new_boundaries(self):
+        row=copy.deepcopy(self.row);op='hook-detail'
+        row['samples'][op]=[816155478,728654238,886255066,1409017845,970294202,861990076,878428587]
+        comparison=m.compare(row,self.ident,self.old)[op]
+        self.assertEqual(comparison['cap_ns'],650_000_000)
+        self.assertEqual(comparison['median_ns'],878428587)
+        self.assertEqual(comparison['median_target_ns'],1_000_000_000)
+        self.assertEqual(comparison['absolute_ceiling_ns'],2_000_000_000)
+        self.assertTrue(comparison['pass'])
+        for bad in ([1_000_000_001]*4+[1]*3,[1]*6+[2_000_000_001]):
+            row['samples'][op]=bad
+            self.assertFalse(m.compare(row,self.ident,self.old)[op]['pass'])
     def test_reject_unbound_or_incomplete_evidence(self):
         for change in (lambda r:r.update(source='b'*40),lambda r:r.update(appearance_unchanged=False),lambda r:r.update(after_state_sha256='a'*64),lambda r:r.update(admission=True),lambda r:r.update(synthetic_framework_only=False),lambda r:r['samples'].pop('hook-detail'),lambda r:r['samples'].update({'hook-detail':[True,2,3]}),lambda r:r['samples'].update({'hook-detail':[1,2]})):
             r=copy.deepcopy(self.row);change(r)
@@ -35,7 +47,7 @@ class CandidateM02(unittest.TestCase):
             with self.assertRaises(ValueError):m.binding(out,self.ident,{**env,'platform_tools_revision':'999.0'},app,test,display,display)
             m.c.write(out/'binding.json',{**b,'admission':True})
             with self.assertRaises(ValueError):m.verify(out,self.ident,app,test)
-            self.row['samples']['hook-detail'][-1]=1_300_000_001;m.c.write(out/'performance.json',self.row);m.c.write(out/'binding.json',m.binding(out,self.ident,env,app,test,display,display))
+            self.row['samples']['hook-detail'][-1]=2_000_000_001;m.c.write(out/'performance.json',self.row);m.c.write(out/'binding.json',m.binding(out,self.ident,env,app,test,display,display))
             with self.assertRaisesRegex(ValueError,'exceeds measured cap'):m.verify(out,self.ident,app,test)
     def test_new_body_roster_preserves_old_readers(self):
         for schema,expected in ((v.M01_SCHEMA,'Tweak preference'),(v.M02_SCHEMA,'Activation'),(None,'Tweak preference')):
