@@ -48,16 +48,13 @@ class ApkScopeContractTest(unittest.TestCase):
         self.reject(scope=EXPECTED_SCOPE + b"dev.bikram.obtainx\n")
 
     def test_reordered_scope_refused(self):
-        self.reject(scope=b"com.fugo.wowsolitaire\n" +
-                          b"com.looker.droidify\n" +
-                          b"com.machiav3lli.fdroid\n" +
-                          b"br.art.code.meucronogramacapilar\n")
+        self.reject(scope=b"".join(reversed(EXPECTED_SCOPE.splitlines(keepends=True))))
 
     def test_missing_chatgpt_refused(self):
         self.reject(scope=EXPECTED_SCOPE.replace(b"com.openai.chatgpt\n", b""))
 
-    def test_missing_word_master_refused(self):
-        self.reject(scope=EXPECTED_SCOPE.replace(b"com.fugo.wowsolitaire\n", b""))
+    def test_retired_scope_injection_refused(self):
+        self.reject(scope=EXPECTED_SCOPE + b"com.fugo.wowsolitaire\n")
 
     def test_duplicate_scope_refused(self):
         self.reject(scope=EXPECTED_SCOPE + b"com.looker.droidify\n")

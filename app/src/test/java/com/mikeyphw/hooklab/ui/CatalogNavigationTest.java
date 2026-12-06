@@ -9,9 +9,9 @@ import static org.junit.Assert.*;
 public final class CatalogNavigationTest {
     private final TweakSpec neo=new TweakSpec("neostore.obtainx.manual","com.example.app",1,5);
     private final TweakSpec droid=new TweakSpec("droidify.obtainx.manual","com.example.app",1,5);
-    private final TweakSpec word=new TweakSpec("wordmaster.night.filter","com.example.word",1,5);
+    private final TweakSpec word=new TweakSpec("mcc.diamond.control","com.example.mcc",1,5);
     private final List<TweakSpec> all=List.of(neo,droid,word);
-    @Test public void groupsUseFullCardinality(){var groups=HookGroupCatalog.groups(all);assertEquals(CatalogRoutes.Kind.GROUP,CatalogRoutes.group(groups,"group.obtainx").kind);assertEquals(word.id,CatalogRoutes.group(groups,"group.wordmaster").id);assertNull(CatalogRoutes.group(groups,"invalid"));}
+    @Test public void groupsUseFullCardinality(){var groups=HookGroupCatalog.groups(all);assertEquals(CatalogRoutes.Kind.GROUP,CatalogRoutes.group(groups,"group.obtainx").kind);assertEquals(word.id,CatalogRoutes.group(groups,"group.mcc").id);assertNull(CatalogRoutes.group(groups,"invalid"));}
     @Test public void samePackageDoesNotUseFilteredFirstHook(){assertEquals(CatalogRoutes.Kind.APP,CatalogRoutes.app(all,neo.packageName).kind);assertEquals(List.of(neo,droid),CatalogRoutes.members(all,neo.packageName));assertEquals(word.id,CatalogRoutes.app(all,word.packageName).id);assertNull(CatalogRoutes.app(all,"invalid"));assertSame(droid,HookDetailRoute.hook(all,droid.id));}
     @Test public void deduplicatesAndCapsIconStack(){assertEquals(List.of("a","b","c"),CatalogRoutes.iconPackages(List.of("c","b","a","a","d"),3));assertEquals(List.of("a"),CatalogRoutes.iconPackages(List.of("a","a"),3));}
     @Test public void ancestorRewindAvoidsCycles(){RouteTrail<String> trail=new RouteTrail<>();trail.push("home");trail.push("group");trail.push("hook");assertEquals("group",trail.rewind("group"::equals));assertEquals(List.of("home"),trail.snapshot());assertNull(trail.rewind("missing"::equals));assertEquals("home",trail.pop(x->true));}

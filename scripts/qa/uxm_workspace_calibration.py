@@ -47,14 +47,14 @@ def historical_cases():
         for state in ('negative','review'):
             key='workspace-extension-'+row['id']+'-'+state
             result[key]={**row,'id':key,'reference_id':row['id'],'state':state,'kind':'extension','theme':'dark'}
-    require(len(result)==39 and sum(x['kind']=='frozen' for x in result.values())==27,'Workspace roster drift')
+    require(len(result)==36 and sum(x['kind']=='frozen' for x in result.values())==24,'Workspace roster drift')
     return result
 
 
 def cases():
     from phone_scope import phone_viewport
     result={k:v for k,v in historical_cases().items() if phone_viewport(v['viewport'])}
-    require(len(result)==37 and sum(x['kind']=='frozen' for x in result.values())==25,'Phone workspace roster drift')
+    require(len(result)==34 and sum(x['kind']=='frozen' for x in result.values())==22,'Phone workspace roster drift')
     return result
 
 

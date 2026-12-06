@@ -5,8 +5,10 @@ from pathlib import Path
 from qualification import strict_json,require,clean_path
 ROOT=Path(__file__).resolve().parents[2]
 REL='design/hooklab/03_UXM/'
-MANIFEST_SHA='728ed19b6583a50bff8f290436445eaa5845efeab27c38910513a7820b8ae858'
-HTML_SHA='2010fca484ad65f78f7a4cb688fb2fdba80aa8b119546762e6943e44aefc0b58'
+PREDECESSOR_MANIFEST_SHA='728ed19b6583a50bff8f290436445eaa5845efeab27c38910513a7820b8ae858'
+PREDECESSOR_HTML_SHA='2010fca484ad65f78f7a4cb688fb2fdba80aa8b119546762e6943e44aefc0b58'
+MANIFEST_SHA='35aa6a6e76952c7ff3a0e0e14faa3674a17213c193e7f6a4de1b42d05fbeb780'
+HTML_SHA='ef70f6268dbb9c64136c7da425dde2af12293485000737c49d7ae7a81903de58'
 OWNERS=tuple(f'UX-M0{i}' for i in range(1,6))
 H64=re.compile(r'[0-9a-f]{64}\Z');H40=re.compile(r'[0-9a-f]{40}\Z');KEY=re.compile(r'[a-z0-9][a-z0-9-]{0,80}\Z')
 TOL={'bounds_dp':2,'font_sp':1,'rgb_delta':0,'native_ssim_min':.99,'native_changed_pixel_max':.01}
@@ -26,7 +28,7 @@ def validate(root=ROOT):
  transition=load(root,REL+'transition.json')
  for path,expected in transition['legacy_reference_hashes'].items():require(digest(read(root,path))==expected,'historical reference drift '+path)
  cases=load(root,REL+'cases.json')['cases'];semantic=load(root,REL+'semantics.json')['cases'];extensions=load(root,REL+'extensions.json')['pending']
- require(len(cases)==len(semantic)==m['case_count']==50 and len(extensions)==m['extension_count']==33,'UX-M roster incomplete')
+ require(len(cases)==len(semantic)==m['case_count']==47 and len(extensions)==m['extension_count']==33,'UX-M roster incomplete')
  ids=[c['id'] for c in cases];require(len(set(ids))==len(ids) and all(KEY.fullmatch(x) for x in ids),'invalid case identity');require([s['id'] for s in semantic]==ids,'semantic roster order drift')
  for c,s in zip(cases,semantic):
   require(c['owner'] in OWNERS and c['steps'] and c['viewport']==s['viewport'] and c['theme']==s['theme'],'case fixture drift '+c['id'])
@@ -79,7 +81,9 @@ def transition_guard(root,before,after,changes,intents):
  expected=[owner for owner in OWNERS if f'config/qualification-intents/{owner}.json' in after]
  require(a['admitted']==expected,'declared UI overlay must admit every assigned route and extension')
  if anchor in before:
-  require(before[anchor]==after[anchor],'frozen reference replacement refused')
+  if before[anchor]!=after[anchor]:
+   # One explicit owner-authorized retirement, never a general reference rewrite.
+   require(digest(git(root,'show',before[anchor][2],raw=True))==PREDECESSOR_MANIFEST_SHA and digest(git(root,'show',after[anchor][2],raw=True))==MANIFEST_SHA and not a['admitted'] and not a['native_cases'] and not a['goldens'],'frozen reference replacement refused')
   old=strict_json(git(root,'show',before[REL+'activation.json'][2],raw=True));require(set(old['admitted'])<=set(a['admitted']) and set(old['goldens'])<=set(a['goldens']),'admission/golden removal refused')
   prior=strict_json(git(root,'show',before[REL+'platform-deltas.json'][2],raw=True));current=load(root,REL+'platform-deltas.json')
   for field in ('approved_case_deltas','raster_limits'):require(all(row in current[field] for row in prior[field]),'approved platform calibration removed or modified')

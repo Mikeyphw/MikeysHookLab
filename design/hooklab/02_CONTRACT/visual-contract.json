@@ -167,6 +167,7 @@
   "native_goldens": [],
   "native_repeat_policy": "ONLY_MEASURED_SYSTEM_BAR_INSETS",
   "reference_files": {
+    "hooklab_ux_retirement.html": "6d389dfc7562ff16f0e78c2ceee5ec9c4e0a0418d6558364c734e24b686ae743",
     "hooklab_ux_revamp.html": "8df26c67823ad29bae220ff18ae86d685f5ad27ed87d94ba6bc607d6e0cb3a2d",
     "hooklab_ux_revamp.svg": "59ca31cb43ed09fdd10de3739837f85c3ab522e85e32474831e8285021e578af"
   },

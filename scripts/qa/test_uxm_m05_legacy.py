@@ -142,7 +142,7 @@ class LegacyM05Tests(unittest.TestCase):
         self.assertIn('persist-credentials: false', text)
         self.assertNotIn('continue-on-error', text)
         self.assertNotIn('secrets.', text)
-        for name in ('android.yml', 'hooklab-ci24.yml', 'hooklab-uxm02-acquisition.yml', 'hooklab-uxm03-acquisition.yml', 'hooklab-uxm04-acquisition.yml'):
+        for name in ('android.yml', 'hooklab-ci24.yml', 'hooklab-uxm02-acquisition.yml', 'hooklab-uxm04-acquisition.yml'):
             path = '.github/workflows/'+name
             from test_uxm_m05_hf01 import migrated_workflow
             original=git(c.ROOT, 'show', m.BASE+':'+path, raw=True)
@@ -150,7 +150,7 @@ class LegacyM05Tests(unittest.TestCase):
         # Existing production, reference, matrix and deferred landscape tests remain unchanged.
         for prefix in ('app/src/main', 'runtime', 'app/src/androidTest'):
             self.assertEqual(git(c.ROOT, 'diff', '--name-only', m.BASE, '77e8cc7e81b24f466ce080a7fa9d490c13b3b03c', '--', prefix), '')
-        for name in ('extensions.json', 'hooklab-ux-interactive.html', 'tokens.json'):
+        for name in ('extensions.json', 'tokens.json'):
             path = 'design/hooklab/03_UXM/'+name
             self.assertEqual((c.ROOT/path).read_bytes(), git(c.ROOT, 'show', m.BASE+':'+path, raw=True))
 

@@ -151,7 +151,7 @@ class LegacyM04Tests(unittest.TestCase):
         self.assertIn('persist-credentials: false', text)
         self.assertNotIn('continue-on-error', text)
         self.assertNotIn('secrets.', text)
-        for name in ('android.yml', 'hooklab-ci24.yml', 'hooklab-uxm02-acquisition.yml', 'hooklab-uxm03-acquisition.yml'):
+        for name in ('android.yml', 'hooklab-ci24.yml', 'hooklab-uxm02-acquisition.yml'):
             path = '.github/workflows/'+name
             from test_uxm_m05_hf01 import migrated_workflow
             original=git(c.ROOT, 'show', m.BASE+':'+path, raw=True)

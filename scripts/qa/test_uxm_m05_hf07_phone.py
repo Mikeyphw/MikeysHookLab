@@ -49,8 +49,8 @@ class PhonePolicyTests(unittest.TestCase):
         self.assertEqual(len(full.NATIVE_CASES), 4)
         self.assertEqual(len(route.cases()), 15)
         self.assertEqual(len(route.native_cases()), 14)
-        self.assertEqual(len(workspace.historical_cases()), 39)
-        self.assertEqual(len(workspace.cases()), 37)
+        self.assertEqual(len(workspace.historical_cases()), 36)
+        self.assertEqual(len(workspace.cases()), 34)
         self.assertTrue(all(scope.phone_viewport(v['viewport']) for v in workspace.cases().values()))
         self.assertTrue(scope.phone_viewport([844, 390]))
         self.assertFalse(scope.phone_viewport([1100, 840]))
@@ -66,7 +66,8 @@ class PhonePolicyTests(unittest.TestCase):
             self.assertEqual(len(arrays), 2)
             self.assertEqual({r['case']: r['api'] for r in arrays[0]}, scope.ALL_CASES)
             self.assertEqual({r['case']: r['api'] for r in arrays[1]}, scope.PHONE_CASES)
-        for number in range(2, 6):
+        self.assertFalse((folder/"hooklab-uxm03-acquisition.yml").exists())
+        for number in (2,4,5):
             text = (folder/f'hooklab-uxm0{number}-acquisition.yml').read_text()
             triggers = text.split('on:\n', 1)[1].split('permissions:', 1)[0]
             self.assertIn('workflow_dispatch:', triggers)

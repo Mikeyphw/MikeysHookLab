@@ -274,7 +274,6 @@ public final class MainActivity extends AppCompatActivity {
             case "group.obtainx": return getString(R.string.ui_group_obtainx);
             case "group.chatgpt_termux": return getString(R.string.ui_group_chatgpt);
             case "group.mcc": return getString(R.string.ui_group_mcc);
-            case "group.wordmaster": return getString(R.string.ui_group_wordmaster);
             default: return group.title;
         }
     }
@@ -1033,7 +1032,7 @@ public final class MainActivity extends AppCompatActivity {
         // These are the catalog target packages declared individually in the manifest.
         CatalogIconState retainedIcons=new androidx.lifecycle.ViewModelProvider(this).get(CatalogIconState.class);
         String iconTheme=appearance.getInt("night",AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)+":"+appearance.getBoolean("dynamicColors",true);
-        icons=new AppIconProvider(this,new HashSet<>(java.util.Arrays.asList("br.art.code.meucronogramacapilar","com.machiav3lli.fdroid","com.looker.droidify","com.fugo.wowsolitaire","com.openai.chatgpt")),retainedIcons.icons,iconTheme);
+        icons=new AppIconProvider(this,new HashSet<>(java.util.Arrays.asList("br.art.code.meucronogramacapilar","com.machiav3lli.fdroid","com.looker.droidify","com.openai.chatgpt")),retainedIcons.icons,iconTheme);
         diagnosticState=new androidx.lifecycle.ViewModelProvider(this).get(DiagnosticWorkspaceState.class);
         stateStore = new FrameworkStateStore(environment);
         if(environment.currentService()==null)snapshot=FrameworkSnapshot.disconnected();
@@ -1565,7 +1564,7 @@ public final class MainActivity extends AppCompatActivity {
         UnifiedCatalog.Module module=unifiedCatalog.owner(spec.id);
         if(module!=null){button(overview,R.string.mod03_module_details,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.workspaceIntent(this,module.descriptor.id)));
             button(overview,R.string.uxm02_runtime_evidence,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.activityIntent(this,module.descriptor.id)));
-            if(com.mikeyphw.hooklab.sdk.ModuleConfig.MODULE.equals(module.descriptor.id)||com.mikeyphw.hooklab.sdk.ChatGptConfig.MODULE.equals(module.descriptor.id))button(overview,R.string.uxm03_edit_override,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.appProfileIntent(this,module.descriptor.id)));}
+            if(com.mikeyphw.hooklab.sdk.ChatGptConfig.MODULE.equals(module.descriptor.id))button(overview,R.string.uxm03_edit_override,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.appProfileIntent(this,module.descriptor.id)));}
         FrameworkSnapshot.Flag observedFlag = snapshot.flag(spec.id);
         String versionText = observedFlag == null || observedFlag.installedVersion == null
                 ? getString(R.string.ui05_version_unknown)

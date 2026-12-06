@@ -48,9 +48,8 @@ final class FrameworkPackRemote implements PackPublication.Remote {
         ConfigurationDraftStore.Observation observation(){return new ConfigurationDraftStore.Observation(observationId,true,current,previous);}
         boolean same(Configuration other){return other!=null&&service==other.service&&module.equals(other.module)&&current.canonical().equals(other.current.canonical())&&(previous==null?other.previous==null:other.previous!=null&&previous.canonical().equals(other.previous.canonical()));}
     }
-    private static String configGroup(String module){if(ModuleConfig.MODULE.equals(module))return ModuleConfig.GROUP;if(ChatGptConfig.MODULE.equals(module))return ChatGptConfig.GROUP;throw new IllegalArgumentException("unknown configuration module");}
+    private static String configGroup(String module){if(ChatGptConfig.MODULE.equals(module))return ChatGptConfig.GROUP;throw new IllegalArgumentException("unknown configuration module");}
     private Configuration frame(String module,Map<String,?> state){
-        if(ModuleConfig.MODULE.equals(module)){ModuleConfig.Frame f=ModuleConfig.read(state);return new Configuration(service,module,f.current,f.previous);}
         if(ChatGptConfig.MODULE.equals(module)){ChatGptConfig.Frame f=ChatGptConfig.read(state);return new Configuration(service,module,f.current,f.previous);}
         throw new IllegalArgumentException("unknown configuration module");
     }

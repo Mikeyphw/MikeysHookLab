@@ -3,7 +3,6 @@ package com.mikeyphw.hooklab.packs;
 import android.content.Context;
 import android.view.View;
 import com.mikeyphw.hooklab.sdk.ModuleUiResources;
-import com.mikeyphw.hooklab.sdk.ModuleConfig;
 import com.mikeyphw.hooklab.sdk.ChatGptConfig;
 
 /** Manager-side native custom UI ABI v1. Only explicitly approved self-authored
@@ -15,8 +14,6 @@ public interface ModuleUiProvider {
         Context themedContext();
         String moduleId();
         ModuleUiResources resources();
-        ModuleConfig.Document wordMasterSettings();
-        void reviewWordMasterSettings(ModuleConfig.Document draft);
         ChatGptConfig.Document chatGptSettings();
         void reviewChatGptSettings(ChatGptConfig.Document draft);
         android.widget.TextView heading(CharSequence text);

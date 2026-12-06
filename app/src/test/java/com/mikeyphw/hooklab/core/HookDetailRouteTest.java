@@ -16,7 +16,7 @@ public final class HookDetailRouteTest {
             spec("mcc.diamond.control","br.art.code.meucronogramacapilar"),
             spec("neostore.obtainx.manual","com.machiav3lli.fdroid"),
             spec("droidify.obtainx.manual","com.machiav3lli.fdroid"),
-            spec("wordmaster.night.filter","com.fugo.wowsolitaire"),
+            spec("chatgpt.codeblock.termux.handoff","com.openai.chatgpt"),
             spec("chatgpt.codeblock.copy.probe","com.openai.chatgpt"));
     }
     @Test public void samePackageHooksRemainIndependentlyAddressed() {
@@ -60,8 +60,8 @@ public final class HookDetailRouteTest {
         List<TweakSpec> original=fixtures();
         List<HookGroupCatalog.Group> groups=HookGroupCatalog.groups(original);
         Map<String,List<TweakSpec>> byPkg=HookGroupCatalog.byPackage(original);
-        assertEquals(4,groups.size());
-        assertEquals(4,byPkg.size());
+        assertEquals(3,groups.size());
+        assertEquals(3,byPkg.size());
         assertEquals(original.size(),5);
         assertSame(original.get(0),HookDetailRoute.hook(original,original.get(0).id));
     }

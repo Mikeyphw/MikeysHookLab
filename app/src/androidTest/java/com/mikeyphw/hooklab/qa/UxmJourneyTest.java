@@ -183,16 +183,16 @@ public final class UxmJourneyTest {
             execute(s,new JSONObject().put("op","text").put("id","search#1").put("value","zz_no_hook_qa_zz"));
             execute(s,new JSONObject().put("op","expect").put("id","module:obtainx#1").put("count",0));
             execute(s,new JSONObject().put("op","expect").put("id","search#1").put("contains","no_hook"));
-            execute(s,new JSONObject().put("op","text").put("id","search#1").put("value","Word Master"));
-            execute(s,new JSONObject().put("op","expect").put("id","module:wordmaster#1").put("count",1));
+            execute(s,new JSONObject().put("op","text").put("id","search#1").put("value","ObtainX"));
+            execute(s,new JSONObject().put("op","expect").put("id","module:obtainx#1").put("count",1));
             execute(s,new JSONObject().put("op","expect").put("id","module:chatgpt#1").put("count",0));
             androidx.test.espresso.Espresso.closeSoftKeyboard();onView(withId(204)).perform(click());
             execute(s,new JSONObject().put("op","expect").put("id","search#1").put("text",""));
             execute(s,new JSONObject().put("op","text").put("id","search#1").put("value","com.openai.chatgpt"));
             execute(s,new JSONObject().put("op","expect").put("id","app:com.openai.chatgpt#1").put("count",1));
             androidx.test.espresso.Espresso.closeSoftKeyboard();onView(withId(202)).perform(click());
-            execute(s,new JSONObject().put("op","expect").put("id","search#1").put("text","Word Master"));
-            s.recreate();execute(s,new JSONObject().put("op","expect").put("id","search#1").put("text","Word Master"));
+            execute(s,new JSONObject().put("op","expect").put("id","search#1").put("text","ObtainX"));
+            s.recreate();execute(s,new JSONObject().put("op","expect").put("id","search#1").put("text","ObtainX"));
             androidx.test.espresso.Espresso.closeSoftKeyboard();onView(withId(204)).perform(click());
             execute(s,new JSONObject().put("op","expect").put("id","search#1").put("text","com.openai.chatgpt"));
             execute(s,new JSONObject().put("op","expect").put("id","app:com.openai.chatgpt#1").put("count",1));
@@ -210,7 +210,7 @@ public final class UxmJourneyTest {
             }
             assertTrue("Signed update projection did not settle",found);
             execute(s,new JSONObject().put("op","expect").put("id","module:chatgpt#1").put("visible",true));
-            execute(s,new JSONObject().put("op","expect").put("id","module:wordmaster#1").put("count",0));
+            execute(s,new JSONObject().put("op","expect").put("id","module:obtainx#1").put("count",0));
             execute(s,new JSONObject().put("op","expect").put("id","filter:Updates#1").put("selected",true));
         }
     }

@@ -82,7 +82,8 @@ class ObserverRegression(unittest.TestCase):
 
 class PredecessorBuildRegression(unittest.TestCase):
     def test_all_acquisition_workflows_exact_migration(self):
-        for m in ('02','03','04','05'):
+        self.assertFalse((ROOT/'.github/workflows/hooklab-uxm03-acquisition.yml').exists())
+        for m in ('02','04','05'):
             path = f'.github/workflows/hooklab-uxm{m}-acquisition.yml'
             with self.subTest(m=m):
                 self.assertEqual((ROOT/path).read_bytes(), migrated_workflow(git(ROOT,'show',BASE+':'+path,raw=True),m))

@@ -19,7 +19,7 @@ class M01ReviewTests(unittest.TestCase):
     def test_committed_review_is_complete_and_recomputable(self):
         path=contract.ROOT/contract.REL/'calibration/m01-technical-review.json'
         r=calibration.obj(path)
-        self.assertEqual(r['reference_sha256'],contract.HTML_SHA)
+        self.assertEqual(r['reference_sha256'],contract.PREDECESSOR_HTML_SHA)
         self.assertEqual(r['performance_caps'],review.performance_caps(r['legacy_measurements']))
         self.assertEqual(r['measured_operation_count'],22)
         self.assertEqual(set(r['cases']),{x['id'] for x in contract.validate()['cases'] if x['owner']=='UX-M01'})

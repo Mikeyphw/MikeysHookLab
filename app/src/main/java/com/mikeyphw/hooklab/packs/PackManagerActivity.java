@@ -194,7 +194,7 @@ public final class PackManagerActivity extends AppCompatActivity {
             else if(PackPublication.reconcile(store,r)){state=getString(R.string.pack_remote_ready);generation=PackSnapshot.read(r.state()).generation;if(!generation.equals(catalog.state.snapshot().generation)){state=getString(R.string.pack_remote_pending);generation="";}}
             else state=getString(R.string.pack_remote_pending);
             scope=r.scope();enabled=r.flags(TweakKeys.GROUP,false);locked=r.flags(TweakDiagnostics.GROUP,true);
-            for(String module:List.of(ModuleConfig.MODULE,ChatGptConfig.MODULE))try{
+            for(String module:List.of(ChatGptConfig.MODULE))try{
                 ConfigurationSession currentSession=new ConfigurationSession(drafts,module);ConfigurationDraftStore.Draft beforeDraft=null;
                 try{beforeDraft=currentSession.read();}catch(IOException ignored){/* corrupt local draft is reported separately */}
                 FrameworkPackRemote.Configuration observed=r.configuration(module);configurations.put(module,observed);
@@ -319,8 +319,6 @@ public final class PackManagerActivity extends AppCompatActivity {
                             @Override public Context themedContext(){return PackManagerActivity.this;}
                             @Override public String moduleId(){return id;}
                             @Override public com.mikeyphw.hooklab.sdk.ModuleUiResources resources(){return verified.uiResources;}
-                            @Override public ModuleConfig.Document wordMasterSettings(){if(!ModuleConfig.MODULE.equals(id)||m.configuration(id)==null||!configurationSupported(m,id))throw new IllegalStateException("configuration unavailable");return (ModuleConfig.Document)m.configuration(id).current;}
-                            @Override public void reviewWordMasterSettings(ModuleConfig.Document draft){if(importedProvider!=custom||!visible||busy||latest!=m||!ModuleConfig.MODULE.equals(id))throw new IllegalStateException("provider inactive");saveConfiguration(m,java.util.Objects.requireNonNull(draft));}
                             @Override public ChatGptConfig.Document chatGptSettings(){if(!ChatGptConfig.MODULE.equals(id)||m.configuration(id)==null||!configurationSupported(m,id))throw new IllegalStateException("configuration unavailable");return (ChatGptConfig.Document)m.configuration(id).current;}
                             @Override public void reviewChatGptSettings(ChatGptConfig.Document draft){if(importedProvider!=custom||!visible||busy||latest!=m||!ChatGptConfig.MODULE.equals(id))throw new IllegalStateException("provider inactive");saveConfiguration(m,java.util.Objects.requireNonNull(draft));}
                             @Override public TextView heading(CharSequence label){TextView t=new TextView(PackManagerActivity.this);t.setText(label);t.setTextSize(20);FlatUi.sectionHeading(t);return t;}
@@ -333,9 +331,9 @@ public final class PackManagerActivity extends AppCompatActivity {
                 });
             }).show());
     }
-    private static boolean typedModule(String module){return ModuleConfig.MODULE.equals(module)||ChatGptConfig.MODULE.equals(module);}
+    private static boolean typedModule(String module){return ChatGptConfig.MODULE.equals(module);}
     private boolean configurationSupported(Model m,String module){
-        String hook=ModuleConfig.MODULE.equals(module)?ModuleConfig.HOOK:ChatGptConfig.MODULE.equals(module)?ChatGptConfig.HOOK:null;
+        String hook=ChatGptConfig.MODULE.equals(module)?ChatGptConfig.HOOK:null;
         if(hook==null)return false;String mode=m.local.modes().get(hook);PackStore.PackMetadata pack=m.catalog.current.get(module);
         return PackSnapshot.BUILTIN.equals(mode)||"pack".equals(mode)&&pack!=null&&pack.settingsSchema==2;
     }
@@ -374,14 +372,12 @@ public final class PackManagerActivity extends AppCompatActivity {
         if(value instanceof Boolean)return getString(Boolean.TRUE.equals(value)?R.string.uxm03_value_on:R.string.uxm03_value_off);
         if(field==ConfigurationDiff.Field.APP_OVERRIDE&&"".equals(value))return getString(R.string.mod03_inherit_profile);
         if(field==ConfigurationDiff.Field.TAP_INTERVAL_MS)return getString(R.string.uxm03_interval_value,((Number)value).intValue());
-        if(field==ConfigurationDiff.Field.OPACITY)return getString(R.string.uxm03_opacity_value,((Number)value).intValue());
-        if(field==ConfigurationDiff.Field.TONE){if("navy".equals(value))return getString(R.string.uxm03_tone_navy);if("neutral".equals(value))return getString(R.string.uxm03_tone_neutral);if("warm".equals(value))return getString(R.string.uxm03_tone_warm);}
         return value.toString();
     }
     private int fieldLabel(ConfigurationDiff.Field field){switch(field){
         case PROFILE:return R.string.mod03_edit_profile;case ACTIVE:return R.string.mod03_active_profile;case APP_OVERRIDE:return R.string.uxm03_app_profile;
         case SHOW_RUN:return R.string.mod03_chatgpt_show_run;case LAYOUT_DIAGNOSTICS:return R.string.mod03_chatgpt_layout_diagnostics;case TAP_INTERVAL_MS:return R.string.mod03_chatgpt_interval;
-        case CUSTOM_FILTER:return R.string.mod03_custom_filter;case OPACITY:return R.string.mod03_opacity;case TONE:return R.string.mod03_tone;default:throw new IllegalArgumentException("unknown configuration field");}}
+        default:throw new IllegalArgumentException("unknown configuration field");}}
     private String reviewText(ModuleConfig.ProfileDocument<?,?> before,ModuleConfig.ProfileDocument<?,?> after){
         StringBuilder text=new StringBuilder();for(ConfigurationDiff.Change change:ConfigurationDiff.between(before,after)){
             if(text.length()>0)text.append("\n\n");String name=getString(fieldLabel(change.field)),old=reviewValue(change.field,change.before),value=reviewValue(change.field,change.after);
@@ -394,7 +390,7 @@ public final class PackManagerActivity extends AppCompatActivity {
         if(observed==null||!configurationSupported(m,moduleId))return;
         if(reviewed.pending()||conflicts(m)){reviewConflict(m,reviewed,observed);return;}
         if(!reviewed.dirty())return;
-        int message=ChatGptConfig.MODULE.equals(moduleId)?R.string.mod03_chatgpt_restart_config:R.string.mod03_restart_config;
+        int message=R.string.mod03_chatgpt_restart_config;
         new MaterialAlertDialogBuilder(this).setTitle(R.string.mod03_config_review).setMessage(reviewText(reviewed.base,reviewed.document)+"\n\n"+getString(message)).setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.uxm03_confirm_save,(d,w)->{
             if(!visible||!activityResumed||latest!=m||busy||localDraft==null||!reviewed.revision.equals(localDraft.revision))return;
             execute(()->{try{session.save(reviewed.revision,new FrameworkPackRemote(app).configurationPort(moduleId,observed));return true;}catch(IOException|RuntimeException|LinkageError failure){return false;}},ok->{configurationNotice=getString(ok?R.string.uxm03_save_confirmed:R.string.uxm03_save_failed);refresh();});
@@ -450,8 +446,7 @@ public final class PackManagerActivity extends AppCompatActivity {
         ModuleConfig.ProfileDocument<?,?> doc=localDraft!=null?localDraft.document:frame==null?null:frame.current;
         if(doc!=null&&!draftError){
             try{
-                if(doc instanceof ModuleConfig.Document)provider=new WordMasterUiProvider(this,(ModuleConfig.Document)doc,draft->saveConfiguration(m,draft));
-                else if(doc instanceof ChatGptConfig.Document)provider=new ChatGptUiProvider(this,(ChatGptConfig.Document)doc,draft->saveConfiguration(m,draft));
+                if(doc instanceof ChatGptConfig.Document)provider=new ChatGptUiProvider(this,(ChatGptConfig.Document)doc,draft->saveConfiguration(m,draft));
                 else throw new IllegalStateException("unknown typed configuration");
                 provider.durable((draft,editing)->stageEdit(m,draft,editing));if(localDraft!=null)provider.restore(doc,localDraft.editing);
                 controls.addView(provider.create());if(activityResumed&&editable)provider.resume();else provider.pause();
@@ -462,7 +457,7 @@ public final class PackManagerActivity extends AppCompatActivity {
         if(doc!=null)action(R.string.mod03_config_export,()->requestExport(localDraft!=null?localDraft.document:doc));
         if(!editable)return;
         action(R.string.mod03_config_import,()->{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json");startActivityForResult(intent,IMPORT_CONFIG);});
-        action(R.string.mod03_config_reset,()->saveConfiguration(m,ChatGptConfig.MODULE.equals(moduleId)?ChatGptConfig.defaults():ModuleConfig.defaults()));
+        action(R.string.mod03_config_reset,()->saveConfiguration(m,ChatGptConfig.defaults()));
         if(frame.previous!=null)action(R.string.mod03_config_undo,()->saveConfiguration(m,frame.previous));
     }
     private void maybeOpenOverride(Model m){if(openOverride&&tab==0&&canEdit(m)&&visible&&activityResumed&&!busy){openOverride=false;controls.post(()->{if(latest==m&&visible&&activityResumed&&!busy)editOverride(m);});}}
@@ -496,7 +491,7 @@ public final class PackManagerActivity extends AppCompatActivity {
             int[] names={R.string.mod03_overview,R.string.mod03_configure,R.string.mod03_logs,R.string.mod03_versions};
             heading(getString(names[tab]));PackStore.PackMetadata current=m.catalog.current.get(module.id),previous=m.catalog.previous.get(module.id);
             switch(tab){case 0:apps(m,module);break;
-                case 1:hooks(m,module);if(ModuleConfig.MODULE.equals(module.id)||ChatGptConfig.MODULE.equals(module.id)){text(getString(R.string.mod03_config_caution));configuration(m);}else text(getString(R.string.uxm02_no_configuration));customUi(m,module);controls.addView(WorkspaceUi.notice(this,getString(R.string.mod03_restart)));break;
+                case 1:hooks(m,module);if(ChatGptConfig.MODULE.equals(module.id)){text(getString(R.string.mod03_config_caution));configuration(m);}else text(getString(R.string.uxm02_no_configuration));customUi(m,module);controls.addView(WorkspaceUi.notice(this,getString(R.string.mod03_restart)));break;
                 case 2:logs(m,module);break;
                 case 3:text(module.description);heading(getString(R.string.uxm04_selected));text(current==null?getString(R.string.mod03_builtin):getString(R.string.mod03_selected_version,current.version)+" · "+current.channel);
                     action(R.string.uxm04_version_history,()->versionHistory(m,module));action(R.string.uxm04_publisher_signature,()->publisherReview(m,module));

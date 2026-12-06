@@ -22,8 +22,8 @@ query_list = root.findall('queries')
 check(len(query_list)==1 and all(x.tag=='package' for x in query_list[0])
       and [x.get(ns+'name') for x in query_list[0]]==[
           'br.art.code.meucronogramacapilar','com.machiav3lli.fdroid',
-          'com.looker.droidify','com.fugo.wowsolitaire','com.openai.chatgpt','dev.bikram.obtainx','com.termux'],
-      'exact MCC/Neo Store/Droid-ify/Word Master/ChatGPT/ObtainX visibility only')
+          'com.looker.droidify','com.openai.chatgpt','dev.bikram.obtainx','com.termux'],
+      'exact MCC/Neo Store/Droid-ify/ChatGPT/ObtainX visibility only')
 check(app.get(ns+'allowBackup')=='false' and app.get(ns+'name')=='.HookLabApp', 'lifecycle application')
 act = {a.get(ns+'name'):a for a in app.findall('activity')}
 check(len(app.findall('activity'))==5 and set(act)=={'.ui.MainActivity','.mcc.MccControlActivity','.termux.TermuxBridgeActivity','.packs.PackManagerActivity','.packs.RepositoryActivity'}
@@ -87,7 +87,7 @@ meta = r/'app/src/main/resources/META-INF/xposed'
 check((meta/'java_init.list').read_text().strip()=='com.mikeyphw.hooklab.hook.HookLabModule'
       and (meta/'scope.list').read_text(encoding='utf-8').splitlines()==[
           'br.art.code.meucronogramacapilar','com.machiav3lli.fdroid',
-          'com.looker.droidify','com.fugo.wowsolitaire','com.openai.chatgpt'],
+          'com.looker.droidify','com.openai.chatgpt'],
       'modern entry identity and exact recommended host scope')
 check((meta/'module.prop').read_text().splitlines()==[
       'minApiVersion=102','targetApiVersion=102','staticScope=false',
@@ -268,7 +268,6 @@ subprocess.run(['python3','-B',str(r/'scripts/check_signing_contract.py')],check
 subprocess.run(['python3','-B',str(r/'scripts/test_signing.py')],check=True)
 
 # WM01: new Unity night appearance remains opt-in and scene-level proof requires device.
-subprocess.run(['python3','-B',str(r/'scripts/check_wordmaster_contract.py')],check=True)
 subprocess.run(['python3','-B',str(r/'scripts/check_cgt01_probe_contract.py')],check=True)
 
 # MCC source/negative tests run in CI. APK binary is independently verified off-CI.
@@ -287,7 +286,7 @@ check('BuiltinRegistry.current()' in read('app/src/main/java/com/mikeyphw/hookla
 main_source = read('app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java')
 check(all(hook in group_source for hook in (
     'mcc.diamond.control', 'neostore.obtainx.manual', 'droidify.obtainx.manual',
-    'wordmaster.night.filter', 'chatgpt.codeblock.copy.probe')),
+    'chatgpt.codeblock.copy.probe')),
     'UI-04 every reviewed registered hook grouped')
 check('selectedHookId = entry.spec.id' in main_source
     and 'HookDetailRoute.hook(environment.all(), selectedHookId)' in main_source

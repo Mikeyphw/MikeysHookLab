@@ -106,7 +106,7 @@ class PackInterop(unittest.TestCase):
                 provfile=p/'fixture-provenance.json';provfile.write_bytes(canonical(prov))
                 (mp/'provenance.json').write_bytes(canonical({**prov,'channel':'personal'}))
                 args=[]
-                if module in ('wordmaster','chatgpt'):
+                if module in ('chatgpt',):
                     (mp/'ui.dex').write_bytes(fixture_dex(('Lcom/mikeyphw/hooklab/moduleui/'+module+'/Provider;').encode()))
                     (mp/'ui-resources.json').write_bytes((ROOT/'modules'/module/'ui/resources.json').read_bytes())
                     args=['--ui-dex',mp/'ui.dex','--ui-resources',mp/'ui-resources.json']
@@ -116,9 +116,9 @@ class PackInterop(unittest.TestCase):
             evidence=p/'art-fixture.json';evidence.write_bytes(canonical({'schema':'hooklab.mod02.art.v1',**ident,'status':'ART_LOAD_PASS_NOT_VECTOR_ACCEPTANCE','test':TEST,'pack_receipt_sha256':sha(signed/'receipt.json')}))
             verify_artifacts(signed,personal,evidence,ident,cli)
             with self.assertRaises(ValueError):verify_artifacts(signed,personal,evidence,{**ident,'run_attempt':3},cli)
-            dexfile=personal/'wordmaster/classes.dex';dexfile.write_bytes(dexfile.read_bytes()+b'!')
+            dexfile=personal/'chatgpt/classes.dex';dexfile.write_bytes(dexfile.read_bytes()+b'!')
             # Even a recomputed unsigned receipt cannot authorize different DEX bytes.
-            receipt=json.loads((personal/'receipt.json').read_text());receipt['files']['wordmaster/classes.dex']=sha(dexfile);(personal/'receipt.json').write_bytes(canonical(receipt))
+            receipt=json.loads((personal/'receipt.json').read_text());receipt['files']['chatgpt/classes.dex']=sha(dexfile);(personal/'receipt.json').write_bytes(canonical(receipt))
             with self.assertRaisesRegex(ValueError,'personal DEX differs'):verify_artifacts(signed,personal,evidence,ident,cli)
             print('MOD02_ARTIFACT_VERIFIER_FIXTURE_PASS not real ART evidence')
 
@@ -126,10 +126,10 @@ class PackInterop(unittest.TestCase):
             # Real deterministic signed migrated payloads exercise production registry.
             registry=ROOT/'runtime/src/main/resources/META-INF/hooklab/builtin-registry.json'
             rows=json.loads(registry.read_text())['hooks']
-            entry='com.mikeyphw.hooklab.modules.wordmaster.Entrypoint'
-            d={'schema':'hooklab.module.manifest.v1','module_id':'wordmaster','version':'1.0.0','sdk_min':1,'sdk_max':1,'api':102,'entrypoint':entry,'hooks':[{k:r[k] for k in ('id','package','min_version','max_version')} for r in rows if r['module']=='wordmaster']}
+            entry='com.mikeyphw.hooklab.modules.chatgpt.Entrypoint'
+            d={'schema':'hooklab.module.manifest.v1','module_id':'chatgpt','version':'1.0.0','sdk_min':1,'sdk_max':1,'api':102,'entrypoint':entry,'hooks':[{k:r[k] for k in ('id','package','min_version','max_version')} for r in rows if r['module']=='chatgpt']}
             dex.write_bytes(fixture_dex(('L'+entry.replace('.','/')+';').encode()))
-            wa=p/'word-a.hookpack';wb=p/'word-b.hookpack';wc=p/'wrong-key.hookpack'
+            wa=p/'chat-a.hookpack';wb=p/'chat-b.hookpack';wc=p/'wrong-key.hookpack'
             manifest.write_text(json.dumps(d));run(cli,'module','pack',manifest,provenance,dex,private,wa)
             d['version']='1.1.0';manifest.write_text(json.dumps(d));run(cli,'module','pack',manifest,provenance,dex,private,wb)
             other=p/'other.pem';otherpriv=p/'other.der';otherpub=p/'other-public.der'
@@ -140,7 +140,7 @@ class PackInterop(unittest.TestCase):
             # Build real signed successive versions to exercise the bounded store.
             versions=[]
             for minor in range(2,18):
-                d['version']=f'1.{minor}.0';manifest.write_text(json.dumps(d));version=p/f'word-{minor}.hookpack'
+                d['version']=f'1.{minor}.0';manifest.write_text(json.dumps(d));version=p/f'chat-{minor}.hookpack'
                 run(cli,'module','pack',manifest,provenance,dex,private,version);versions.append(version)
             output=run('java','-cp',f'{classes}:{ROOT/"runtime/src/main/resources"}','Mod02RegistryChecks',p/'store',public,otherpub,wa,wb,wc,*versions)
             self.assertIn('MOD02_REGISTRY_CHECKS_PASS',output);print(output.strip())
@@ -155,4 +155,4 @@ class PackInterop(unittest.TestCase):
             self.assertTrue(all('io.github.libxposed' not in v for v in a.values()))
             self.assertEqual({r['id'] for r in manifest(module)['hooks']},set(ROSTER[module]['install']))
             roster.update(ROSTER[module]['install'])
-        self.assertEqual(len(roster),5);self.assertFalse(any('mcc' in x for x in roster))
+        self.assertEqual(len(roster),4);self.assertFalse(any('mcc' in x for x in roster))

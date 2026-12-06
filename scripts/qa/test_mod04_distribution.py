@@ -61,7 +61,7 @@ class DistributionChecks(unittest.TestCase):
                 mf=p/'manifest.json';mf.write_bytes(canonical(m));pf=p/'provenance.json';pf.write_bytes(canonical(pr));dex=p/'classes.dex';dex.write_bytes(fixture_dex(('L'+m['entrypoint'].replace('.','/')+';').encode()));pack=p/(str(asset)+'.hookpack')
                 run(cli,'module','pack',mf,pf,dex,private,pack);b=pack.read_bytes();h=digest(b);(inputs/(h+'.hookpack')).write_bytes(b)
                 return {'manifest':m,'provenance':pr,'tag':f'hooklab-module-{module}-v{version}','asset_id':asset,'sha256':h,'size':len(b),'qualification_asset_id':asset+100,'qualification_sha256':qh,'qualification_size':len(qb),'workflow_id':425729236,'input_sha256':'c'*64,'changelog':'Local fixture'}
-            a=row('chatgpt','1.2.0',1);b=row('wordmaster','1.2.0',2);c=row('chatgpt','1.2.1',3)
+            a=row('chatgpt','1.2.0',1);b=row('obtainx','1.2.0',2);c=row('chatgpt','1.2.1',3)
             base={'schema':'hooklab.distribution.index.v1','repository':REPO,'revision':1,'issued_at':1000,'expires_at':2000,'modules':[a,b],'revoked':[]}
             def sign(name,obj,ok=True):
                 f=p/(name+'.json');raw=p/(name+'-payload.json');raw.write_bytes(canonical(obj));run(cli,'index','sign',raw,private,inputs,f,ok=ok);return f
@@ -78,7 +78,7 @@ class DistributionChecks(unittest.TestCase):
             for m in sorted(ROSTER):
                 d=personal/m;d.mkdir();md=manifest(m);(d/'manifest.json').write_bytes(canonical(md));(d/'classes.dex').write_bytes(fixture_dex(('L'+md['entrypoint'].replace('.','/')+';').encode()))
                 prov={'schema':'hooklab.pack.provenance.v1',**ident,'settings_schema':settings_schema(m),'channel':'personal'};(d/'provenance.json').write_bytes(canonical(prov));tp=d/'test.json';tp.write_bytes(canonical({**prov,'channel':'test'}));args=[]
-                if m in ('chatgpt','wordmaster'):
+                if m in ('chatgpt',):
                     (d/'ui.dex').write_bytes(fixture_dex(('Lcom/mikeyphw/hooklab/moduleui/'+m+'/Provider;').encode()));(d/'ui-resources.json').write_bytes((ROOT/'modules'/m/'ui/resources.json').read_bytes());args=['--ui-dex',d/'ui.dex','--ui-resources',d/'ui-resources.json']
                 run(cli,'module','pack',d/'manifest.json',tp,d/'classes.dex',private,signed/(m+'.hookpack'),*args);tp.unlink()
             (signed/'receipt.json').write_bytes(canonical({'schema':'hooklab.mod02.hosted.v1',**ident,'status':'SIGNED_TEST_PACKS_VERIFIED_NOT_ACTIVATED','files':{f.name:digest(f.read_bytes()) for f in signed.iterdir()}}))
@@ -102,9 +102,9 @@ class DistributionChecks(unittest.TestCase):
             def publish(name):
                 work=p/name;work.mkdir();release.sign_and_publish(remote,ident,personal,qual,classes,work,cli,private,public)
             with self.assertRaisesRegex(ValueError,'injected index upload'):publish('release-first')
-            self.assertEqual(len(remote.events),3);self.assertTrue(all('module-' in e for e in remote.events));self.assertTrue(remote.rows[-1]['draft'])
-            publish('release-resume');self.assertEqual(len(remote.events),4);self.assertEqual(remote.events[-1],'hooklab-index-r1');self.assertEqual(len(remote.data),7)
-            publish('release-noop');self.assertEqual(len(remote.events),4);self.assertEqual(len(remote.data),7)
+            self.assertEqual(len(remote.events),len(ROSTER));self.assertTrue(all('module-' in e for e in remote.events));self.assertTrue(remote.rows[-1]['draft'])
+            publish('release-resume');self.assertEqual(len(remote.events),len(ROSTER)+1);self.assertEqual(remote.events[-1],'hooklab-index-r1');self.assertEqual(len(remote.data),2*len(ROSTER)+1)
+            publish('release-noop');self.assertEqual(len(remote.events),len(ROSTER)+1);self.assertEqual(len(remote.data),2*len(ROSTER)+1)
             # Exact provider job and artifact responses for testing-lane admission.
             fixtures=p/'testing';fixtures.mkdir();routes={}
             def add(path,obj):

@@ -43,10 +43,10 @@ def specs(contract,root=u.ROOT):
     cases={
         'home':('catalog-readback-debug',nav('home','Home'),'h1:Home#1'),
         'modules':('catalog-signed-readback-debug',base,'h1:Modules#1'),
-        'modules-search':('catalog-signed-readback-debug',base+[fill('Word Master'),expect('module:wordmaster',visible=True),expect('module:chatgpt',count=0),expect('search',focused=True)],'h1:Modules#1'),
+        'modules-search':('catalog-signed-readback-debug',base+[fill('ObtainX'),expect('module:obtainx',visible=True),expect('module:chatgpt',count=0),expect('search',focused=True)],'h1:Modules#1'),
         'modules-empty':('catalog-signed-readback-debug',base+[fill('no-matching-module'),expect('empty',text='No modules match this filter.'),expect('module:chatgpt',count=0)],'h1:Modules#1'),
-        'modules-updates':('catalog-signed-readback-debug',base+filter_steps('Updates')+[expect('module:chatgpt',visible=True),expect('module:wordmaster',count=0)],'h1:Modules#1'),
-        'modules-attention':('catalog-signed-readback-debug',base+filter_steps('Needs attention')+[expect('module:wordmaster',visible=True)],'h1:Modules#1'),
+        'modules-updates':('catalog-signed-readback-debug',base+filter_steps('Updates')+[expect('module:chatgpt',visible=True),expect('module:obtainx',count=0)],'h1:Modules#1'),
+        'modules-attention':('catalog-signed-readback-debug',base+filter_steps('Needs attention')+[expect('module:obtainx',visible=True)],'h1:Modules#1'),
         'modules-enabled':('catalog-signed-readback-debug',base+filter_steps('Enabled')+[expect('module:chatgpt',visible=True)],'h1:Modules#1'),
         'apps':('catalog-readback-debug',apps,'h1:Apps#1'),
         'apps-empty':('catalog-readback-debug',apps+[fill('no-matching-app'),expect('empty',text='No matching apps'),expect('app:com.openai.chatgpt',count=0)],'h1:Apps#1'),

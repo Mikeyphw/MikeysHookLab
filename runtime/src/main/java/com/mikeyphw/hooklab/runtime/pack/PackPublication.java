@@ -47,7 +47,7 @@ public final class PackPublication {
     }
     public static boolean reconcile(PackStore store,Remote remote)throws IOException,GeneralSecurityException {
         return store.publication((desired,access)->{
-            Map<String,?> values=remote.state();PackSnapshot actual=PackSnapshot.read(values);
+            Map<String,?> values=remote.state();if(PackSnapshot.retiredGeneration(values))return false;PackSnapshot actual=PackSnapshot.read(values);
             if(!desired.generation.equals(actual.generation)||!values.containsKey(PackSnapshot.STATE))return false;
             for(String sha:digests(actual)){access.bytes(sha);verifyRemote(actual,remote,sha);}access.acknowledge();return true;
         });

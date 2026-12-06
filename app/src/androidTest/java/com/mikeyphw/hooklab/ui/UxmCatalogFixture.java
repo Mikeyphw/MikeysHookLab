@@ -37,7 +37,6 @@ public final class UxmCatalogFixture implements AutoCloseable {
             switch(s.id){
                 case "chatgpt.codeblock.copy.probe": state=TweakCompatibility.State.ELIGIBLE;break;
                 case "chatgpt.codeblock.termux.handoff":enabled=false;state=TweakCompatibility.State.DISABLED;break;
-                case "wordmaster.night.filter":version=s.maxVersion+1;state=TweakCompatibility.State.VERSION_UNSUPPORTED;break;
                 case "neostore.obtainx.manual":locked=true;state=TweakCompatibility.State.QUARANTINED;break;
                 case "droidify.obtainx.manual":state=TweakCompatibility.State.OUT_OF_SCOPE;break;
                 case "mcc.diamond.control":version=null;state=TweakCompatibility.State.VERSION_UNVERIFIED;break;
@@ -46,7 +45,7 @@ public final class UxmCatalogFixture implements AutoCloseable {
             if(state!=TweakCompatibility.State.OUT_OF_SCOPE)scope.add(s.packageName);
             versions.put(s.id,version);expected.put(s.id,state);fe.putBoolean(TweakKeys.enabled(s.id),enabled);se.putBoolean(TweakDiagnostics.quarantineKey(s.id),locked);
         }
-        assertEquals(6,expected.size());assertTrue(fe.commit());assertTrue(se.commit());
+        assertEquals(5,expected.size());assertTrue(fe.commit());assertTrue(se.commit());
         UiEnvironment.Port port=new UiEnvironment.Port(){
             public int getApiVersion(){return 102;}
             public String getFrameworkName(){return "Isolated catalog readback fixture";}

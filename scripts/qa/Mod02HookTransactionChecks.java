@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Actual parent-owned transaction behavior, with an explicitly synthetic framework. */
 public final class Mod02HookTransactionChecks {
-    private static final String ID="wordmaster.night.filter", PREFIX="hooklab.wordmaster.night.";
+    private static final String ID="chatgpt.codeblock.copy.probe", PREFIX="hooklab.cgt01.p06.";
     private static int count;
     public static void target() { }
     private static void check(boolean value,String name){if(!value)throw new AssertionError(name);count++;}

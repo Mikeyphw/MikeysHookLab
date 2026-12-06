@@ -24,8 +24,8 @@ public final class Mod01Checks {
     }
     public static void main(String[] args) throws Exception {
         BuiltinRegistry registry=BuiltinRegistry.current();String gen=registry.generation;
-        check(registry.hooks().size()==6&&registry.modules().size()==4,"exact cardinality");
-        check(registry.hooks().stream().map(h->h.id).toList().equals(List.of("mcc.diamond.control","neostore.obtainx.manual","droidify.obtainx.manual","wordmaster.night.filter","chatgpt.codeblock.copy.probe","chatgpt.codeblock.termux.handoff")),"stable hook ID order");
+        check(registry.hooks().size()==5&&registry.modules().size()==3,"exact cardinality");
+        check(registry.hooks().stream().map(h->h.id).toList().equals(List.of("mcc.diamond.control","neostore.obtainx.manual","droidify.obtainx.manual","chatgpt.codeblock.copy.probe","chatgpt.codeblock.termux.handoff")),"stable hook ID order");
         check(registry.hook("neostore.obtainx.manual").minVersion==1304&&registry.hook("droidify.obtainx.manual").maxVersion==780&&registry.hook("chatgpt.codeblock.copy.probe").maxVersion==2632128,"exact target guards");
         reject(()->registry.hooks().clear(),"immutable hooks");reject(()->registry.modules().clear(),"immutable modules");
         HookDescriptor h=registry.hook("neostore.obtainx.manual");String pkg=h.packageName;

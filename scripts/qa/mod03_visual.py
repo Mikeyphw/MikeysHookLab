@@ -6,18 +6,16 @@ from mod02_hosted_packs import identity, sha, run
 from qualification import canonical, require, strict_json
 from native_smoke import guard, PKG, SERIAL, raw, installed_digest, one, parse_instrumentation
 ROOT=Path(__file__).resolve().parents[2]
-REFERENCE=ROOT/'design/hooklab/01_REFERENCE/mod03-module-reference.html'
-CONTRACT=ROOT/'design/hooklab/02_CONTRACT/mod03-module-contract.json'
 TEST='com.mikeyphw.hooklab.qa.Mod03ModuleUiTest#realModuleScreensAndExplicitProvider'
 ROUTES=('overview','configure','logs','versions')
-REFERENCES={'':REFERENCE,'chatgpt-':ROOT/'design/hooklab/01_REFERENCE/mod03-chatgpt-reference.html'}
-CONTRACTS={'':CONTRACT,'chatgpt-':ROOT/'design/hooklab/02_CONTRACT/mod03-chatgpt-contract.json'}
+REFERENCES={'chatgpt-':ROOT/'design/hooklab/01_REFERENCE/mod03-chatgpt-reference.html'}
+CONTRACTS={'chatgpt-':ROOT/'design/hooklab/02_CONTRACT/mod03-chatgpt-contract.json'}
 def contract():
     values={}
     for prefix,path in CONTRACTS.items():
         value=strict_json(path.read_bytes())
         require(value=={'schema':'hooklab.mod03.visual-candidate.v1','status':'CANDIDATE_NOT_APPROVED','reference_sha256':sha(REFERENCES[prefix]),'routes':list(ROUTES),'browser_widths':[320,390,840],'minimum_touch_dp':48,'native_dimensions':[780,1688],'historical_contract_unchanged':True},'module reference contract drift')
-        values[prefix or 'wordmaster']={'contract_sha256':sha(path),'reference_sha256':sha(REFERENCES[prefix])}
+        values[prefix.rstrip('-')]={'contract_sha256':sha(path),'reference_sha256':sha(REFERENCES[prefix])}
     return values
 
 def validate_images(out, hosted=False):
@@ -33,7 +31,7 @@ def validate_images(out, hosted=False):
                 require(any(lo!=hi for lo,hi in im.convert('RGB').getextrema()),'blank screenshot')
     return {name:sha(out/name) for name in sorted(expected)}
 
-MODULE_PHASES=frozenset(('SETUP','RUNTIME_UNCHANGED','CHATGPT_EDITOR','REPOSITORY')+tuple(module+'_'+phase for module in ('WORDMASTER','CHATGPT') for phase in ('ADMISSION','LAUNCH','OVERVIEW','CONFIGURE','CANCEL','ADMIT','CONTENT','CLOSE','READMIT','RECREATE','LOGS','VERSIONS')))
+MODULE_PHASES=frozenset(('SETUP','RUNTIME_UNCHANGED','CHATGPT_EDITOR','REPOSITORY')+tuple(module+'_'+phase for module in ('CHATGPT',) for phase in ('ADMISSION','LAUNCH','OVERVIEW','CONFIGURE','CANCEL','ADMIT','CONTENT','CLOSE','READMIT','RECREATE','LOGS','VERSIONS')))
 
 def run_module_instrumentation(out,ident,app_hash,test_hash):
     output='';rc=None;reason='TRANSPORT_FAILED'
@@ -60,10 +58,10 @@ def run_module_instrumentation(out,ident,app_hash,test_hash):
 
 def capture(out,fixture):
     ident=identity();contract();guard();require(not out.exists(),'fresh evidence directory required');out.mkdir(parents=True)
-    require({p.name for p in fixture.iterdir()}=={'publisher.der','wordmaster.hookpack','chatgpt.hookpack'},'private fixture inventory')
+    require({p.name for p in fixture.iterdir()}=={'publisher.der','chatgpt.hookpack'},'private fixture inventory')
     app_hash=sha(one('app/build/outputs/apk/debug/*.apk'));test_hash=sha(one('app/build/outputs/apk/androidTest/debug/*.apk'))
     installed_digest(PKG,app_hash);installed_digest(PKG+'.test',test_hash)
-    for name in ('publisher.der','wordmaster.hookpack','chatgpt.hookpack'):
+    for name in ('publisher.der','chatgpt.hookpack'):
         with (fixture/name).open('rb') as source:run('adb','-s',SERIAL,'shell','-T','run-as',PKG,'sh','-c',f"'mkdir -p files/mod03-test && cat > files/mod03-test/{name}'",stdin=source)
         require(hashlib.sha256(raw('exec-out','run-as',PKG,'cat','files/mod03-test/'+name)).hexdigest()==sha(fixture/name),'UI fixture digest mismatch')
     run_module_instrumentation(out,ident,app_hash,test_hash)

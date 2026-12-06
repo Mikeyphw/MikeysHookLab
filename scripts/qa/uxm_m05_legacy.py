@@ -55,7 +55,7 @@ def proposal(root):
             and value['approval'] == 'PENDING_REVIEW' and value['native_admission'] is False
             and value['predecessor'] == {'commit':BASE,'tree':TREE}, 'M05 proposal admission/source drift')
     design = root/'design/hooklab/03_UXM'
-    require(value['immutable_reference_sha256'] == c.sha(design/'hooklab-ux-interactive.html')
+    require(value['immutable_reference_sha256'] == hashlib.sha256(git(root,'show',BASE+':design/hooklab/03_UXM/hooklab-ux-interactive.html',raw=True)).hexdigest()
             and value['tokens_sha256'] == c.sha(design/'tokens.json'), 'M05 frozen reference drift')
     expected = [r['id'] for r in c.obj(design/'extensions.json')['pending'] if r['owner']=='UX-M05' and r['state']=='PENDING_REFERENCE']
     rows = value['cases']

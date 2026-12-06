@@ -21,15 +21,12 @@ public final class UxmM03DraftChecks {
         switch(args[0]){
             case "write": {
                 require(store.read("chatgpt")==null);ConfigurationDraftStore.Draft d=store.stage(null,base,null,edit,"quiet");require(d.dirty());require(!d.conflicts(base,null));
-                ModuleConfig.Document word=ModuleConfig.defaults();store.stage(null,word,null,word.put("warm",new ModuleConfig.Filter(true,128,"warm")),"warm");
-                require(store.read("wordmaster").dirty());require(store.read("chatgpt").document.digest().equals(edit.digest()));break;
+                require(store.read("chatgpt").document.digest().equals(edit.digest()));break;
             }
             case "verify": {
                 ConfigurationDraftStore.Draft d=store.read("chatgpt");require(d.document.digest().equals(edit.digest()));require(d.editing.equals("quiet"));require(d.base.digest().equals(base.digest()));require(d.previous==null);require(d.dirty());
-                require(store.read("wordmaster").editing.equals("warm"));
                 refuses(ConfigurationDraftStore.Conflict.class,()->store.stage(null,base,null,base,"default"));
                 refuses(ConfigurationDraftStore.Conflict.class,()->store.stage(d.revision,edit,null,base,"default"));
-                refuses(IllegalArgumentException.class,()->store.stage(d.revision,base,null,ModuleConfig.defaults(),"default"));
                 refuses(IllegalArgumentException.class,()->store.stage(d.revision,base,null,edit,"missing"));
                 require(!store.confirmed("chatgpt",d.revision,observation(1,true,edit,null)));require(store.read("chatgpt").revision.equals(d.revision));
                 require(!store.confirmed("chatgpt",d.revision,observation(1,false,edit,base)));
@@ -45,11 +42,9 @@ public final class UxmM03DraftChecks {
                 refuses(ConfigurationDraftStore.Conflict.class,()->store.discard("chatgpt",attempt.revision));refuses(ConfigurationDraftStore.Conflict.class,()->store.beginSave("chatgpt",attempt.revision,observation(2,true,remote,base)));
                 require(store.confirmed("chatgpt",attempt.revision,observation(2,true,edit,remote)));require(store.read("chatgpt")==null);
                 ConfigurationDraftStore.Draft clean=store.stage(null,base,null,base,"default");require(!clean.dirty());require(!store.confirmed("chatgpt",clean.revision,observation(1,true,base,base)));store.discard("chatgpt",clean.revision);
-                require(store.read("chatgpt")==null);require(store.read("wordmaster").dirty());
+                require(store.read("chatgpt")==null);
                 List<ConfigurationDiff.Change> changes=ConfigurationDiff.between(base,edit);require(changes.size()==6);require(changes.stream().anyMatch(c->c.field==ConfigurationDiff.Field.APP_OVERRIDE&&c.before.equals("")&&c.after.equals("quiet")));require(changes.stream().anyMatch(c->c.field==ConfigurationDiff.Field.SHOW_RUN&&Boolean.FALSE.equals(c.after)));
                 require(ConfigurationDiff.between(base,base).isEmpty());require(ConfigurationDiff.between(edit,base).stream().anyMatch(c->c.field==ConfigurationDiff.Field.PROFILE&&Boolean.FALSE.equals(c.after)));
-                ModuleConfig.Document word=ModuleConfig.defaults();List<ConfigurationDiff.Change> wc=ConfigurationDiff.between(word,word.put("default",new ModuleConfig.Filter(true,40,"neutral")));require(wc.size()==3);require(wc.stream().anyMatch(c->c.field==ConfigurationDiff.Field.OPACITY&&c.after.equals(40)));
-                refuses(IllegalArgumentException.class,()->ConfigurationDiff.between(base,word));
                 refuses(IllegalArgumentException.class,()->store.read("../escape"));
                 // Independent concurrent editors cannot silently overwrite each other.
                 ExecutorService pool=Executors.newFixedThreadPool(2);AtomicInteger won=new AtomicInteger(),lost=new AtomicInteger();
@@ -57,7 +52,7 @@ public final class UxmM03DraftChecks {
                 ConfigurationDraftStore.Draft last=store.read("chatgpt");store.discard("chatgpt",last.revision);
                 Path record=root.resolve("chatgpt.draft");Files.write(record,new byte[]{1,2,3});refuses(IOException.class,()->store.read("chatgpt"));refuses(IOException.class,()->store.stage(null,base,null,edit,"quiet"));require(Files.size(record)==3);Files.delete(record);
                 Path victim=root.resolve("outside");Files.writeString(victim,"untouched");Files.createSymbolicLink(record,victim);refuses(IOException.class,()->store.read("chatgpt"));require(Files.readString(victim).equals("untouched"));Files.delete(record);
-                require(store.read("wordmaster").dirty());
+
                 ConfigurationDraftStore.Draft next=store.stage(null,base,null,edit,"quiet");require(store.beginSave("chatgpt",next.revision,observation(3,true,base,null)).pending());break;
             }
             case "reconcile": {
@@ -97,7 +92,7 @@ public final class UxmM03DraftChecks {
                     public ConfigurationDraftStore.Observation observe(){return before;}
                     public ConfigurationDraftStore.Observation apply(ConfigurationDraftStore.Observation observed,ModuleConfig.ProfileDocument<?,?> document){writes.incrementAndGet();return observation(14,true,document,base);}
                 };
-                session.save(next.revision,success);require(writes.get()==2);require(session.read()==null);require(store.read("wordmaster").dirty());
+                session.save(next.revision,success);require(writes.get()==2);require(session.read()==null);
                 ConfigurationDraftStore.Draft conflict=session.stage(null,before,edit,"quiet");
                 refuses(IOException.class,()->session.useObserved(conflict,observation(15,false,base,null)));require(session.read().revision.equals(conflict.revision));
                 ConfigurationDraftStore.Draft newer=session.stage(conflict,before,edit,"default");

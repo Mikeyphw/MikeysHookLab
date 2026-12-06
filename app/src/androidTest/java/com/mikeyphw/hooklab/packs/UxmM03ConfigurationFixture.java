@@ -24,7 +24,7 @@ public final class UxmM03ConfigurationFixture {
         private final String module,group;
         private int writes,attempts;private boolean ignoreWrite;
         M03Binder(String module){
-            this.module=module;group="chatgpt".equals(module)?ChatGptConfig.GROUP:com.mikeyphw.hooklab.sdk.ModuleConfig.GROUP;
+            this.module=module;if(!ChatGptConfig.MODULE.equals(module))throw new IllegalArgumentException("configuration module");group=ChatGptConfig.GROUP;
             attachInterface(null,DESCRIPTOR); // deliberately force the real generated client proxy
             java.util.HashMap<String,Object> safe=new java.util.HashMap<>();safe.put("safe_mode",true);groups.put("hooklab.packs.v1",safe);
         }
@@ -92,9 +92,9 @@ public final class UxmM03ConfigurationFixture {
 
     private static android.content.Context context(){return androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();}
     private static ConfigurationDraftStore store(){return new ConfigurationDraftStore(context().getFilesDir().toPath().resolve("configuration-drafts"));}
-    private static ModuleConfig.ProfileDocument<?,?> base(String module){return "chatgpt".equals(module)?ChatGptConfig.defaults():ModuleConfig.defaults();}
-    private static ModuleConfig.ProfileDocument<?,?> edit(String module){if("chatgpt".equals(module))return ChatGptConfig.defaults().put("quiet",new ChatGptConfig.Options(false,false,1200)).choose("quiet");return ModuleConfig.defaults().put("quiet",new ModuleConfig.Filter(true,80,"warm")).choose("quiet");}
-    private static ModuleConfig.ProfileDocument<?,?> remote(String module){if("chatgpt".equals(module))return ChatGptConfig.defaults().put("default",new ChatGptConfig.Options(true,true,2000));return ModuleConfig.defaults().put("default",new ModuleConfig.Filter(true,100,"neutral"));}
+    private static ModuleConfig.ProfileDocument<?,?> base(String module){return ChatGptConfig.defaults();}
+    private static ModuleConfig.ProfileDocument<?,?> edit(String module){return ChatGptConfig.defaults().put("quiet",new ChatGptConfig.Options(false,false,1200)).choose("quiet");}
+    private static ModuleConfig.ProfileDocument<?,?> remote(String module){return ChatGptConfig.defaults().put("default",new ChatGptConfig.Options(true,true,2000));}
     private static final class Connection implements AutoCloseable {
         final M03Binder fixture; final com.mikeyphw.hooklab.HookLabApp app;final io.github.libxposed.service.XposedService service;
         Connection(String module){var ctx=context();app=(com.mikeyphw.hooklab.HookLabApp)ctx.getApplicationContext();assertEquals(36,android.os.Build.VERSION.SDK_INT);assertTrue(android.os.Build.HARDWARE.contains("ranchu")||android.os.Build.HARDWARE.contains("goldfish"));assertTrue((app.getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0);assertNull(app.currentService());fixture=new M03Binder(module);android.os.Bundle args=new android.os.Bundle();args.putBinder("binder",fixture);assertNotNull(ctx.getContentResolver().call(android.net.Uri.parse("content://"+ctx.getPackageName()+".XposedService"),"SendBinder",null,args));service=app.currentService();assertNotNull(service);assertEquals("Isolated M03 timing fixture",service.getFrameworkName());}
@@ -105,13 +105,13 @@ public final class UxmM03ConfigurationFixture {
     private static void manage(){m03Tap(R.string.uxm03_manage_profiles);}
     private static void create(ActivityScenario<PackManagerActivity> s)throws Exception{manage();androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withHint(R.string.mod03_profile_hint)).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(androidx.test.espresso.action.ViewActions.scrollTo(),androidx.test.espresso.action.ViewActions.replaceText("quiet"),androidx.test.espresso.action.ViewActions.closeSoftKeyboard());dialogControl(context().getString(R.string.mod03_new_profile));m03Frame(s);m03Selected(R.string.mod03_edit_profile,"quiet");}
     private static void activate(ActivityScenario<PackManagerActivity> s)throws Exception{manage();dialogControl(context().getString(R.string.uxm03_activate_profile,"quiet"));m03Dialog(android.R.string.ok);m03Frame(s);}
-    private static void override(ActivityScenario<PackManagerActivity> s,String module,String name)throws Exception{manage();int label="chatgpt".equals(module)?R.string.mod03_chatgpt_app_override:R.string.mod03_app_override;androidx.test.espresso.Espresso.onView(m03Spinner(label)).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(androidx.test.espresso.action.ViewActions.scrollTo(),androidx.test.espresso.action.ViewActions.click());androidx.test.espresso.Espresso.onData(org.hamcrest.Matchers.is((Object)name)).perform(androidx.test.espresso.action.ViewActions.click());m03Dialog(android.R.string.ok);m03Frame(s);}
+    private static void override(ActivityScenario<PackManagerActivity> s,String module,String name)throws Exception{manage();int label=R.string.mod03_chatgpt_app_override;androidx.test.espresso.Espresso.onView(m03Spinner(label)).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(androidx.test.espresso.action.ViewActions.scrollTo(),androidx.test.espresso.action.ViewActions.click());androidx.test.espresso.Espresso.onData(org.hamcrest.Matchers.is((Object)name)).perform(androidx.test.espresso.action.ViewActions.click());m03Dialog(android.R.string.ok);m03Frame(s);}
     private static void remove(ActivityScenario<PackManagerActivity> s)throws Exception{manage();dialogControl(context().getString(R.string.uxm03_remove_named,"quiet"));m03Dialog(android.R.string.ok);m03Dialog(android.R.string.ok);m03Frame(s);m03Selected(R.string.mod03_edit_profile,"default");}
     private static void assertDraft(String module,ModuleConfig.ProfileDocument<?,?> expected)throws Exception{var d=store().read(module);assertNotNull(d);assertEquals(expected.canonical(),d.document.canonical());}
     private static void open(ActivityScenario<PackManagerActivity> s)throws Exception{m03Ready(s,R.string.uxm03_manage_profiles,false,null);}
     public static void measure(String module,Map<String,JSONArray> samples)throws Exception{
         assertNull(store().read(module));try(Connection c=new Connection(module);ActivityScenario<PackManagerActivity> s=ActivityScenario.launch(PackManagerActivity.moduleIntent(context(),module))){
-            open(s);ModuleConfig.ProfileDocument<?,?> original=base(module),created="chatgpt".equals(module)?ChatGptConfig.defaults().put("quiet",ChatGptConfig.defaultsOptions()):ModuleConfig.defaults().put("quiet",ModuleConfig.defaults().profiles().get("default"));
+            open(s);ModuleConfig.ProfileDocument<?,?> original=base(module),created=ChatGptConfig.defaults().put("quiet",ChatGptConfig.defaultsOptions());
             long management=android.os.SystemClock.elapsedRealtimeNanos(),start=management;create(s);assertDraft(module,created);m03Sample(samples,module+"-profile-create",start);
             start=android.os.SystemClock.elapsedRealtimeNanos();activate(s);assertDraft(module,created.choose("quiet"));m03Sample(samples,module+"-profile-activate",start);
             start=android.os.SystemClock.elapsedRealtimeNanos();override(s,module,"quiet");assertDraft(module,created.choose("quiet").override("quiet"));m03Sample(samples,module+"-override-set",start);

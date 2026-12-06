@@ -107,6 +107,8 @@ public final class PackStore {
         for(Map.Entry<String,String> e:s.modes.entrySet())b.append("hook ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
         return b.toString().getBytes(StandardCharsets.US_ASCII);
     }
+    private static final String RETIRED_MODULE="wordmaster", RETIRED_HOOK="wordmaster.night.filter";
+    private static void requireStoredModule(String module){if(!RETIRED_MODULE.equals(module))PackPolicy.requireModule(module);}
     private State readState()throws IOException,GeneralSecurityException {
         if(!Files.exists(journal,LinkOption.NOFOLLOW_LINKS))return new State();
         byte[] bytes=file(journal,MAX_STATE);String[] lines=new String(bytes,StandardCharsets.US_ASCII).split("\n",-1);
@@ -114,15 +116,21 @@ public final class PackStore {
         State s=new State();s.modes.clear();if(!"-".equals(lines[1])){s.key=Base64.getDecoder().decode(lines[1]);HookPack.signerFingerprint(s.key);}
         s.channel=lines[2];for(int i=3;i<lines.length-1;i++){
             String[] p=lines[i].split(" ",-1);if(p.length==2&&"revoked".equals(p[0])){PackPolicy.requireHash(p[1]);if(!s.revoked.add(p[1]))throw new IOException("duplicate revoked key");}
-            else if(p.length==4&&"highwater".equals(p[0])){PackPolicy.requireModule(p[1]);PackPolicy.compareVersions(p[2],p[2]);PackPolicy.requireHash(p[3]);if(s.highWater.put(p[1],new String[]{p[2],p[3]})!=null)throw new IOException("duplicate highwater");}
-            else if(p.length==6&&"module".equals(p[0])){PackPolicy.requireModule(p[1]);if(s.versions.put(p[1],new Version(p[2],p[3],p[4],p[5]))!=null)throw new IOException("duplicate module");}
-            else if(p.length==3&&"pin".equals(p[0])){PackPolicy.requireModule(p[1]);PackPolicy.compareVersions(p[2],p[2]);if(s.pins.put(p[1],p[2])!=null)throw new IOException("duplicate pin");}
-            else if(p.length==3&&"hook".equals(p[0])){PackPolicy.hook(p[1]);if(!java.util.Arrays.asList(PackSnapshot.BUILTIN,PackSnapshot.DISABLED,"pack").contains(p[2])||s.modes.put(p[1],p[2])!=null)throw new IOException("invalid hook mode");}
+            else if(p.length==4&&"highwater".equals(p[0])){requireStoredModule(p[1]);PackPolicy.compareVersions(p[2],p[2]);PackPolicy.requireHash(p[3]);if(s.highWater.put(p[1],new String[]{p[2],p[3]})!=null)throw new IOException("duplicate highwater");}
+            else if(p.length==6&&"module".equals(p[0])){requireStoredModule(p[1]);if(s.versions.put(p[1],new Version(p[2],p[3],p[4],p[5]))!=null)throw new IOException("duplicate module");}
+            else if(p.length==3&&"pin".equals(p[0])){requireStoredModule(p[1]);PackPolicy.compareVersions(p[2],p[2]);if(s.pins.put(p[1],p[2])!=null)throw new IOException("duplicate pin");}
+            else if(p.length==3&&"hook".equals(p[0])){if(!RETIRED_HOOK.equals(p[1]))PackPolicy.hook(p[1]);if(!java.util.Arrays.asList(PackSnapshot.BUILTIN,PackSnapshot.DISABLED,"pack").contains(p[2])||s.modes.put(p[1],p[2])!=null)throw new IOException("invalid hook mode");}
             else throw new IOException("store row");
         }
-        if(s.revoked.size()>MAX_REVOKED||s.key!=null&&s.revoked.contains(HookPack.signerFingerprint(s.key))||!s.modes.keySet().equals(PackPolicy.hooks().keySet())||s.key==null&&!s.versions.isEmpty()||!java.util.Arrays.equals(bytes,encode(s)))throw new IOException("store identity");
+        boolean retired=s.modes.containsKey(RETIRED_HOOK);Set<String> roster=new TreeSet<>(PackPolicy.hooks().keySet());if(retired)roster.add(RETIRED_HOOK);
+        if(s.revoked.size()>MAX_REVOKED||s.key!=null&&s.revoked.contains(HookPack.signerFingerprint(s.key))||!s.modes.keySet().equals(roster)||s.key==null&&!s.versions.isEmpty()||!java.util.Arrays.equals(bytes,encode(s)))throw new IOException("store identity");
         for(Map.Entry<String,Version> e:s.versions.entrySet()){String[] high=s.highWater.get(e.getKey());if(high==null||!high[0].equals(e.getValue().highestVersion)||!high[1].equals(e.getValue().highestDigest))throw new IOException("highwater mismatch");}
-        if(s.key==null&&!s.highWater.isEmpty())throw new IOException("untrusted highwater");s.snapshot();return s;
+        if(s.key==null&&!s.highWater.isEmpty())throw new IOException("untrusted highwater");
+        if(retired){
+            if("pack".equals(s.modes.get(RETIRED_HOOK))&&!s.versions.containsKey(RETIRED_MODULE))throw new IOException("missing retired selection");
+            s.modes.remove(RETIRED_HOOK);s.versions.remove(RETIRED_MODULE);s.highWater.remove(RETIRED_MODULE);s.pins.remove(RETIRED_MODULE);save(s);
+        }else if(s.versions.containsKey(RETIRED_MODULE)||s.highWater.containsKey(RETIRED_MODULE)||s.pins.containsKey(RETIRED_MODULE))throw new IOException("retired store identity");
+        s.snapshot();return s;
     }
     private void save(State s)throws IOException,GeneralSecurityException{s.snapshot();byte[] bytes=encode(s);if(bytes.length>MAX_STATE)throw new IOException("store size");atomic(journal,bytes,"STATE");}
     public State state()throws IOException,GeneralSecurityException{return locked(s->s);}
@@ -197,7 +205,7 @@ public final class PackStore {
         if(Files.exists(published,LinkOption.NOFOLLOW_LINKS)){
             String receipt=new String(file(published,MAX_STATE),StandardCharsets.US_ASCII);int split=receipt.indexOf('\n');
             if(split!=64)throw new IOException("invalid published retention receipt");
-            keep.addAll(selectedDigests(PackSnapshot.parse(receipt.substring(split+1),receipt.substring(0,split))));
+            keep.addAll(PackSnapshot.retentionDigests(receipt.substring(split+1),receipt.substring(0,split)));
         }
         return keep;
     }

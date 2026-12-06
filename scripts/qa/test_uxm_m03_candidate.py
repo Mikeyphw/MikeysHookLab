@@ -26,15 +26,15 @@ class CandidateM03Tests(unittest.TestCase):
     def test_source_bound_timing_and_restore_refusals(self):
         original=m.predecessor(c.ROOT);ident={**original['acquisition_identity'],'source_sha':'a'*40,'run_id':'42','run_attempt':'1'};state='f'*64
         common={'source':ident['source_sha'],'before_state_sha256':state,'after_state_sha256':state}
-        samples={op:[1,2,3] for op in (*legacy.OPS,*legacy.CONFLICT_OPS)}
+        samples={op:[1,2,3] for op in (*m.OPS,*m.CONFLICT_OPS)}
         row={**common,'unit':'nanoseconds','scope':'candidate-m03-synthetic-service','samples':samples,**{k:True for k in ('real_activity','synthetic_framework_only','independent_fixture_server_readback','cancel_no_write','installed_state_unchanged','appearance_unchanged')}}
         with tempfile.TemporaryDirectory() as tmp:
             folder=Path(tmp);c.write(folder/'performance.json',row)
-            for j,module in enumerate(legacy.MODULES):
+            for j,module in enumerate(m.MODULES):
                 for i in range(1,4):
                     pid=100+j*20+i*2;value={**common,'module':module,'nonce':legacy.nonce(ident,module,i),'editing':'quiet','document_sha256':legacy.reference_digest(module),'revision':f'{pid:032x}'}
                     c.write(folder/f'stage-{module}-{i}.json',{**value,'pid':pid});c.write(folder/f'restore-{module}-{i}.json',{**value,'previous_pid':pid,'restored_pid':pid+1,'nanoseconds':3})
-            result=m.records(folder,ident,original);self.assertEqual(len(result),22);self.assertTrue(all(x['pass'] for x in result.values()));self.assertEqual(sum(x['baseline']=='neutral-reference' for x in result.values()),6)
+            result=m.records(folder,ident,original);self.assertEqual(len(result),11);self.assertTrue(all(x['pass'] for x in result.values()));self.assertEqual(sum(x['baseline']=='neutral-reference' for x in result.values()),3)
             path=folder/'restore-chatgpt-1.json';saved=c.obj(path)
             for key,bad in [('previous_pid',1),('restored_pid',saved['previous_pid']),('nonce','bad'),('revision','e'*32),('document_sha256','e'*64),('nanoseconds',0)]:
                 c.write(path,{**saved,key:bad});
@@ -44,7 +44,7 @@ class CandidateM03Tests(unittest.TestCase):
                 c.write(folder/'performance.json',{**row,key:bad})
                 with self.subTest(field=key),self.assertRaises(ValueError):m.records(folder,ident,original)
             c.write(folder/'performance.json',row)
-            op=legacy.OPS[0];cap=result[op]['cap_ns'];c.write(folder/'performance.json',{**row,'samples':{**samples,op:[1,2,cap+1]}});self.assertFalse(m.records(folder,ident,original)[op]['pass'])
+            op=m.OPS[0];cap=result[op]['cap_ns'];c.write(folder/'performance.json',{**row,'samples':{**samples,op:[1,2,cap+1]}});self.assertFalse(m.records(folder,ident,original)[op]['pass'])
             c.write(folder/'performance.json',row)
             display=copy.deepcopy(original['display_before']);display['viewport']['source']=ident['source_sha'];env=original['environment'];app='b'*64;test='c'*64
             binding=m.binding(folder,ident,env,app,test,display,display);c.write(folder/'binding.json',binding);self.assertEqual(m.verify(folder,ident,app,test),binding)

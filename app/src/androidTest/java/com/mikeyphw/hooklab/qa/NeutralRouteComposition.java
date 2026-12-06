@@ -45,7 +45,6 @@ final class NeutralRouteComposition extends View {
         switch(id){
             case "workspace-chatgpt-tweaks":return w==390&&h==844&&theme.equals("dark");
             case "workspace-chatgpt-hook-independent":return w==390&&h==844&&theme.equals("dark");
-            case "workspace-wordmaster-hook":return w==390&&h==844&&theme.equals("dark");
             case "workspace-chatgpt-hook":return w==390&&h==844&&theme.equals("dark");
             case "workspace-hook-safety":return w==390&&h==844&&theme.equals("dark");
             case "workspace-module-apps":return w==390&&h==844&&theme.equals("dark");
@@ -64,8 +63,6 @@ final class NeutralRouteComposition extends View {
             case "workspace-profiles-remove":return w==390&&h==844&&theme.equals("dark");
             case "workspace-app-override":return w==390&&h==844&&theme.equals("dark");
             case "workspace-app-override-review":return w==390&&h==844&&theme.equals("dark");
-            case "workspace-wordmaster-tweaks":return w==390&&h==844&&theme.equals("dark");
-            case "workspace-wordmaster-preview":return w==390&&h==844&&theme.equals("dark");
             case "workspace-chatgpt-393":return w==393&&h==852&&theme.equals("dark");
             case "workspace-chatgpt-tablet":return w==840&&h==1000&&theme.equals("dark");
             case "workspace-chatgpt-wide":return w==1366&&h==900&&theme.equals("dark");

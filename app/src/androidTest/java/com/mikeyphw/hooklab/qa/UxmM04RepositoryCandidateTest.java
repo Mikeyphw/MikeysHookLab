@@ -182,7 +182,7 @@ public final class UxmM04RepositoryCandidateTest {
     private void repository(PackStore store,String before,String fingerprint)throws Exception{
         String cached=APP.getString(R.string.mod04_offline,DistributionIndex.OFFICIAL,1L,fingerprint);
         String row=APP.getString(R.string.mod04_module,"chatgpt","1.2.0","-");
-        String absentRow=APP.getString(R.string.mod04_module,"wordmaster","-","-");
+        String absentRow=APP.getString(R.string.mod04_module,"obtainx","-","-");
         long start=SystemClock.elapsedRealtimeNanos();phase="MEASURE_REPOSITORY_OPEN";
         try(ActivityScenario<RepositoryActivity> scenario=ActivityScenario.launch(RepositoryActivity.class)){
             committed(withText(cached),true);committed(withText(row),true);

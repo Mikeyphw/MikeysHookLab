@@ -16,7 +16,10 @@ TREE='4ea4ac70359cd50238076bc1ce024f17253fde63'
 FROZEN=Path('design/hooklab/03_UXM/calibration/m03-legacy-editor')
 BINDING_SHA='f5fed2fa31b027d37cf12d1d089e61b5e333a516a2d09c4fd5f58928342245f2'
 ARCHIVE_SHA='45b3999f00c6f8613d941a51c2de0b9093f4f5af99226c8b425d490d2b24a92c'
-FILES=tuple(f'{phase}-{m}-{i}.json' for m in legacy.MODULES for i in range(1,4) for phase in ('stage','restore'))
+MODULES=("chatgpt",)
+OPS=tuple(op for op in legacy.OPS if op.startswith("chatgpt-"))
+CONFLICT_OPS=tuple(op for op in legacy.CONFLICT_OPS if op.startswith("chatgpt-"))
+FILES=tuple(f'{phase}-{m}-{i}.json' for m in MODULES for i in range(1,4) for phase in ('stage','restore'))
 
 def predecessor(root):
     folder=root/FROZEN
@@ -32,9 +35,9 @@ def records(out,ident,original):
     flags=('real_activity','synthetic_framework_only','independent_fixture_server_readback','cancel_no_write','installed_state_unchanged','appearance_unchanged')
     require(set(row)=={'source','unit','scope','before_state_sha256','after_state_sha256','samples',*flags},'M03 candidate fields drift')
     require(row['source']==ident['source_sha'] and row['unit']=='nanoseconds' and row['scope']=='candidate-m03-synthetic-service' and all(row[k] is True for k in flags) and row['before_state_sha256']==row['after_state_sha256'] and re.fullmatch('[0-9a-f]{64}',row['before_state_sha256']),'M03 candidate identity/state drift')
-    require(set(row['samples'])==set(legacy.OPS)|set(legacy.CONFLICT_OPS),'M03 candidate operation roster drift')
+    require(set(row['samples'])==set(OPS)|set(CONFLICT_OPS),'M03 candidate operation roster drift')
     samples=dict(row['samples']);pids=[];revisions=[]
-    for module in legacy.MODULES:
+    for module in MODULES:
         timings=[]
         for i in range(1,4):
             stage=c.obj(out/f'stage-{module}-{i}.json');restore=c.obj(out/f'restore-{module}-{i}.json')
@@ -48,7 +51,7 @@ def records(out,ident,original):
     require(len(set(pids))==len(pids) and len(set(revisions))==len(revisions),'M03 restoration replay')
     baseline={**original['samples'],**original['neutral_reference']['samples']}
     caps={**original['synthetic_service_prospective_caps_ns'],**original['neutral_reference']['prospective_caps_ns']}
-    require(set(samples)==set(caps)==set(baseline),'M03 timing roster drift')
+    require(set(samples)==set(OPS)|set(CONFLICT_OPS)|{m+"-draft-process-death-restoration" for m in MODULES} and set(samples)<=set(caps)==set(baseline),'M03 timing roster drift')
     result={}
     for op,values in samples.items():
         legacy.performance_proposal(values);cap=legacy.performance_proposal(baseline[op]);require(cap==caps[op],'M03 baseline cap drift')
@@ -76,7 +79,7 @@ def capture(out):
             c.write(out/'failure.json',{'identity':ident,'method':test_id,'returncode':p.returncode,'status':'FAILED_NOT_ADMISSION'});raise
         (out/filename).write_bytes(full.pull(output))
     acquire('m03CandidatePerformance','m03-candidate-performance.json','performance.json')
-    for module in legacy.MODULES:
+    for module in MODULES:
         for i in range(1,4):
             args=('-e','m03_module',module,'-e','m03_nonce',legacy.nonce(ident,module,i));name=f'stage-{module}-{i}.json'
             acquire('m03CandidateDraftStage','m03-candidate-stage.json',name,args);stage=c.obj(out/name)

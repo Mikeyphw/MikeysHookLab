@@ -38,14 +38,9 @@
     <string name="uxm03_profile_present">Profile exists</string>
     <string name="uxm03_no_changes">No configuration changes</string>
     <string name="uxm03_interval_value">%1$d ms</string>
-    <string name="uxm03_opacity_value">%1$d of 128 (allowed range 40–128)</string>
-    <string name="uxm03_tone_navy">Navy</string>
-    <string name="uxm03_tone_neutral">Neutral</string>
-    <string name="uxm03_tone_warm">Warm</string>
     <string name="uxm03_code_preview_copy">Example code block\nprint(“Hello”)\n\nCopy</string>
     <string name="uxm03_code_preview_run">Example code block\nprint(“Hello”)\n\nCopy · Run in Termux</string>
     <string name="uxm03_code_preview_caution">Illustrative only. No copy, execution or consent change is performed by this preview.</string>
-    <string name="uxm03_filter_preview_caution">Illustrative filter color. Actual effect in Word Master is not confirmed by this preview.</string>
     <string name="uxm03_app_profile">App profile override</string>
     <string name="uxm03_edit_override">Change app profile</string>
     <string name="uxm03_legacy_draft">An older unsaved session could not be bound to the observed configuration. Export it before discarding it.</string>

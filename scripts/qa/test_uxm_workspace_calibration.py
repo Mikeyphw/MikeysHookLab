@@ -24,9 +24,9 @@ class WorkspaceSpec(unittest.TestCase):
         ops=[{'kind':'fill','box':screen,'clip':screen,'color':'#ff101010','radius':0},{'kind':'text','box':[10,10,60,40],'clip':screen,'color':'#ffffffff','size':14,'bold':False,'chars':5},{'kind':'icon','box':[10,40,40,60],'clip':screen,'color':'#ffffffff'}]
         return {'schema':c.route.SCHEMA,'case':key,'viewport':row['viewport'],'theme':row['theme'],'reference_geometry_sha256':HASH,'ops':ops,'regions':regions,'approval':c.REVIEW,'admission':False},row
     def test_exact_roster_and_java_viewports(self):
-        rows=c.historical_cases();self.assertEqual(len(rows),39);self.assertEqual(sum(r['kind']=='frozen' for r in rows.values()),27);self.assertEqual(len({r['reference_id'] for r in rows.values() if r['kind']=='extension'}),6)
+        rows=c.historical_cases();self.assertEqual(len(rows),36);self.assertEqual(sum(r['kind']=='frozen' for r in rows.values()),24);self.assertEqual(len({r['reference_id'] for r in rows.values() if r['kind']=='extension'}),6)
         p=c.ROOT/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/NeutralRouteComposition.java'
-        matches=re.findall(r'case "(workspace-[^"]+)":return w==(\d+)&&h==(\d+)&&theme.equals\("([^"]+)"\);',p.read_text());self.assertEqual(len(matches),39)
+        matches=re.findall(r'case "(workspace-[^"]+)":return w==(\d+)&&h==(\d+)&&theme.equals\("([^"]+)"\);',p.read_text());self.assertEqual(len(matches),36)
         self.assertEqual({k:([int(w),int(h)],t) for k,w,h,t in matches},{k:(v['viewport'],v['theme']) for k,v in rows.items()})
         for k in rows:
             s,r=self.specimen(k);self.assertEqual(c.validate_spec(s,r,HASH),s)
@@ -92,7 +92,7 @@ class WorkspacePerformance(unittest.TestCase):
     def test_read_only_evidence_and_refusals(self):
         data={'source':IDENT['source_sha'],'unit':'nanoseconds','real_activity':True,'scope':'legacy-module-actions','installed_state_unchanged':True,'before_state_sha256':HASH,'after_state_sha256':HASH,'samples':{k:[1,2,3] for k in WORKSPACE_OPS}}
         with tempfile.TemporaryDirectory() as d:
-            p=Path(d);c.write(p/'performance.json',data);self.assertEqual(len(c.performance_records(p,IDENT)),12)
+            p=Path(d);c.write(p/'performance.json',data);self.assertEqual(len(c.performance_records(p,IDENT)),len(WORKSPACE_OPS))
             for edit in (lambda x:x.update(after_state_sha256='b'*64),lambda x:x.update(installed_state_unchanged=False),lambda x:x['samples'].pop(WORKSPACE_OPS[0]),lambda x:x['samples'].update({WORKSPACE_OPS[0]:[1,2,False]}),lambda x:x['samples'].update({WORKSPACE_OPS[0]:[1,2,120_000_000_001]}),lambda x:x.update(source='e'*40),lambda x:x.update(scope='migrated-approved')):
                 bad=copy.deepcopy(data);edit(bad);c.write(p/'performance.json',bad)
                 with self.subTest(edit=edit),self.assertRaises(ValueError):c.performance_records(p,IDENT)
@@ -114,7 +114,7 @@ class WorkspaceLifecycle(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError,'primary capture fault' if fail_capture else 'cleanup fault'):c.native(out,None)
                     self.assertFalse((out/'binding.json').exists());self.assertEqual((out/'restoration-failure.json').exists(),fail_restore)
                 else:
-                    c.native(out,None);self.assertEqual(len([x for x in order if x[0]=='capture']),37);self.assertFalse(c.obj(out/'binding.json')['admission'])
+                    c.native(out,None);self.assertEqual(len([x for x in order if x[0]=='capture']),34);self.assertFalse(c.obj(out/'binding.json')['admission'])
                 self.assertEqual(order[-1],('restore',None))
     def test_complete(self):self.exercise()
     def test_capture_failure_restores(self):self.exercise(fail_capture=True)

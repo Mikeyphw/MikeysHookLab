@@ -32,7 +32,6 @@ public final class PackHookTransaction implements PackHookApi {
         switch(hookId){
             case "neostore.obtainx.manual":prefix="hooklab.obtainx.neo.";break;
             case "droidify.obtainx.manual":prefix="hooklab.obtainx.droidify.";break;
-            case "wordmaster.night.filter":prefix="hooklab.wordmaster.night.";break;
             case "chatgpt.codeblock.copy.probe":prefix="hooklab.cgt01.p06.";break;
             case "chatgpt.codeblock.termux.handoff":prefix="hooklab.cgt01.p08.";break;
             default:throw new IllegalArgumentException("unreviewed registration");

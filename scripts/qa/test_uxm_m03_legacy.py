@@ -21,21 +21,15 @@ class LegacyM03Tests(unittest.TestCase):
         self.assertEqual(set(git(c.ROOT,'diff','--name-only',m.BASE,a['probe_sha']).splitlines()),{x[0] for x in m.FIXTURES})
         for path,sha,fixture,anchor in m.FIXTURES:
             original=git(c.ROOT,'show',m.BASE+':'+path,raw=True)
-            snippet=(c.ROOT/'scripts/qa/fixtures'/fixture).read_bytes()
+            snippet=m.historical_fixture(c.ROOT,fixture)
             result=git(c.ROOT,'show',a['probe_sha']+':'+path,raw=True)
             self.assertEqual(result.replace(snippet,b'',1),original)
             self.assertEqual(a['probe_files'][path],__import__('hashlib').sha256(result).hexdigest())
 
-    def test_hosted_only_and_existing_checkout_refusal(self):
-        with tempfile.TemporaryDirectory() as temp:
-            out=Path(temp)/'probe'
-            with patch.dict(os.environ,{'GITHUB_ACTIONS':'false'},clear=False):
-                with self.assertRaisesRegex(ValueError,'HOSTED_ONLY'):m.prepare(c.ROOT,out)
-                with self.assertRaisesRegex(ValueError,'HOSTED_ONLY'):m.capture(c.ROOT,out,out)
-            self.assertFalse(out.exists())
-            out.mkdir()
-            with patch.dict(os.environ,{'GITHUB_ACTIONS':'true','RUNNER_OS':'Linux'},clear=False),patch.object(m.n,'expected_identity',return_value={}):
-                with self.assertRaisesRegex(ValueError,'Existing predecessor checkout refused'):m.prepare(c.ROOT,out)
+    def test_retired_acquisition_cannot_execute(self):
+        self.assertFalse(hasattr(m,'prepare'))
+        self.assertFalse(hasattr(m,'capture'))
+        self.assertFalse((c.ROOT/'.github/workflows/hooklab-uxm03-acquisition.yml').exists())
 
     def test_actual_binding_and_mutations(self):
         source=m.derive(c.ROOT)
@@ -80,10 +74,7 @@ class LegacyM03Tests(unittest.TestCase):
         from test_uxm_m05_hf01 import migrated_workflow
         original=git(c.ROOT,'show','ed163d5eade448a7476bdc48796bf312f386b5db:'+str(p.relative_to(c.ROOT)),raw=True)
         self.assertEqual(hashlib.sha256(original).hexdigest(),WORKFLOW_SHA)
-        self.assertEqual(p.read_bytes(),migrated_workflow(original,'03'))
-        self.assertIn('uxm_m03_legacy.py verify',p.read_text())
-        self.assertNotIn('continue-on-error',p.read_text())
-        self.assertIn('fetch-depth: 0',p.read_text())
+        self.assertFalse(p.exists())
         for name in ('android.yml','hooklab-ci24.yml','hooklab-uxm02-acquisition.yml'):
             path='.github/workflows/'+name
             original=git(c.ROOT,'show','d24a105234bc2e53303e53f38ef6eb1a7a5c8dad:'+path,raw=True)

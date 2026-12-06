@@ -11,7 +11,7 @@ import java.util.Set;
 /** This migration admits only the reviewed catalog, not new host scope or capabilities. */
 public final class PackPolicy {
     private PackPolicy() { }
-    public static final Set<String> MODULES = Collections.unmodifiableSet(new TreeSet<>(java.util.Arrays.asList("obtainx","wordmaster","chatgpt")));
+    public static final Set<String> MODULES = Collections.unmodifiableSet(new TreeSet<>(java.util.Arrays.asList("obtainx","chatgpt")));
     public static Map<String,HookSdk.HookDescriptor> hooks() {
         Map<String,HookSdk.HookDescriptor> rows=new TreeMap<>();
         for(HookSdk.HookDescriptor h:BuiltinRegistry.current().hooks())if(MODULES.contains(h.moduleId))rows.put(h.id,h);
@@ -40,7 +40,7 @@ public final class PackPolicy {
         if(!expected.isEmpty())throw new IllegalArgumentException("pack hook roster incomplete");
         Map<?,?> provenance=(Map<?,?>)HookSdk.StrictJson.read(pack.provenance());
         long schema=(Long)provenance.get("settings_schema");
-        if(schema!=1&&(schema!=2||!("wordmaster".equals(pack.moduleId)||"chatgpt".equals(pack.moduleId))||compareVersions(pack.version,"1.1.0")<0))throw new IllegalArgumentException("unsupported pack settings migration");
+        if(schema!=1&&(schema!=2||!"chatgpt".equals(pack.moduleId)||compareVersions(pack.version,"1.1.0")<0))throw new IllegalArgumentException("unsupported pack settings migration");
     }
     /** This is explicit trust admission, NOT an isolation or sandbox guarantee. */
     public static void requireUiAdmission(HookPack.Verified pack,String confirmedDigest){

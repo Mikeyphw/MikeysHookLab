@@ -276,8 +276,6 @@ public final class NativeBaselineTest {
             onView(androidx.test.espresso.matcher.ViewMatchers.withTagValue(org.hamcrest.Matchers.is((Object)"r02:open:obtainx"))).perform(androidx.test.espresso.action.ViewActions.scrollTo(),click());
             awaitWorkspace("obtainx");androidx.test.espresso.Espresso.pressBack();
             stage="R02_SINGLE_GROUP";
-            onView(androidx.test.espresso.matcher.ViewMatchers.withTagValue(org.hamcrest.Matchers.is((Object)"r02:open:wordmaster"))).perform(androidx.test.espresso.action.ViewActions.scrollTo(),click());
-            awaitWorkspace("wordmaster");androidx.test.espresso.Espresso.pressBack();
             stage="R02_BY_APP_CAPTURE";
             onView(withId(APPS)).perform(click());capture(s,"by-app",APPS,R.string.apps);
             stage="R02_HOOK_CAPTURE";

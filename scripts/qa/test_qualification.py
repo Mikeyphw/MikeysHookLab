@@ -71,6 +71,18 @@ class GitPlanTests(unittest.TestCase):
         write(self.root,'README.md','divergent');other=commit(self.root);q.git(self.root,'checkout','--detach',self.base);p=self.plan({'README.md':'other'},base=other);self.assertEqual(required(p),q.FULL);self.assertIn('Divergent',p['full_reason'])
     def test_manual_full(self):
         p=self.plan(event='workflow_dispatch');self.assertEqual(required(p),q.FULL);self.assertIsNotNone(p['full_reason'])
+    def test_ui_stabilization_defers_but_never_qualifies_ci24(self):
+        policy='config/ci24-ui-stabilization.json'
+        value=json.dumps({'schema':'hooklab.ci24-ui-stabilization.v1','automatic':'defer','manual_full_required':True})
+        p=self.plan({policy:value,RUNTIME:'changed'})
+        self.assertTrue(p['gates']['ci24']['required']);self.assertEqual(p['ci24_execution'],'manual-deferred')
+        with self.assertRaises(ValueError):q.aggregate(p,p,jobs(p))
+        result=q.aggregate(p,p,{**jobs(p),'ci24':'skipped'})
+        self.assertEqual(result['gates']['ci24']['verdict'],'DEFERRED_MANUAL')
+        self.assertEqual(result['overall'],'UI_STABILIZATION_NOT_FULLY_QUALIFIED')
+        self.assertFalse(result['release_qualified'])
+        manual=self.plan(event='workflow_dispatch');self.assertNotIn('ci24_execution',manual)
+        self.assertEqual(q.aggregate(manual,manual,jobs(manual))['gates']['ci24']['verdict'],'PASS')
     def test_overlay_minimums_widen(self):
         p=self.plan({'config/qualification-intents/MOD-03.json':json.dumps({'schema':'hooklab.qualification.intent.v1','overlay':'MOD-03'}),'README.md':'after'});self.assertEqual(required(p),q.FULL);self.assertEqual(p['overlays'],['MOD-03'])
     def test_wrong_intent_refused(self):

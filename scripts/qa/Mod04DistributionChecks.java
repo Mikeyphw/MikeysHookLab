@@ -43,7 +43,7 @@ public final class Mod04DistributionChecks {
         for(String fault:java.util.List.of("none","job","partition","digest","publisher")) {
             GithubRepository.Transport transport=(u,a,c,e,m)->{check(u.getHost().equals("api.github.com"));String path=u.getPath().substring(("/repos/"+repo).length())+(u.getQuery()==null?"":"?"+u.getQuery());Object f=routes.get(path);check(f instanceof String);byte[] b=Files.readAllBytes(root.resolve((String)f));if(fault.equals("job")&&path.contains("/jobs?"))b=new String(b,StandardCharsets.UTF_8).replace("success","failure").getBytes(StandardCharsets.UTF_8);if(fault.equals("partition")&&path.contains("/jobs?"))b=new String(b,StandardCharsets.UTF_8).replace("visual / Exact visual calibration partition aggregate","visual / unregistered partition").getBytes(StandardCharsets.UTF_8);if(fault.equals("digest")&&path.endsWith("/102/zip"))b[0]^=1;return new GithubRepository.Reply(200,b,null,null);};
             try(GithubRepository api=new GithubRepository(repo,null,transport)){
-                if(fault.equals("none")){GithubRepository.TestCandidate c=api.testing(123,key);check(c.packs.size()==3&&c.artifact==102&&c.source.equals("a".repeat(40)));}
+                if(fault.equals("none")){GithubRepository.TestCandidate c=api.testing(123,key);check(c.packs.size()==2&&c.artifact==102&&c.source.equals("a".repeat(40)));}
                 else refused(()->api.testing(123,fault.equals("publisher")?new byte[]{1}:key));
             }
         }
@@ -63,7 +63,7 @@ public final class Mod04DistributionChecks {
         check("fixture".equals(args[0]));DistributionIndex next=verify(Path.of(args[5]),key,args[3],inputs);next.successor(first);refused(()->first.successor(next));
         check(first.fresh(first.issuedAt));check(!first.fresh(first.expiresAt));check(!first.fresh(first.issuedAt-1));
         for(int n=6;n<9;n++){DistributionIndex bad=verify(Path.of(args[n]),key,args[3],inputs);refused(()->bad.successor(next));}
-        Map<String,Long> targets=Map.of("com.openai.chatgpt",2632128L,"com.fugo.wowsolitaire",56240403L);
+        Map<String,Long> targets=Map.of("com.openai.chatgpt",2632128L,"com.machiav3lli.fdroid",1304L,"com.looker.droidify",780L);
         check(first.newest("chatgpt",targets,null,null)!=null);check(first.newest("chatgpt",Map.of(),null,null)==null);check(first.newest("chatgpt",targets,"1.2.0",null)==null);check(next.newest("chatgpt",targets,"1.2.0","1.2.0")==null);
         java.util.List<TweakSpec> specs=new java.util.ArrayList<>();
         for(var hook:BuiltinRegistry.current().hooks())specs.add(new TweakSpec(hook.id,hook.packageName,hook.minVersion,hook.maxVersion));
@@ -81,7 +81,7 @@ public final class Mod04DistributionChecks {
         store.installBatch(newer,before);check(store.catalog().current.get("chatgpt").version.equals("1.2.1"));store.rollback("chatgpt");check(store.catalog().current.get("chatgpt").version.equals("1.2.0"));check(store.state().modes().values().stream().noneMatch("pack"::equals));
         check(RepositoryPresentation.matches("ChatGPT Chat tools","  cHaTgPt ",false,false));
         check(RepositoryPresentation.matches("ChatGPT Chat tools","TOOLS",true,true));
-        check(!RepositoryPresentation.matches("WordMaster","chatgpt",false,true));
+        check(!RepositoryPresentation.matches("ObtainX","chatgpt",false,true));
         check(!RepositoryPresentation.matches("ChatGPT","",true,false));
         String stale=store.state().reviewDigest();store.pin("chatgpt",true,stale);String pinned=store.state().reviewDigest();
         refused(()->store.rollbackReviewed("chatgpt",stale));refused(()->store.removeReviewed("chatgpt",stale));

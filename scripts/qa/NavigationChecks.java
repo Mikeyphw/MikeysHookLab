@@ -7,11 +7,11 @@ public final class NavigationChecks {
   public static void main(String[] args){
     TweakSpec neo=new TweakSpec("neostore.obtainx.manual","com.example.app",1,5);
     TweakSpec droid=new TweakSpec("droidify.obtainx.manual","com.example.app",1,5);
-    TweakSpec word=new TweakSpec("wordmaster.night.filter","com.example.word",1,5);
+    TweakSpec word=new TweakSpec("mcc.diamond.control","com.example.mcc",1,5);
     List<TweakSpec> all=List.of(neo,droid,word);
     List<HookGroupCatalog.Group> groups=HookGroupCatalog.groups(all);
     check(CatalogRoutes.group(groups,"group.obtainx").kind==CatalogRoutes.Kind.GROUP,"multi-hook group");
-    check(CatalogRoutes.group(groups,"group.wordmaster").id.equals(word.id),"single-hook exact identity");
+    check(CatalogRoutes.group(groups,"group.mcc").id.equals(word.id),"single-hook exact identity");
     check(CatalogRoutes.group(groups,"missing")==null,"invalid group refused");
     check(CatalogRoutes.app(all,neo.packageName).kind==CatalogRoutes.Kind.APP,"multi-hook same package");
     check(CatalogRoutes.members(all,neo.packageName).size()==2,"unfiltered membership");

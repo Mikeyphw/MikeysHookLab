@@ -13,7 +13,7 @@ class UxmContractTests(unittest.TestCase):
  def change(self,name,fn):
   p=self.root/(u.REL+name);d=json.loads(p.read_text());fn(d);p.write_text(json.dumps(d))
  def test_exact_frozen_contract(self):
-  c=u.validate(self.root);self.assertEqual(len(c['cases']),50);self.assertEqual(len(c['extensions']),33);self.assertFalse(c['activation']['goldens'])
+  c=u.validate(self.root);self.assertEqual(len(c['cases']),47);self.assertEqual(len(c['extensions']),33);self.assertFalse(c['activation']['goldens'])
  def test_reference_mutation(self):
   p=self.root/(u.REL+'hooklab-ux-interactive.html');p.write_bytes(p.read_bytes()+b' ');self.assertRaises(ValueError,u.validate,self.root)
  def test_missing_case(self):

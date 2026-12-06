@@ -19,7 +19,7 @@ public final class HookLabConfigurationTransport {
     private HookLabConfigurationTransport(){}
     private static final Set<String> KEYS=Set.of(ModuleConfig.CURRENT,ModuleConfig.GENERATION,ModuleConfig.PREVIOUS);
     private static void group(String group)throws IOException{
-        if(!ModuleConfig.GROUP.equals(group)&&!ChatGptConfig.GROUP.equals(group))throw new IOException("configuration group refused");
+        if(!ChatGptConfig.GROUP.equals(group))throw new IOException("configuration group refused");
     }
     @SuppressWarnings("deprecation")
     public static Map<String,String> read(XposedService service,String group)throws IOException{
