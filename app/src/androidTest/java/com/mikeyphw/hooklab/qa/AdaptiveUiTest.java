@@ -583,7 +583,20 @@ public final class AdaptiveUiTest {
             phase("MCC_WRITE_OPEN");onView(org.hamcrest.Matchers.allOf(withId(R.id.hooklab_mcc_write),withText(R.string.ui07_mcc_write),isEnabled(),isClickable()))
                 .inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(mccRoot))).perform(scrollTo(),click());
             phase("MCC_REVIEW_READY");onView(withText(R.string.ui07_mcc_confirm_title)).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).check(matches(isDisplayed()));
-            phase("MCC_REVIEW_CANCEL");onView(org.hamcrest.Matchers.allOf(withId(android.R.id.button2),withText(android.R.string.cancel),isEnabled(),isClickable()))
+            phase("MCC_REVIEW_CANCEL");
+            // Both reviewed actions must be reachable, not merely present in the dialog.
+            for(int button:new int[]{android.R.id.button2,android.R.id.button1}){
+                onView(org.hamcrest.Matchers.allOf(withId(button),isEnabled(),isClickable()))
+                    .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).check((view,error)->{
+                        if(error!=null)throw error;
+                        Rect bounds=new Rect();int min=Math.round(48*view.getResources().getDisplayMetrics().density);
+                        assertTrue("review action attached and focused",view.isAttachedToWindow()&&view.hasWindowFocus());
+                        assertTrue("review action shown",view.isShown()&&view.getGlobalVisibleRect(bounds));
+                        assertTrue("review action touch geometry",bounds.width()>=min&&bounds.height()>=min);
+                        assertEquals("review action not clipped",view.getHeight(),bounds.height());
+                    });
+            }
+            onView(org.hamcrest.Matchers.allOf(withId(android.R.id.button2),withText(android.R.string.cancel),isEnabled(),isClickable()))
                 .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(click());
             phase("MCC_REVIEW_DISMISSED");View returnedMccRoot=awaitMccRoot();
             onView(withText(R.string.ui07_mcc_idle)).inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(returnedMccRoot))).perform(scrollTo()).check(matches(isDisplayed()));back();

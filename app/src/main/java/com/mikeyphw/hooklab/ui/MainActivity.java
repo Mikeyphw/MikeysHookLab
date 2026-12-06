@@ -102,7 +102,7 @@ public final class MainActivity extends AppCompatActivity {
     private long updateGeneration,updateExpiresAt;
     private final android.os.Handler catalogHandler=new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean catalogVisible;
-    private final Runnable expireCatalogUpdates=()->{if(catalogVisible)reloadCatalogUpdates();};
+    private final Runnable expireCatalogUpdates=()->{catalogUpdatesRequested=false;if(catalogVisible&&page==MODULES)reloadCatalogUpdates();};
     private boolean catalogRoute(int route){return CatalogNavigation.catalog(route);}
     private boolean primaryRoute(int route){return CatalogNavigation.primary(route);}
     private String catalogQuery = "";
@@ -116,14 +116,27 @@ public final class MainActivity extends AppCompatActivity {
     private String catalogFocusedRow;
     private String selectedAppPackage;
     private AppIconProvider icons;
+    // Activity-owned presentation only, bounded by the registered catalog. A
+    // row and its drawable have one owner, even while detached by search.
+    private final java.util.Map<String,AppIconProvider.Entry> appPresentation=new java.util.HashMap<>();
+    private final java.util.Map<String,View> appPresentationRows=new java.util.HashMap<>();
+    private void clearAppPresentation(){appPresentation.clear();appPresentationRows.clear();}
+    private final java.util.List<View> detachedHome=new java.util.ArrayList<>();
+    private long homeRevision=-1;
+    private void invalidateHome(){detachedHome.clear();homeRevision=-1;}
+    private boolean reusableHome(){return homeRevision==diagnosticsStore().revision()
+        && service()==null && snapshot.equals(FrameworkSnapshot.disconnected());}
+    private boolean catalogUpdatesRequested;
+    private void requestCatalogUpdates(){if(catalogVisible&&page==MODULES&&!catalogUpdatesRequested)reloadCatalogUpdates();}
     private boolean packageReceiverRegistered;
     private final android.content.BroadcastReceiver packageReceiver=new android.content.BroadcastReceiver(){
         @Override public void onReceive(android.content.Context context,Intent intent){
             if(intent.getData()==null||icons==null)return;
             String pkg=intent.getData().getSchemeSpecificPart();
             if(pkg==null||CatalogRoutes.members(environment.all(),pkg).isEmpty())return;
-            icons.invalidate(pkg);
-            if(catalogVisible)reloadCatalogUpdates();
+            icons.invalidate(pkg);clearAppPresentation();invalidateHome();
+            catalogUpdatesRequested=false;
+            if(catalogVisible&&page==MODULES)reloadCatalogUpdates();
             if(isFinishing()||isDestroyed())return;
             int position=scroll.getScrollY();int target=page;
             if(catalogRoute(page)&&catalogResults!=null)renderCatalogResults();else render();
@@ -352,6 +365,7 @@ public final class MainActivity extends AppCompatActivity {
     }
     private UnifiedCatalog.Update updateFor(UnifiedCatalog.Module module){return environment.catalogEpochSeconds()>=updateExpiresAt?UnifiedCatalog.Update.UNKNOWN:catalogUpdates.getOrDefault(module.descriptor.id,UnifiedCatalog.Update.UNKNOWN);}
     private void reloadCatalogUpdates(){
+        catalogUpdatesRequested=true;
         final long generation=++updateGeneration;
         catalogHandler.removeCallbacks(expireCatalogUpdates);
         boolean hadUpdates=!catalogUpdates.isEmpty();
@@ -386,8 +400,9 @@ public final class MainActivity extends AppCompatActivity {
         android.widget.EditText search=catalogSearch;
         boolean searchOwned=search!=null&&search.hasFocus();
         int selectionStart=searchOwned?search.getSelectionStart():-1, selectionEnd=searchOwned?search.getSelectionEnd():-1;
-        catalogResults.removeAllViews();int visible=0;
+        int visible=0;
         if(page==MODULES){
+            catalogResults.removeAllViews();
             if(catalogFilter==UnifiedCatalog.Filter.UPDATES)catalogResults.addView(muted(getString(R.string.uxm_filter_update_note),13));
             for(UnifiedCatalog.Match match:unifiedCatalog.searchModules(catalogQuery,pkg->icons.load(pkg).label,module->groupName(module.group),catalogFilter,snapshot,this::updateFor)){
                 UnifiedCatalog.Module module=match.module;UnifiedCatalog.State state=UnifiedCatalog.state(module,snapshot,updateFor(module));visible++;
@@ -399,16 +414,34 @@ public final class MainActivity extends AppCompatActivity {
                 catalogHeader(card,module.descriptor.id,module.descriptor.title,description,module.group.packages,v->openModule(module));
             }
         }else{
-            // Render-local snapshot: a package has exactly one catalog row. Reuse
-            // its current label, availability and drawable; never cache a failed
-            // lookup across renders or share a drawable between rows.
-            java.util.Map<String,AppIconProvider.Entry> apps=new java.util.HashMap<>();
+            // Unknown lookups are retried; known package presence is invalidated
+            // by package broadcasts and foreground transitions. Search only
+            // reconciles row membership, not icons, labels or Material widgets.
+            java.util.Map<String,AppIconProvider.Entry> apps=appPresentation;
+            apps.entrySet().removeIf(entry->{
+                if(entry.getValue().availability!=AppIconProvider.Availability.UNKNOWN)return false;
+                appPresentationRows.remove(entry.getKey());return true;
+            });
+            java.util.List<View> ordered=new java.util.ArrayList<>();
             for(UnifiedCatalog.Match match:unifiedCatalog.searchApps(catalogQuery,pkg->apps.computeIfAbsent(pkg,icons::load).label)){
                 String pkg=match.packageName;AppIconProvider.Entry app=apps.computeIfAbsent(pkg,icons::load);List<TweakSpec> members=unifiedCatalog.apps().get(pkg);visible++;
                 Boolean scope=snapshot.catalogScope(pkg);
                 String details=appIdentity(pkg,app)+" · "+getString(R.string.ui_app_members,members.size())+" · "+getString(scope==null?R.string.ui_scope_unknown:scope?R.string.ui_scope_approved:R.string.ui_scope_needed);
-                LinearLayout card=catalogSurface(catalogResults);
-                catalogHeader(card,pkg,app.label,details,java.util.Collections.singletonList(pkg),v->openCatalogApp(pkg),app);
+                View row=appPresentationRows.get(pkg);
+                if(row==null){
+                    LinearLayout card=catalogSurface(catalogResults);
+                    catalogHeader(card,pkg,app.label,details,java.util.Collections.singletonList(pkg),v->openCatalogApp(pkg),app);
+                    row=(View)card.getParent();appPresentationRows.put(pkg,row);
+                }
+                ordered.add(row);
+            }
+            for(int i=catalogResults.getChildCount()-1;i>=0;i--)
+                if(!ordered.contains(catalogResults.getChildAt(i)))catalogResults.removeViewAt(i);
+            for(int i=0;i<ordered.size();i++){
+                View row=ordered.get(i);
+                if(catalogResults.indexOfChild(row)==i)continue;
+                if(row.getParent()==catalogResults)catalogResults.removeView(row);
+                catalogResults.addView(row,i);
             }
         }
         if(visible==0){TextView empty=muted(getString(page==APPS?R.string.uxm_no_apps:R.string.uxm_no_modules),15);empty.setPadding(dp(12),dp(20),dp(12),dp(20));semantic(empty,"empty",null);catalogResults.addView(empty);}
@@ -993,6 +1026,7 @@ public final class MainActivity extends AppCompatActivity {
         icons=new AppIconProvider(this,new HashSet<>(java.util.Arrays.asList("br.art.code.meucronogramacapilar","com.machiav3lli.fdroid","com.looker.droidify","com.fugo.wowsolitaire","com.openai.chatgpt")));
         diagnosticState=new androidx.lifecycle.ViewModelProvider(this).get(DiagnosticWorkspaceState.class);
         stateStore = new FrameworkStateStore(environment);
+        if(environment.currentService()==null)snapshot=FrameworkSnapshot.disconnected();
         page = state == null ? HOME : state.getInt("page",HOME);
         if(page<HOME||page>APPS)page=HOME;
         if(state!=null&&staticFocusRoute()){String key=state.getString("r04.staticFocus");if(key!=null&&key.matches("r04:action:[0-9]+"))pendingStaticFocus=key;}
@@ -1271,7 +1305,7 @@ public final class MainActivity extends AppCompatActivity {
         });
     }
     @Override protected void onStart() {
-        super.onStart();catalogVisible=true;reloadCatalogUpdates();
+        super.onStart();catalogVisible=true;if(page==MODULES)reloadCatalogUpdates();
         android.content.IntentFilter packages=new android.content.IntentFilter();packages.addAction(Intent.ACTION_PACKAGE_ADDED);packages.addAction(Intent.ACTION_PACKAGE_REMOVED);packages.addAction(Intent.ACTION_PACKAGE_CHANGED);packages.addAction(Intent.ACTION_PACKAGE_REPLACED);packages.addDataScheme("package");
         androidx.core.content.ContextCompat.registerReceiver(this,packageReceiver,packages,androidx.core.content.ContextCompat.RECEIVER_EXPORTED);packageReceiverRegistered=true;
         ((HookLabApp) getApplication()).addObserver(frameworkObserver);
@@ -1290,13 +1324,13 @@ public final class MainActivity extends AppCompatActivity {
             if (isFinishing() || isDestroyed() || snapshot.equals(next)) return;
             int previousScroll = scroll.getScrollY();
             FrameworkSnapshot previous=snapshot;
-            snapshot = next;
+            snapshot = next;invalidateHome();
             // Apps consumes only the three-valued per-package scope projection.
             // Loading -> disconnected and unrelated hook changes do not justify
             // rebuilding all cards or repeating package-manager work.
             if (catalogRoute(page) && catalogResults != null) {
                 if(page==APPS&&previous.sameCatalogScope(next,unifiedCatalog.apps().keySet()))return;
-                renderCatalogResults();
+                clearAppPresentation();renderCatalogResults();
             }
             else if(page==DIAGNOSTICS&&diagnosticRows!=null)renderDiagnosticRows();
             else if(page!=CAPTURE&&page!=EVENT_REPORT&&page!=HELP&&page!=PRIVACY)render();
@@ -1309,7 +1343,7 @@ public final class MainActivity extends AppCompatActivity {
         });
     }
     @Override protected void onStop() {
-        catalogVisible=false;++updateGeneration;catalogHandler.removeCallbacks(expireCatalogUpdates);rememberCatalog();if(packageReceiverRegistered){unregisterReceiver(packageReceiver);packageReceiverRegistered=false;}icons.clear();
+        catalogVisible=false;catalogUpdatesRequested=false;clearAppPresentation();invalidateHome();++updateGeneration;catalogHandler.removeCallbacks(expireCatalogUpdates);rememberCatalog();if(packageReceiverRegistered){unregisterReceiver(packageReceiver);packageReceiverRegistered=false;}icons.clear();
         if(diagnosticRoot(page))diagnosticState.scroll[diagnosticIndex(page)]=scroll.getScrollY();
         captureDeadlineHandler.removeCallbacks(captureDeadlineRefresh);
         ((HookLabApp) getApplication()).removeObserver(frameworkObserver);
@@ -1960,7 +1994,13 @@ public final class MainActivity extends AppCompatActivity {
     private void render() {
         if (body == null) return;
         String focus=renderedPage==page?staticFocusKey():pendingStaticFocus;
-        pendingStaticFocus=null;renderedPage=page;
+        pendingStaticFocus=null;
+        if(renderedPage==HOME&&page!=HOME&&reusableHome()){
+            detachedHome.clear();
+            for(int i=0;i<body.getChildCount();i++)detachedHome.add(body.getChildAt(i));
+            View oldFocus=body.findFocus();if(oldFocus!=null)oldFocus.clearFocus();
+        }else if(renderedPage==HOME)invalidateHome();
+        renderedPage=page;
         int navId=CatalogNavigation.itemForRoute(page);
         if(navId>=0)navigation.getMenu().findItem(navId).setChecked(true);
         boolean secondary = !primaryRoute(page);
@@ -1995,9 +2035,9 @@ public final class MainActivity extends AppCompatActivity {
                 break;
             default: toolbar.setTitle(R.string.app_name);
         }
-        captureElapsedStatus=null;captureStatusOwner=null;captureImportAction=null;captureStopAction=null;diagnosticRows=null;diagnosticEventRows=null;diagnosticFilter=null;diagnosticCounts=null;diagnosticEmpty=null;diagnosticPrevious=null;diagnosticNext=null;diagnosticPageLabel=null;diagnosticEventViews.clear();catalogResults=null;catalogSearch=null;body.removeAllViews();
+        captureElapsedStatus=null;captureStatusOwner=null;captureImportAction=null;captureStopAction=null;diagnosticRows=null;diagnosticEventRows=null;diagnosticFilter=null;diagnosticCounts=null;diagnosticEmpty=null;diagnosticPrevious=null;diagnosticNext=null;diagnosticPageLabel=null;diagnosticEventViews.clear();catalogResults=null;catalogSearch=null;clearAppPresentation();body.removeAllViews();
         switch (page) {
-            case MODULES: case APPS: apps(); break;
+            case MODULES: case APPS: apps();requestCatalogUpdates(); break;
             case DIAGNOSTICS: diagnosticsPage(); break;
             case CAPTURE: capturePage(); break;
             case HEALTH: healthPage();break;
@@ -2011,7 +2051,15 @@ public final class MainActivity extends AppCompatActivity {
             case APP_DETAIL: appDetail(); break;
             case PACKAGE_DETAIL: packageDetail();break;
             case GROUP_DETAIL: throw new IllegalStateException("Legacy group route must resolve to module");
-            default: home();
+            default:
+                if(reusableHome()&&!detachedHome.isEmpty()){
+                    for(View child:detachedHome)body.addView(child);detachedHome.clear();
+                }else{
+                    invalidateHome();long revision=diagnosticsStore().revision();
+                    home();
+                    if(service()==null&&snapshot.equals(FrameworkSnapshot.disconnected()))homeRevision=revision;
+                }
+                break;
         }
         restoreStaticFocus(focus,page);
     }

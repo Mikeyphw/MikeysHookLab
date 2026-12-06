@@ -184,6 +184,8 @@ public final class DiagnosticTimeline {
         private Selection(List<Event> events,int dropped,int total){this.events=Collections.unmodifiableList(new ArrayList<>(events));this.dropped=dropped;this.total=total;}
         public String jsonl(){return toJsonl(events);}
     }
+    /** Monotonic observation identity, including imports that evict older rows. */
+    public synchronized long revision(){return serial;}
     public synchronized int size(){return events.size();}
     public synchronized int dropped(){return dropped;}
     public static String json(String s){

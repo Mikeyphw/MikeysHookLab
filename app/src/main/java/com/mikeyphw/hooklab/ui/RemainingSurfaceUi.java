@@ -80,6 +80,45 @@ public final class RemainingSurfaceUi {
                 action.setMinimumWidth(dp(action.getContext(),Ui08QualityPolicy.MIN_TOUCH_DP));
                 action.setSingleLine(false);action.setEllipsize(null);action.setFilterTouchesWhenObscured(true);
             }
-        }return dialog;
+        }
+        android.content.res.Configuration config=dialog.getContext().getResources().getConfiguration();
+        if(UiLayoutPolicy.stackActions(config.screenWidthDp,config.fontScale))stackReviewActions(dialog);
+        return dialog;
+    }
+    /** Retain the actual AlertDialog buttons, listeners, IDs and touch-security
+     * flags. A plain vertical panel cannot be re-stacked by ButtonBarLayout's
+     * width heuristic during the compact large-font measurement pass. */
+    private static final class ReviewActionPanel extends LinearLayout {
+        ReviewActionPanel(Context context){super(context);}
+        @Override protected void onMeasure(int widthSpec,int heightSpec){
+            super.onMeasure(widthSpec,heightSpec);
+            // AlertDialogLayout first measures its buttonPanel unconstrained,
+            // then reserves the reported minimum before allocating message space.
+            if(View.MeasureSpec.getMode(heightSpec)==View.MeasureSpec.UNSPECIFIED
+                    &&getMeasuredHeight()!=getMinimumHeight())setMinimumHeight(getMeasuredHeight());
+        }
+    }
+    private static void stackReviewActions(AlertDialog dialog){
+        java.util.List<android.widget.Button> actions=new java.util.ArrayList<>();
+        for(int which:new int[]{AlertDialog.BUTTON_NEGATIVE,AlertDialog.BUTTON_NEUTRAL,AlertDialog.BUTTON_POSITIVE}){
+            android.widget.Button action=dialog.getButton(which);
+            if(action!=null&&action.getVisibility()==View.VISIBLE)actions.add(action);
+        }
+        if(actions.isEmpty()||!(actions.get(0).getParent() instanceof android.view.ViewGroup))return;
+        android.view.ViewGroup old=(android.view.ViewGroup)actions.get(0).getParent();
+        for(android.widget.Button action:actions)if(action.getParent()!=old)return;
+        if(!(old.getParent() instanceof android.view.ViewGroup))return;
+        android.view.ViewGroup parent=(android.view.ViewGroup)old.getParent();
+        int index=parent.indexOfChild(old);android.view.ViewGroup.LayoutParams params=old.getLayoutParams();
+        LinearLayout stacked=new ReviewActionPanel(dialog.getContext());stacked.setOrientation(LinearLayout.VERTICAL);
+        stacked.setId(old.getId());stacked.setPadding(old.getPaddingLeft(),old.getPaddingTop(),old.getPaddingRight(),old.getPaddingBottom());
+        int minHeight=stacked.getPaddingTop()+stacked.getPaddingBottom();
+        for(android.widget.Button action:actions){
+            old.removeView(action);action.setHorizontallyScrolling(false);
+            stacked.addView(action,new LinearLayout.LayoutParams(-1,-2));
+            minHeight+=action.getMinimumHeight();
+        }
+        stacked.setMinimumHeight(minHeight);
+        parent.removeViewAt(index);parent.addView(stacked,index,params);
     }
 }

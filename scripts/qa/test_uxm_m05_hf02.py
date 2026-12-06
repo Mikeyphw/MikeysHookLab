@@ -41,12 +41,18 @@ def assert_geometry_only_extension(test, root, predecessor):
     test.assertEqual(hashlib.sha256(reviewed).hexdigest(), '5baf5d1f3fe1236b7b83b0126fa7884599a3bbee08e7cad566d0a73e402dbaac')
     test.assertEqual(successor, reviewed)
     # Preserve both historical deltas; separately bind the reviewed HF07 change.
-    current = (root / ADAPTIVE).read_bytes()
+    hf07 = git(root, 'show', 'c285b28ecac4b3ad9aca29f86326103a392cf43e:'+ADAPTIVE, raw=True)
     latest = ''.join(difflib.unified_diff(hf06.decode().splitlines(True),
-        current.decode().splitlines(True), fromfile='before', tofile='after')).encode()
+        hf07.decode().splitlines(True), fromfile='before', tofile='after')).encode()
     reviewed_search = (root / 'scripts/qa/fixtures/m05-hf07-search.patch').read_bytes()
     test.assertEqual(hashlib.sha256(reviewed_search).hexdigest(), 'df6133486273749d4d8e8efa6afd9038d0c9743eee58bf16a8392fd1d88baf51')
     test.assertEqual(latest, reviewed_search)
+    current = (root / ADAPTIVE).read_bytes()
+    mcc_actions = ''.join(difflib.unified_diff(hf07.decode().splitlines(True),
+        current.decode().splitlines(True), fromfile='before', tofile='after')).encode()
+    reviewed_actions = (root / 'scripts/qa/fixtures/m05-hf08-mcc-actions.patch').read_bytes()
+    test.assertEqual(hashlib.sha256(reviewed_actions).hexdigest(), '3df2a642b625deb190bc67b6186514a13b4f351a77a1d7e10c92fa37d0786a55')
+    test.assertEqual(mcc_actions, reviewed_actions)
 
 
 class GeometryRepairTests(unittest.TestCase):
