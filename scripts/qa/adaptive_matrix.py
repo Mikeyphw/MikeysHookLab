@@ -1,11 +1,24 @@
-#!/usr/bin/env python3
 """Extended, hosted-only production-Activity matrix. No approval or device claims."""
 from __future__ import annotations
-import argparse, hashlib, json, math, os, re, shutil, subprocess, sys, time, xml.etree.ElementTree as ET, zipfile
-from pathlib import Path
-import native_smoke as n
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
 import secrets
+import shutil
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+
+import native_smoke as n
 import rotation_bridge
+
 CASES={
  'api29-compact':(29,320,700,2.0,'light'),
  'api29-standard':(29,390,844,1.0,'dark'),
@@ -31,10 +44,10 @@ def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def dump(p,x):p.write_text(json.dumps(x,sort_keys=True,indent=2)+'\n')
 def roster(case):return [JOURNEY,PERF]+(FIXTURES if case=='api36-390' else [])
 def config(case):
- api,w,h,font,theme=CASES[case];return dict(api=api,width_px=w*2,height_px=h*2,density_dpi=DENSITY,font_scale=font,theme=theme)
+ api,w,h,font,theme=CASES[case];return {'api':api,'width_px':w*2,'height_px':h*2,'density_dpi':DENSITY,'font_scale':font,'theme':theme}
 # Only fixed phase IDs, selected framework exception classes and source-frame
 # locations are exported. Raw Espresso view dumps and test output remain private.
-PHASES=frozenset(['SETUP','VIEWPORT_READY','LAUNCH_HOME','HOME_SCROLL','HOME_SHORTCUT_VISIBLE','OPEN_HOOKS','SEARCH_OPEN','SEARCH_TYPE','SEARCH_CLOSE_IME','SEARCH_RECREATE','SEARCH_ROTATE','SEARCH_ROTATE_REQUEST','SEARCH_ROTATE_SETTLE','SEARCH_ROTATE_RETURN','SEARCH_ROTATE_RETURN_SETTLE','SEARCH_CLEAR','CATALOG_HIT_TARGETS','OPEN_GROUP','OPEN_APPS','OPEN_APP','OPEN_HOOK','RETURN_HOME','OPEN_DIAGNOSTICS','IMPORT_OPEN','IMPORT_DIALOG_READY','IMPORT_CANCEL','IMPORT_DISMISSED','OPEN_SETTINGS','THEME_CANCEL','SETTINGS_KEYBOARD_FOCUS','OPEN_SCOPE','SOURCE_PROVENANCE','OPEN_HELP','PRIVACY_RECREATE','HELP_RETURN_SETTLE','MCC_CANCEL','PERF_IMPORT','PERF_LAUNCH','PERF_PAGE','PERF_NATIVE_FRAMES','PERF_WRITE']+['CAPTURE_'+x.upper() for x in ROUTES])
+PHASES=frozenset(['SETUP','VIEWPORT_READY','LAUNCH_HOME','HOME_SCROLL','HOME_SHORTCUT_VISIBLE','OPEN_HOOKS','SEARCH_OPEN','SEARCH_TYPE','SEARCH_CLOSE_IME','SEARCH_RECREATE','SEARCH_ROTATE','SEARCH_ROTATE_REQUEST','SEARCH_ROTATE_SETTLE','SEARCH_ROTATE_RETURN','SEARCH_ROTATE_RETURN_SETTLE','SEARCH_CLEAR','CATALOG_HIT_TARGETS','OPEN_GROUP','OPEN_APPS','OPEN_APP','OPEN_HOOK','RETURN_HOME','OPEN_DIAGNOSTICS','IMPORT_OPEN','IMPORT_DIALOG_READY','IMPORT_CANCEL','IMPORT_DISMISSED','OPEN_SETTINGS','THEME_CANCEL','SETTINGS_KEYBOARD_FOCUS','OPEN_SCOPE','SOURCE_PROVENANCE','OPEN_HELP','PRIVACY_RECREATE','HELP_RETURN_SETTLE','MCC_CANCEL','MCC_WRITE_READY','MCC_WRITE_OPEN','MCC_REVIEW_READY','MCC_REVIEW_CANCEL','MCC_REVIEW_DISMISSED','PERF_IMPORT','PERF_LAUNCH','PERF_PAGE','PERF_NATIVE_FRAMES','PERF_WRITE']+['CAPTURE_'+x.upper() for x in ROUTES])
 EXCEPTIONS=frozenset(['java.lang.AssertionError','java.lang.IllegalStateException','androidx.test.espresso.PerformException','androidx.test.espresso.NoMatchingViewException','androidx.test.espresso.AmbiguousViewMatcherException','androidx.test.espresso.base.RootViewPicker$RootViewWithoutFocusException','androidx.test.espresso.base.DefaultFailureHandler$AssertionFailedWithCauseError','com.google.android.apps.common.testing.accessibility.framework.AccessibilityViewCheckException','androidx.test.espresso.accessibility.AccessibilityViewCheckException'])
 def failure_info(output,test,rc,reason=None):
  if isinstance(output,bytes):output=output.decode('utf-8','replace')
@@ -226,7 +239,7 @@ def run_instrumentation(test,cfg,source):
  args=['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',test,'-e','uxr04_theme',cfg['theme'],'-e','uxr04_source',source,'-e','uxr04_width_px',str(cfg['width_px']),'-e','uxr04_height_px',str(cfg['height_px']),'-e','uxr04_font_scale',str(cfg['font_scale']),'-e','uxr04_rotation_nonce',nonce,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner']
  if bridge:bridge.start()
  try:
-  result=subprocess.run(args,capture_output=True,text=True,timeout=900)
+  result=subprocess.run(args,check=False,capture_output=True,text=True,timeout=900)
  except BaseException:
   if bridge:bridge.finish(False)
   raise
@@ -308,7 +321,7 @@ def live_xml():
 # Fixed resource identities for actual app controls. System dialog rows may
 # expose a text child and an actionable ancestor; deduplicate that same owner.
 CONTROL_IDS={k:n.PKG+':id/hooklab_'+v for k,v in {
- 'primary_navigation':'primary_navigation','capture_tab':'capture_tab','capture_target':'capture_target',
+ 'primary_navigation':'primary_navigation','home_diagnostics':'home_diagnostics','capture_tab':'capture_tab','capture_target':'capture_target',
  'capture_research':'capture_research','capture_module':'capture_module',
  'capture_package':'capture_package','capture_stop':'capture_stop','capture_mark':'capture_mark',
  'capture_interrupted':'capture_interrupted'}.items()}
@@ -367,7 +380,7 @@ def process_death(cfg):
  # Start a real import-only capture through the normal app UI, kill its actual
  # background process (not ActivityScenario.recreate), and restore its task.
  n.adb('shell','am','force-stop',n.PKG);launch()
- tap_control('Diagnostics',cfg,scope='primary_navigation')
+ tap_control('Open diagnostics timeline',cfg,resource='home_diagnostics',scroll=True)
  tap_control('Guided capture',cfg,resource='capture_tab',scroll=True)
  tap_control('Choose target',cfg,resource='capture_target',scroll=True)
  tap_control('Unregistered package (research only)',cfg,resource='capture_research',scroll=True)
@@ -383,7 +396,7 @@ def process_death(cfg):
  before=n.txt('shell','pidof',n.PKG);require(re.fullmatch('[1-9][0-9]*',before) is not None,'process identity ambiguous')
  n.adb('shell','input','keyevent','KEYCODE_HOME');time.sleep(2);n.adb('shell','am','kill',n.PKG)
  for _ in range(15):
-  q=subprocess.run(['adb','-s',n.SERIAL,'shell','pidof',n.PKG],capture_output=True,text=True,timeout=10)
+  q=subprocess.run(['adb','-s',n.SERIAL,'shell','pidof',n.PKG],check=False,capture_output=True,text=True,timeout=10)
   if q.returncode==1 and not q.stdout.strip():break
   time.sleep(1)
  else:raise ValueError('background process did not die')
@@ -419,7 +432,7 @@ def await_cold_process_absence():
  # transport errors fail immediately instead of being treated as absence.
  stable=0
  for _ in range(20):
-  q=subprocess.run(['adb','-s',n.SERIAL,'shell','pidof',n.PKG],capture_output=True,text=True,timeout=10)
+  q=subprocess.run(['adb','-s',n.SERIAL,'shell','pidof',n.PKG],check=False,capture_output=True,text=True,timeout=10)
   value=q.stdout.strip()
   require(not q.stderr.strip(),'cold launch process query transport failure')
   if q.returncode==1 and not value:
@@ -454,7 +467,7 @@ def apk_file(path):
 
 def shared_apks(folder,expected):
  require(folder is not None and folder.is_dir() and not folder.is_symlink(),'shared APK directory required')
- require(set(x.name for x in folder.iterdir())==set(APK_FILES.values())|{'apk-build.json'},'shared APK file roster drift')
+ require({x.name for x in folder.iterdir()}==set(APK_FILES.values())|{'apk-build.json'},'shared APK file roster drift')
  receipt=folder/'apk-build.json';require(receipt.is_file() and not receipt.is_symlink() and 0<receipt.stat().st_size<=16384,'shared APK manifest unsafe')
  data=json.loads(receipt.read_text());actual={**apk_identity(expected),'apks':{name:apk_file(folder/file) for name,file in APK_FILES.items()}}
  require(data==actual,'shared APK build identity/digest drift');return actual
@@ -476,7 +489,7 @@ def validate(out,case,expected,build=None):
  require(r['app_apk_sha256']==r['installed_apk_sha256'] and r['android_test_apk_sha256']==r['installed_test_apk_sha256'],'installed APK drift')
  require(build is not None and r.get('apk_build')==build and r['app_apk_sha256']==build['apks']['app']['sha256'] and r['android_test_apk_sha256']==build['apks']['test']['sha256'],'case shared APK identity drift')
  names={'journey.json','performance.json','launch-performance.json'}|({'process-death.json'} if case=='api36-390' else set())|{x+s for x in ROUTES for s in ('.png','.hierarchy.json')}
- require(set(p.name for p in out.iterdir())==names|{'receipt.json'} and all(p.is_file() and not p.is_symlink() for p in out.iterdir()),'case file roster drift')
+ require({p.name for p in out.iterdir()}==names|{'receipt.json'} and all(p.is_file() and not p.is_symlink() for p in out.iterdir()),'case file roster drift')
  require(r.get('files')=={x:sha(out/x) for x in sorted(names)},'case file digest drift')
  j=json.loads((out/'journey.json').read_text());require(j.get('schema')=='hooklab.uxr04.adaptive.v1' and j.get('api')==cfg['api'] and j.get('theme')==cfg['theme'] and j.get('source')==expected['source_sha'] and j.get('framework_disconnected') is True and j.get('physical_device_qualified') is False,'journey identity drift')
  require([x.get('route') for x in j.get('routes',[])]==ROUTES,'journey route roster drift')
@@ -509,7 +522,7 @@ def run(out,case,apks):
  receipt={**ident,'case':case,'configuration':cfg,'status':'IN_PROGRESS','completed_tests':[]};dump(out/'receipt.json',receipt)
  n.guard(cfg['api']);require(not any(os.environ.get(k) for k in ('HOOKLAB_SIGNING_KEYSTORE_PATH','HOOKLAB_SIGNING_STORE_PASSWORD','HOOKLAB_SIGNING_KEY_ALIAS','HOOKLAB_SIGNING_KEY_PASSWORD')),'release credentials refused')
  for pkg in (n.PKG,n.PKG+'.test'):
-  q=subprocess.run(['adb','-s',n.SERIAL,'shell','pm','path',pkg],capture_output=True,text=True,timeout=20);require(not q.stdout.strip(),'preexisting APK refused')
+  q=subprocess.run(['adb','-s',n.SERIAL,'shell','pm','path',pkg],check=False,capture_output=True,text=True,timeout=20);require(not q.stdout.strip(),'preexisting APK refused')
  build=shared_apks(apks,ident);receipt['apk_build']=build;dump(out/'receipt.json',receipt)
  app=apks/APK_FILES['app'];test=apks/APK_FILES['test']
  for p in (app,test):n.install_apk(p)
@@ -555,7 +568,7 @@ def verify_partition(selected,matrix,phase,result):
 def verify_all(root,expected,build=None,selected=None):
  cases=list(CASES) if selected is None else list(selected)
  require(cases and len(set(cases))==len(cases) and set(cases)<=set(CASES),'invalid selected case roster')
- require(set(p.name for p in root.iterdir())==set(cases),'missing or extra extended matrix shard')
+ require({p.name for p in root.iterdir()}==set(cases),'missing or extra extended matrix shard')
  return {case:validate(root/case,case,expected,build)['performance_summary'] for case in cases}
 def external_identity(source,tree,run_id,attempt):
  require(re.fullmatch('[0-9a-f]{40}',source or '') and re.fullmatch('[0-9a-f]{40}',tree or '') and re.fullmatch('[1-9][0-9]*',run_id or '') and re.fullmatch('[1-9][0-9]*',attempt or ''),'invalid external evidence identity')

@@ -1,13 +1,22 @@
 """Synthetic verifier regression tests. These are not emulator receipts."""
-import json,tempfile,unittest
+import json
+import sys
+import tempfile
+import unittest
 from pathlib import Path
+
+# Support both direct QA discovery and the native forward whole-module route.
+qa_path=str(Path(__file__).resolve().parent)
+if qa_path not in sys.path:sys.path.insert(0,qa_path)
 import adaptive_matrix as a
+
 
 class AdaptiveMatrixTests(unittest.TestCase):
  def test_matrix_covers_required_configurations_and_ci_paths(self):
   cases=list(a.CASES.values());self.assertEqual({x[0] for x in cases},{29,36});self.assertTrue({320,360,390,393,600,840}<={x[1] for x in cases});self.assertEqual({x[3] for x in cases},{1.,1.6,2.});self.assertEqual({x[4] for x in cases},{'dark','light','system','amoled','dynamic'});self.assertTrue(any(x[1]>x[2] for x in cases))
-  from qualification import CASES as selected_cases
   import re
+
+  from qualification import CASES as selected_cases
   root=Path(__file__).resolve().parents[2];workflow=(root/'.github/workflows/hooklab-ui-extended.yml').read_text();self.assertIn('needs: [build, adaptive]',workflow);self.assertIn('needs: build',workflow);self.assertEqual(workflow.count(':app:assembleDebugAndroidTest'),1);self.assertIn('publish-apks',workflow);self.assertIn('if: always()',workflow)
   matrix=json.loads(re.search(r"fromJSON\(inputs.matrix_cases \|\| inputs.cases \|\| '([^']+)'\)",workflow).group(1));self.assertEqual(matrix,[{'case':k,'api':v[0]} for k,v in a.CASES.items()]);self.assertEqual(selected_cases,{k:v[0] for k,v in a.CASES.items()})
   self.assertIn('workflow_call:',(root/'.github/workflows/hooklab-ci24.yml').read_text())
@@ -55,15 +64,14 @@ class AdaptiveMatrixTests(unittest.TestCase):
    self.assertIsNone(a.checkpoint_phase('a'*40,a.PERF))
    row['phase']='untrusted diagnostic content';self.assertIsNone(a.checkpoint_phase('a'*40,a.JOURNEY))
  def test_cold_launch_is_distinct_from_native_frame_workload(self):
-  from unittest.mock import patch
   from types import SimpleNamespace
+  from unittest.mock import patch
   with patch.object(a.n,'adb') as adb,patch.object(a.n,'txt',side_effect=['101','102','103','104','105']),patch.object(a,'launch',side_effect=['Status: ok\nTotalTime: '+str(x) for x in [100,200,300,400,500]]),patch.object(a.time,'sleep'),patch.object(a.subprocess,'run',return_value=SimpleNamespace(returncode=1,stdout='',stderr='')) as query:
    r=a.launch_performance({'native_frames':self.frames()});self.assertEqual(r['cold_launch_pids'],[101,102,103,104,105]);self.assertEqual(r['cold_launch_p95_ms'],500);self.assertEqual(r['frame_p95_ms'],19.);self.assertEqual(adb.call_count,5);self.assertEqual(query.call_count,10)
-  with patch.object(a.n,'adb'),patch.object(a.time,'sleep'),patch.object(a.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout='101',stderr='')):
-   with self.assertRaisesRegex(ValueError,'preexisting process'):a.launch_performance({'native_frames':self.frames()})
+  with patch.object(a.n,'adb'),patch.object(a.time,'sleep'),patch.object(a.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout='101',stderr='')),self.assertRaisesRegex(ValueError,'preexisting process'):a.launch_performance({'native_frames':self.frames()})
  def test_cold_launch_waits_for_two_clean_absence_samples_without_replay(self):
-  from unittest.mock import patch
   from types import SimpleNamespace
+  from unittest.mock import patch
   absent=SimpleNamespace(returncode=1,stdout='',stderr='');present=SimpleNamespace(returncode=0,stdout='101 102',stderr='')
   with patch.object(a.time,'sleep'),patch.object(a.subprocess,'run',side_effect=[present,absent,present,absent,absent]) as query,patch.object(a.n,'adb') as adb:
    a.await_cold_process_absence();self.assertEqual(query.call_count,5);adb.assert_not_called()
@@ -75,8 +83,8 @@ class AdaptiveMatrixTests(unittest.TestCase):
    with self.assertRaisesRegex(ValueError,'preexisting process'):a.launch_performance({'native_frames':self.frames()})
    launch.assert_not_called();self.assertEqual(adb.call_count,1)
  def test_matrix_rotation_is_reasserted_at_every_instrumentation_boundary(self):
-  from unittest.mock import patch
   from types import SimpleNamespace
+  from unittest.mock import patch
   cfg=a.config('api36-landscape')
   with patch.object(a.time,'sleep'),patch.object(a.n,'adb') as adb,patch.object(a.n,'txt',side_effect=lambda *args: 'lock 1' if args[:2]==('shell','wm') else '0' if args[-1]=='accelerometer_rotation' else '1'),patch.object(a.n,'clear_failure_checkpoint'),patch.object(a.n,'parse_instrumentation'),patch.object(a,'run_instrumentation',return_value=SimpleNamespace(returncode=0,stdout='')):
    for method in (a.JOURNEY,a.PERF):a.instrument(method,cfg,'a'*40,Path('.'))
@@ -87,8 +95,7 @@ class AdaptiveMatrixTests(unittest.TestCase):
    child.assert_not_called()
   with patch.object(a.time,'sleep'),patch.object(a.n,'adb') as adb,patch.object(a.n,'txt',return_value='0') as read:
    a.lock_matrix_rotation(a.config('api29-compact'));self.assertEqual([x.args for x in adb.call_args_list],[('shell','settings','put','system','accelerometer_rotation','0'),('shell','settings','put','system','user_rotation','0')]);self.assertEqual(read.call_count,4)
-  with patch.object(a.time,'sleep'),patch.object(a.n,'adb'),patch.object(a.n,'txt',return_value='1'):
-   with self.assertRaisesRegex(ValueError,'rotation lock/settings'):a.lock_matrix_rotation(a.config('api29-compact'))
+  with patch.object(a.time,'sleep'),patch.object(a.n,'adb'),patch.object(a.n,'txt',return_value='1'),self.assertRaisesRegex(ValueError,'rotation lock/settings'):a.lock_matrix_rotation(a.config('api29-compact'))
  def test_rotation_settles_without_instrumentation_replay(self):
   from unittest.mock import patch
   cfg=a.config('api36-tablet-landscape');polls=[]
@@ -152,8 +159,8 @@ class AdaptiveMatrixTests(unittest.TestCase):
   duplicate=json.dumps(row)[:-1]+',"source":"'+row['source']+'"}'
   with patch.object(a.n,'raw',return_value=duplicate.encode()):self.assertIsNone(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'))
  def test_navigation_touch_does_not_convert_failed_instrumentation_into_pass(self):
-  from unittest.mock import patch
   from types import SimpleNamespace
+  from unittest.mock import patch
   source='a'*40;witness={'schema':'hooklab.uxr04.navigation-touch.v2','source':source,'test':'adaptiveJourney','phase':'OPEN_HOOKS','destination':202,'before_selected':201,'after_selected':201,'stable_samples':3,'attempted':True,'returned':True,'down':1,'up':1,'cancel':0,'down_inside':True,'up_inside':True,'down_handled':True,'up_handled':True,'other':0,'status':'SUCCESS','cleanup_attempted':False,'cleanup_accepted':False,'long_press_timeout_ms':500,'scheduled_duration_ms':24,'event_duration_ms':24,'dispatch_duration_ms':24,'down_event_ms':1000,'up_event_ms':1024,'down_time_ms':1000,'up_down_time_ms':1000,'down_dispatch_ms':1001,'up_dispatch_ms':1025,'down_source':4098,'up_source':4098,'down_device':0,'up_device':0,'down_pointer':0,'up_pointer':0,'down_finger':True,'up_finger':True,'order_valid':True,'target':{'x':100,'y':50,'left':70,'top':20,'right':130,'bottom':80}}
   result=SimpleNamespace(returncode=0,stdout='INSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_CODE: -1')
   with tempfile.TemporaryDirectory() as tmp,patch.object(a,'lock_matrix_rotation'),patch.object(a.n,'clear_failure_checkpoint'),patch.object(a.n,'adb') as adb,patch.object(a,'checkpoint_phase',return_value='OPEN_HOOKS'),patch.object(a.n,'failure_checkpoint',return_value=None),patch.object(a,'catalog_readiness',return_value=None),patch.object(a,'run_instrumentation',return_value=result) as run,patch.object(a,'navigation_touch',return_value=witness) as observe:
@@ -213,8 +220,8 @@ class AdaptiveMatrixTests(unittest.TestCase):
      original=row.copy();row[key]=value;self.assertIsNone(a.import_readiness('a'*40,a.JOURNEY,'IMPORT_OPEN'));row.clear();row.update(original)
    row['stable_samples']=0;row['import_ready']=False;self.assertEqual(a.import_readiness('a'*40,a.JOURNEY,'IMPORT_OPEN'),row)
  def test_import_failure_projection_keeps_bound_readiness_and_original_failure(self):
-  from unittest.mock import patch
   import subprocess
+  from unittest.mock import patch
   row={'schema':'hooklab.uxr04.import-readiness.v1','source':'a'*40,'test':'adaptiveJourney','phase':'IMPORT_OPEN','stable_samples':0,'window_focused':True,'diagnostics_selected':False,'diagnostics_title':False,'import_attached':False,'import_ready':False}
   cls,method=a.JOURNEY.split('#');raw=f'INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_CODE: -1\n'
   with tempfile.TemporaryDirectory() as tmp,patch.object(a,'lock_matrix_rotation'),patch.object(a.n,'clear_failure_checkpoint'),patch.object(a.n,'adb') as adb,patch.object(a,'checkpoint_phase',return_value='IMPORT_OPEN'),patch.object(a.n,'failure_checkpoint',return_value=None),patch.object(a,'run_instrumentation',return_value=subprocess.CompletedProcess([],0,raw,'')) as run,patch.object(a.n,'raw',return_value=json.dumps(row).encode()):
@@ -223,8 +230,8 @@ class AdaptiveMatrixTests(unittest.TestCase):
    failure=json.loads((out/'failure.json').read_text());self.assertEqual(failure['reason'],'TEST_FAILED');self.assertEqual(failure['import_readiness'],row);run.assert_called_once()
    self.assertTrue(any('files/uxr04-adaptive/import-readiness.json' in call.args for call in adb.call_args_list))
  def test_instrument_missing_terminal_timeout_and_spawn_fail_closed(self):
-  from unittest.mock import patch
   import subprocess
+  from unittest.mock import patch
   cls,method=a.JOURNEY.split('#');started=f'INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: 1\n'
   success=started+f'INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: 0\nOK (1 test)\nINSTRUMENTATION_CODE: -1\n'
   cases=[(subprocess.CompletedProcess([],0,started+'INSTRUMENTATION_RESULT: shortMsg=Process crashed.\nPRIVATE DUMP',''),None,'TERMINAL_RESULT_MISSING'),(subprocess.CompletedProcess([],7,'PRIVATE DUMP',''),None,'TRANSPORT_FAILED'),(None,subprocess.TimeoutExpired('adb',900,output=started.encode()),'TIMEOUT'),(None,OSError('PRIVATE DUMP'),'SPAWN_FAILED'),(subprocess.CompletedProcess([],0,success,'') ,None,None)]
@@ -239,8 +246,8 @@ class AdaptiveMatrixTests(unittest.TestCase):
      if expected=='TERMINAL_RESULT_MISSING':self.assertEqual(row['termination_markers'],['PROCESS_CRASH_REPORTED']);self.assertEqual(row['transport_exit'],0)
     child.assert_called_once()
  def test_rotation_assertion_retains_bridge_and_readiness_diagnostics(self):
-  from unittest.mock import patch
   import subprocess
+  from unittest.mock import patch
   cls,method=a.JOURNEY.split('#');output=f'INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_CODE: -1\n'
   result=subprocess.CompletedProcess([],0,output,'');result.rotation_bridge_failed=True;result.rotation_bridge_diagnostic={'schema':'hooklab.rotation-bridge-diagnostic.v1','source':'a'*40,'stage':'POLL_REQUEST','failure':'ROTATION_BRIDGE_REFUSED','sequence':1,'completed':0,'absent_polls':0,'worker_alive':False}
   ready={'schema':'hooklab.uxr04.rotation-readiness.v1','source':'a'*40,'phase':'SEARCH_ROTATE_SETTLE','test':'adaptiveJourney','stable_samples':0,**{k:False for k in ('single_resumed_main','window_ready','display_rotation','display_size','configuration_orientation','search_attached','search_focused','search_text_matches','search_visible','ime_hidden','hooks_navigation')}}

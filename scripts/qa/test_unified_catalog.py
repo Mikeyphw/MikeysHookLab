@@ -1,10 +1,11 @@
 """Pure JVM production catalog and caller boundary checks (no Android SDK)."""
-from pathlib import Path
 import os
 import shutil
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[2]
 JAVA=ROOT/'app/src/main/java/com/mikeyphw/hooklab'
 
@@ -16,8 +17,8 @@ class UnifiedCatalogTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             subprocess.run(['javac','--release','17','-d',tmp,*map(str,files),str(ROOT/'scripts/qa/UnifiedCatalogChecks.java')],check=True,timeout=60)
             result=subprocess.check_output(['java','-cp',tmp+os.pathsep+str(ROOT/'runtime/src/main/resources'),'com.mikeyphw.hooklab.ui.UnifiedCatalogChecks'],text=True,timeout=30)
-        self.assertIn('TOTAL=44',result)
-        self.assertEqual(sum(s.startswith('PASS ') for s in result.splitlines()),44)
+        self.assertIn('TOTAL=46',result)
+        self.assertEqual(sum(s.startswith('PASS ') for s in result.splitlines()),46)
 
     def test_real_callers_share_registry_projection(self):
         main=(JAVA/'ui/MainActivity.java').read_text()

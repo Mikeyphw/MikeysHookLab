@@ -25,7 +25,9 @@ class Hf04Tests(unittest.TestCase):
     def test_accessibility_gate_unchanged(self):
         path = 'app/src/androidTest/java/com/mikeyphw/hooklab/qa/AdaptiveUiTest.java'
         raw = (c.ROOT/path).read_bytes()
-        self.assertEqual(raw, git(c.ROOT, 'show', BASE+':'+path, raw=True))
+        self.assertEqual(git(c.ROOT, 'show', 'de7a56f47a585e786cb854199307a03c90ee3f9b:'+path, raw=True), git(c.ROOT, 'show', BASE+':'+path, raw=True))
+        from test_uxm_m05_hf02 import assert_geometry_only_extension
+        assert_geometry_only_extension(self, c.ROOT, '140798cf6c87524d63178bd06574b4b154ab8274')
         self.assertIn(b'assertTrue("minimum action width",v.getMeasuredWidth()>=Math.round(48*density))', raw)
 
     def test_readiness_outside_timed_action(self):

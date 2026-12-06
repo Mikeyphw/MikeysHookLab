@@ -277,9 +277,17 @@ public final class MainActivity extends AppCompatActivity {
         if(action!=null)view.setTag(R.id.hooklab_uxm_action,action);
     }
     private void catalogHeader(LinearLayout parent,String key,CharSequence title,CharSequence detail,List<String> packages,View.OnClickListener open){
+        catalogHeader(parent,key,title,detail,packages,open,null);
+    }
+    private void catalogHeader(LinearLayout parent,String key,CharSequence title,CharSequence detail,List<String> packages,View.OnClickListener open,AppIconProvider.Entry appIcon){
         LinearLayout navigationRow=horizontal();navigationRow.setPadding(dp(12),dp(14),dp(12),dp(14));
         if(stackActions())navigationRow.setOrientation(LinearLayout.VERTICAL);
-        navigationRow.addView(iconStack(packages));
+        if(appIcon==null)navigationRow.addView(iconStack(packages));
+        else{
+            LinearLayout stack=horizontal();ImageView icon=hostIcon(appIcon);
+            stack.addView(icon,new LinearLayout.LayoutParams(dp(28),dp(28)));
+            stack.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);navigationRow.addView(stack);
+        }
         LinearLayout labels=new LinearLayout(this);labels.setOrientation(LinearLayout.VERTICAL);labels.setPadding(dp(14),0,0,0);
         TextView name=text(title,15);name.setTypeface(name.getTypeface(),android.graphics.Typeface.BOLD);
         name.setAccessibilityHeading(true);semantic(name,"h3:"+title,null);labels.addView(name);
@@ -328,8 +336,11 @@ public final class MainActivity extends AppCompatActivity {
     private void reloadCatalogUpdates(){
         final long generation=++updateGeneration;
         catalogHandler.removeCallbacks(expireCatalogUpdates);
+        boolean hadUpdates=!catalogUpdates.isEmpty();
         catalogUpdates=java.util.Collections.emptyMap();updateExpiresAt=0;
-        if(catalogRoute(page)&&catalogResults!=null)renderCatalogResults();
+        // Apps rows do not consume repository update state. Do not reconstruct
+        // their views or repeat package-manager calls on unrelated callbacks.
+        if(hadUpdates&&page==MODULES&&catalogResults!=null)renderCatalogResults();
         environment.app.frameworkTask(()->{
             java.util.Map<String,UnifiedCatalog.Update> result=java.util.Collections.emptyMap();long expires=0;
             try{
@@ -344,10 +355,11 @@ public final class MainActivity extends AppCompatActivity {
             }catch(Exception|LinkageError ignored){/* Unknown, not no update. Never fetch or install here. */}
             final java.util.Map<String,UnifiedCatalog.Update> observed=result;final long observedExpiry=expires;
             runOnUiThread(()->{if(!catalogVisible||generation!=updateGeneration||isFinishing()||isDestroyed())return;
+                boolean changed=!catalogUpdates.equals(observed)||updateExpiresAt!=observedExpiry;
                 catalogUpdates=observed;updateExpiresAt=observedExpiry;
                 long seconds=observedExpiry-environment.catalogEpochSeconds();
                 if(seconds>0)catalogHandler.postDelayed(expireCatalogUpdates,Math.min(seconds,86400L)*1000L);
-                if(catalogRoute(page)&&catalogResults!=null)renderCatalogResults();});
+                if(changed&&page==MODULES&&catalogResults!=null)renderCatalogResults();});
         });
     }
     private void renderCatalogResults(){
@@ -369,12 +381,16 @@ public final class MainActivity extends AppCompatActivity {
                 catalogHeader(card,module.descriptor.id,module.descriptor.title,description,module.group.packages,v->openModule(module));
             }
         }else{
-            for(UnifiedCatalog.Match match:unifiedCatalog.searchApps(catalogQuery,pkg->icons.load(pkg).label)){
-                String pkg=match.packageName;AppIconProvider.Entry app=icons.load(pkg);List<TweakSpec> members=unifiedCatalog.apps().get(pkg);visible++;
+            // Render-local snapshot: a package has exactly one catalog row. Reuse
+            // its current label, availability and drawable; never cache a failed
+            // lookup across renders or share a drawable between rows.
+            java.util.Map<String,AppIconProvider.Entry> apps=new java.util.HashMap<>();
+            for(UnifiedCatalog.Match match:unifiedCatalog.searchApps(catalogQuery,pkg->apps.computeIfAbsent(pkg,icons::load).label)){
+                String pkg=match.packageName;AppIconProvider.Entry app=apps.computeIfAbsent(pkg,icons::load);List<TweakSpec> members=unifiedCatalog.apps().get(pkg);visible++;
                 Boolean scope=snapshot.ready()?snapshot.inScope(pkg):null;
-                String details=appIdentity(pkg)+" · "+getString(R.string.ui_app_members,members.size())+" · "+getString(scope==null?R.string.ui_scope_unknown:scope?R.string.ui_scope_approved:R.string.ui_scope_needed);
+                String details=appIdentity(pkg,app)+" · "+getString(R.string.ui_app_members,members.size())+" · "+getString(scope==null?R.string.ui_scope_unknown:scope?R.string.ui_scope_approved:R.string.ui_scope_needed);
                 LinearLayout card=catalogSurface(catalogResults);
-                catalogHeader(card,pkg,app.label,details,java.util.Collections.singletonList(pkg),v->openCatalogApp(pkg));
+                catalogHeader(card,pkg,app.label,details,java.util.Collections.singletonList(pkg),v->openCatalogApp(pkg),app);
             }
         }
         if(visible==0){TextView empty=muted(getString(page==APPS?R.string.uxm_no_apps:R.string.uxm_no_modules),15);empty.setPadding(dp(12),dp(20),dp(12),dp(20));semantic(empty,"empty",null);catalogResults.addView(empty);}
@@ -1378,12 +1394,13 @@ public final class MainActivity extends AppCompatActivity {
         line.setGravity(android.view.Gravity.CENTER_VERTICAL);
         return line;
     }
-    private String appIdentity(String pkg){
-        AppIconProvider.Entry app=icons.load(pkg);
+    private String appIdentity(String pkg){return appIdentity(pkg,icons.load(pkg));}
+    private String appIdentity(String pkg,AppIconProvider.Entry app){
         return (app.label.equals(pkg)?pkg:app.label+" · "+pkg)+" · "+getString(app.availability==AppIconProvider.Availability.NOT_INSTALLED?R.string.r02_not_installed:app.availability==AppIconProvider.Availability.UNKNOWN?R.string.r02_unknown:R.string.r02_installed);
     }
-    private ImageView hostIcon(String pkg){
-        ImageView icon=new ImageView(this);icon.setImageDrawable(icons.load(pkg).drawable);
+    private ImageView hostIcon(String pkg){return hostIcon(icons.load(pkg));}
+    private ImageView hostIcon(AppIconProvider.Entry entry){
+        ImageView icon=new ImageView(this);icon.setImageDrawable(entry.drawable);
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);icon.setContentDescription(null);
         LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(dp(44),dp(44));size.setMarginEnd(dp(14));icon.setLayoutParams(size);return icon;
     }
@@ -1560,7 +1577,7 @@ public final class MainActivity extends AppCompatActivity {
                 getString(R.string.ui06_quick_help));
         row(shortcuts,R.string.ui06_browse_hooks,getString(R.string.ui_catalog_intro),v->goTo(MODULES));
         row(shortcuts,R.string.ui06_open_diagnostics,getString(R.string.ui07_help_logs_title),v->goTo(diagnosticTab));
-        View diagnosticsAction=shortcuts.getChildAt(shortcuts.getChildCount()-1);semantic(diagnosticsAction,"diagnostics","diagnostics");
+        View diagnosticsAction=shortcuts.getChildAt(shortcuts.getChildCount()-1);diagnosticsAction.setId(R.id.hooklab_home_diagnostics);semantic(diagnosticsAction,"diagnostics","diagnostics");
         row(shortcuts,R.string.uxm_repository,getString(R.string.uxm_repository_intro),v->startActivity(new Intent(this,com.mikeyphw.hooklab.packs.RepositoryActivity.class)));
         semantic(shortcuts.getChildAt(shortcuts.getChildCount()-1),"repository","repository");
         if (summary.latestImported == null) {

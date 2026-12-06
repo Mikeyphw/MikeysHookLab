@@ -72,6 +72,7 @@ public final class MccControlActivity extends AppCompatActivity {
         FlatUi.button(rootInspect);
         actions.addView(rootInspect,new LinearLayout.LayoutParams(-1,-2));
         setNine=new MaterialButton(this);
+        setNine.setId(R.id.hooklab_mcc_write);
         setNine.setText(R.string.ui07_mcc_write);
         FlatUi.button(setNine);
         actions.addView(setNine,new LinearLayout.LayoutParams(-1,-2));

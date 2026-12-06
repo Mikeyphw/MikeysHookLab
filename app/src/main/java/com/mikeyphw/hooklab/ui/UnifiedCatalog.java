@@ -173,7 +173,7 @@ public final class UnifiedCatalog {
         Objects.requireNonNull(appLabel);
         List<Match> rows = new ArrayList<>();
         for (Map.Entry<String,List<TweakSpec>> e : apps.entrySet()) {
-            String pkg = e.getKey(); boolean appMatch = HookGroupCatalog.matches(query,pkg,appLabel.apply(pkg));
+            String pkg = e.getKey(); boolean appMatch = HookGroupCatalog.matches(query,pkg)||HookGroupCatalog.matches(query,pkg,appLabel.apply(pkg));
             List<TweakSpec> matching = new ArrayList<>();
             for (TweakSpec hook : e.getValue()) {
                 HookSdk.HookDescriptor d = registry.hook(hook.id);

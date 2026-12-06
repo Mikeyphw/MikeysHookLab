@@ -38,6 +38,8 @@ public final class UnifiedCatalogChecks {
         check(catalog.searchModules("Neo Store 1.3.3",x->x,m->m.descriptor.title).size()==1,"hook description search");
         check(catalog.searchModules("localized-name",x->x,m->m.descriptor.id.equals("chatgpt")?"localized-name":"other").size()==1,"localized module label search");
         check(catalog.searchApps("custom app",x->x.equals("com.openai.chatgpt")?"custom app":x).size()==1,"actual app label search");
+        check(catalog.searchApps("",x->{throw new AssertionError("unneeded label lookup");}).size()==catalog.apps().size(),"empty Apps search performs zero label lookups");
+        check(catalog.searchApps("com.openai.chatgpt",x->{if(x.equals("com.openai.chatgpt"))throw new AssertionError("redundant label lookup");return x;}).size()==1,"matched package bypasses its label lookup");
         check(catalog.searchApps("obtainx",x->x).size()==2,"shared module search in app catalog");
         check(catalog.searchApps("no-matching-app",x->x).isEmpty()&&catalog.searchModules("no-matching-module",x->x,m->m.descriptor.title).isEmpty(),"real empty results");
         var chat=catalog.module("chatgpt");var disconnected=UnifiedCatalog.state(chat,FrameworkSnapshot.disconnected(),UnifiedCatalog.Update.UNKNOWN);

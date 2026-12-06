@@ -199,7 +199,7 @@ public final class NativeBaselineTest {
             }
             if(deep){assertNotNull(toolbar.getNavigationIcon());assertEquals(a.getString(R.string.ui_back),String.valueOf(toolbar.getNavigationContentDescription()));}
             float density=a.getResources().getDisplayMetrics().density;
-            JSONObject g=new JSONObject(); g.put("navigation_schema","hooklab.uxm.m02-navigation.v1");g.put("route",name);g.put("selected_menu",menu);g.put("real_activity",true);boolean fixture=java.util.Set.of("connected-home","settings","scope","about","help","privacy","light-home").contains(name);
+            JSONObject g=new JSONObject(); g.put("navigation_schema","hooklab.uxm.m05-navigation.v1");g.put("route",name);g.put("selected_menu",menu);g.put("real_activity",true);boolean fixture=java.util.Set.of("connected-home","settings","scope","about","help","privacy","light-home").contains(name);
             g.put("disconnected",!fixture);g.put("framework_fixture",fixture);g.put("density",density);
             g.put("build_source",a.getString(R.string.hooklab_build_source));
             String theme=(a.getResources().getConfiguration().uiMode&android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES?"dark":"light";

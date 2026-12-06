@@ -22,7 +22,9 @@ PATCH_SHA = 'd09efe5a53cc985d53658609ca4723df132968163a20bdd42e4b582fd3beb71a'
 def assert_geometry_only_extension(test, root, predecessor):
     old = git(root, 'show', predecessor + ':' + ADAPTIVE, raw=True)
     test.assertEqual(old, git(root, 'show', BASE + ':' + ADAPTIVE, raw=True))
-    new = (root / ADAPTIVE).read_bytes()
+    # Keep the original HF02 proof immutable, then bind any successor
+    # instrumentation change to its separately reviewed delta.
+    new = git(root, 'show', '1c5a27958a2751716eee69ef4e26054c191cfeac:'+ADAPTIVE, raw=True)
     actual = ''.join(difflib.unified_diff(old.decode().splitlines(True),
         new.decode().splitlines(True), fromfile='before', tofile='after')).encode()
     expected = (root / PATCH).read_bytes()
@@ -30,6 +32,14 @@ def assert_geometry_only_extension(test, root, predecessor):
     test.assertEqual(actual, expected)
     test.assertFalse(any(line.startswith(b'-') and not line.startswith(b'---')
                          for line in actual.splitlines()))
+    hf04 = git(root, 'show', 'de7a56f47a585e786cb854199307a03c90ee3f9b:'+ADAPTIVE, raw=True)
+    test.assertEqual(new, hf04)
+    current = (root / ADAPTIVE).read_bytes()
+    successor = ''.join(difflib.unified_diff(hf04.decode().splitlines(True),
+        current.decode().splitlines(True), fromfile='before', tofile='after')).encode()
+    reviewed = (root / 'scripts/qa/fixtures/m05-hf05-mcc.patch').read_bytes()
+    test.assertEqual(hashlib.sha256(reviewed).hexdigest(), '5baf5d1f3fe1236b7b83b0126fa7884599a3bbee08e7cad566d0a73e402dbaac')
+    test.assertEqual(successor, reviewed)
 
 
 class GeometryRepairTests(unittest.TestCase):

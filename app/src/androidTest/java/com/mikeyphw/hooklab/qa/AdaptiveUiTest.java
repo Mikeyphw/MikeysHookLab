@@ -383,6 +383,24 @@ public final class AdaptiveUiTest {
         Files.write(temp.toPath(),evidence.toString().getBytes(StandardCharsets.UTF_8));
         Files.move(temp.toPath(),new File(folder,"import-readiness.json").toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     }
+    private View awaitMccRoot(){
+        View previous=null;int stable=0;
+        for(int i=0;i<50;i++){
+            ins.waitForIdleSync();final View[] observed={null};
+            ins.runOnMainSync(()->{
+                java.util.Collection<android.app.Activity> resumed=androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED);
+                if(resumed.size()!=1)return;
+                android.app.Activity a=resumed.iterator().next();
+                if(!(a instanceof com.mikeyphw.hooklab.mcc.MccControlActivity)||a.isFinishing()||a.isDestroyed())return;
+                View root=a.getWindow().getDecorView(),action=root.findViewById(R.id.hooklab_mcc_write);
+                int min=Math.round(48*a.getResources().getDisplayMetrics().density);
+                if(root.isAttachedToWindow()&&root.hasWindowFocus()&&action!=null&&action.isShown()&&action.isEnabled()&&action.isClickable()&&action.getWidth()>=min&&action.getHeight()>=min)observed[0]=root;
+            });
+            if(observed[0]!=null&&observed[0]==previous){if(++stable>=2)return observed[0];}else stable=0;
+            previous=observed[0];SystemClock.sleep(200);
+        }
+        throw new AssertionError("MCC write action not stably ready");
+    }
     private View awaitHelpReturn(ActivityScenario<MainActivity> scenario)throws Exception {
         final String[] flags={"window_focused","help_title","mcc_action_attached","mcc_action_ready"};
         final boolean[] sample=new boolean[flags.length];final View[] previous={null,null};int stable=0;
@@ -539,8 +557,14 @@ public final class AdaptiveUiTest {
             phase("MCC_CANCEL");onView(org.hamcrest.Matchers.allOf(withTagValue(org.hamcrest.Matchers.is((Object)("r04:action:"+R.string.ui07_help_mcc_title))),hasDescendant(withText(R.string.ui07_help_mcc_title)),isEnabled(),isClickable()))
                 .inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(helpRoot))).perform(scrollTo(),click());
             // Separate activity; do not inspect storage or request root in emulator.
-            onView(withText(R.string.ui07_mcc_write)).perform(scrollTo(),click());onView(withText(android.R.string.cancel)).perform(click());
-            onView(withText(R.string.ui07_mcc_idle)).perform(scrollTo()).check(matches(isDisplayed()));back();
+            phase("MCC_WRITE_READY");View mccRoot=awaitMccRoot();
+            phase("MCC_WRITE_OPEN");onView(org.hamcrest.Matchers.allOf(withId(R.id.hooklab_mcc_write),withText(R.string.ui07_mcc_write),isEnabled(),isClickable()))
+                .inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(mccRoot))).perform(scrollTo(),click());
+            phase("MCC_REVIEW_READY");onView(withText(R.string.ui07_mcc_confirm_title)).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).check(matches(isDisplayed()));
+            phase("MCC_REVIEW_CANCEL");onView(org.hamcrest.Matchers.allOf(withId(android.R.id.button2),withText(android.R.string.cancel),isEnabled(),isClickable()))
+                .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(click());
+            phase("MCC_REVIEW_DISMISSED");View returnedMccRoot=awaitMccRoot();
+            onView(withText(R.string.ui07_mcc_idle)).inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(returnedMccRoot))).perform(scrollTo()).check(matches(isDisplayed()));back();
             assertNull(app.currentService());assertEquals(0,app.diagnostics().size());
             // MCC activity is launched independently solely for its measured hierarchy.
             try(ActivityScenario<com.mikeyphw.hooklab.mcc.MccControlActivity> m=ActivityScenario.launch(com.mikeyphw.hooklab.mcc.MccControlActivity.class)){capture(m,"mcc",records);}
