@@ -9,7 +9,7 @@ class VisualContractTest(unittest.TestCase):
         self.assertEqual(len(self.contract['cases']),24);self.assertFalse(any(c['native_approved'] for c in self.contract['cases']));self.assertEqual(len(self.contract['baseline_map']),14)
     def altered(self,edit,match):
         with tempfile.TemporaryDirectory() as d:
-            r=Path(d);shutil.copytree(ROOT/'design',r/'design');p=r/'design/hooklab/02_CONTRACT/visual-contract.json';v=json.loads(p.read_text());edit(v);p.write_text(json.dumps(v))
+            r=Path(d);shutil.copytree(ROOT/'design',r/'design');p=r/'design/hooklab/02_CONTRACT/visual-contract-retirement.json';v=json.loads(p.read_text());edit(v);p.write_text(json.dumps(v))
             with self.assertRaisesRegex(ValueError,match):visual.validate_contract(r)
     def test_blanket_mask_refused(self):self.altered(lambda c:c.update(masks=[[0,0,390,844]]),'mask')
     def test_relaxed_threshold_refused(self):self.altered(lambda c:c['tolerances'].update(bounds_dp=200),'threshold')

@@ -28,7 +28,7 @@ def box(b,viewport=(390,844)):
 
 def validate_contract(root):
     _,cases=reference.verify(root);reference.browser_roster(root)
-    d=load(root/'design/hooklab/02_CONTRACT/visual-contract.json')
+    d=load(root/'design/hooklab/02_CONTRACT/visual-contract-retirement.json')
     need(d['schema']=='hooklab.visual.contract.v1' and d['reference_files']==reference.FILES,'reference identity drift')
     need(d['viewport']==[390,844] and d['baseline_map']==MAP and d['masks']==[],'unsupported mapping or mask')
     need(d['tolerances']=={'bounds_dp':2,'font_sp':1,'rgb_delta':0,'native_ssim_min':.99,'native_changed_pixel_max':.01},'threshold drift')
@@ -178,7 +178,7 @@ def evaluate(root,ref,native,out,verify=False):
                     with Image.open(q) as expected,Image.open(p) as actual_img:need(expected.size==actual_img.size and ImageChops.difference(expected.convert('RGB'),actual_img.convert('RGB')).getbbox() is None,'triptych drift')
             else:triptych(r,n,p)
         records.append({'route':route,'reference_case':case,'native_sha256':digest(native/(route+'.png')),'reference_sha256':digest(ref/(case+'.png')),'candidate_metrics':m,'region_metrics':regions,'semantic_controls':rows,'body_comparison':compare_body(rg,ng,route),'triptych_sha256':digest(p),'fixture_equivalence':False,'visual_approved':False})
-    result={**ident,'schema':SCHEMA,'reference_manifest_sha256':digest(ref/'manifest.json'),'native_receipt_sha256':digest(native/'receipt.json'),'contract_sha256':digest(root/'design/hooklab/02_CONTRACT/visual-contract.json'),'browser_semantic_roster_sha256':reference.ROSTER_SHA256,'coverage':{'reference_cases':24,'candidate_comparisons':len(MAP),'approved_cases':0},'uncompared_cases':sorted(set(f'VIS-{i:03}' for i in range(1,25))-set(MAP.values())),'status':'CANDIDATE_COMPARISON_ONLY','native_goldens_approved':False,'repeat_calibration':nr['repeat_calibration'],'cases':records}
+    result={**ident,'schema':SCHEMA,'reference_manifest_sha256':digest(ref/'manifest.json'),'native_receipt_sha256':digest(native/'receipt.json'),'contract_sha256':digest(root/'design/hooklab/02_CONTRACT/visual-contract-retirement.json'),'browser_semantic_roster_sha256':reference.ROSTER_SHA256,'coverage':{'reference_cases':24,'candidate_comparisons':len(MAP),'approved_cases':0},'uncompared_cases':sorted(set(f'VIS-{i:03}' for i in range(1,25))-set(MAP.values())),'status':'CANDIDATE_COMPARISON_ONLY','native_goldens_approved':False,'repeat_calibration':nr['repeat_calibration'],'cases':records}
     path=out/'visual-report.json'
     if verify:need(load(path)==result and {p.name for p in out.iterdir()}=={'visual-report.json',*(r+'-triptych.png' for r in MAP)},'comparison report/file drift')
     else:dump(path,result)

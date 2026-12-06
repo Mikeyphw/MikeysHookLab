@@ -51,7 +51,7 @@ def native(root,folder,source,tree,run,attempt):
     need(r['app_apk_sha256']==r['installed_apk_sha256'] and r['android_test_apk_sha256']==r['installed_test_apk_sha256'],'installed APK drift');validate_receipt_files(nat,r,root)
     need(v['schema']=='hooklab.visual.candidate.v1' and all(v.get(k)==x for k,x in ident.items() if k!='schema') and v['status']=='CANDIDATE_COMPARISON_ONLY' and v['native_goldens_approved'] is False,'visual receipt drift')
     need(v['coverage']=={'reference_cases':24,'candidate_comparisons':len(MAP),'approved_cases':0} and v['uncompared_cases']==sorted(set(f'VIS-{i:03}' for i in range(1,25))-set(MAP.values())),'coverage/approval drift')
-    need(v['reference_manifest_sha256']==sha(ref/'first/manifest.json') and v['native_receipt_sha256']==sha(nat/'receipt.json') and v['contract_sha256']==sha(root/'design/hooklab/02_CONTRACT/visual-contract.json') and v['browser_semantic_roster_sha256']==reference.ROSTER_SHA256,'report binding drift')
+    need(v['reference_manifest_sha256']==sha(ref/'first/manifest.json') and v['native_receipt_sha256']==sha(nat/'receipt.json') and v['contract_sha256']==sha(root/'design/hooklab/02_CONTRACT/visual-contract-retirement.json') and v['browser_semantic_roster_sha256']==reference.ROSTER_SHA256,'report binding drift')
     need(v['repeat_calibration']==r['repeat_calibration'],'repeat report binding drift');need([x['route'] for x in v['cases']]==list(MAP),'native report roster drift');roster(report,['visual-report.json',*(i+'-triptych.png' for i in MAP)])
     # Recompute the semantic report without image libraries; both reference and
     # native controls are checked, not merely the report's asserted verdict.
