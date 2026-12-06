@@ -1,17 +1,29 @@
 """End-to-end verification tests with explicitly synthetic screenshots/receipts.
 Uses genuine frozen browser captures; never emits native evidence outside a test temp dir.
 """
-import argparse,copy,json,shutil,tempfile,unittest
+import argparse
+import copy
+import shutil
+import tempfile
+import unittest
 from pathlib import Path
 from unittest.mock import patch
-from PIL import Image,ImageDraw
-import visual,native_smoke,verify_ui_artifacts
-from visual_routes import BODY
+
+import native_smoke
+import verify_ui_artifacts
+import visual
 from visual_body import PALETTE
+from visual_routes import BODY, DISCONNECTED, THEME
+
 ROOT=Path(__file__).resolve().parents[2]
 REF=None
+def synthetic_geometry(route, controls):
+    """Legacy candidate fixture; never a native acquisition or approval."""
+    return {'route':route,'selected_menu':visual.NAV[route],'real_activity':True,'disconnected':DISCONNECTED[route],'framework_fixture':not DISCONNECTED[route],'theme':THEME[route],'build_source':'1'*40,'width_dp':390,'density':2,'font_scale':1,'insets_px':[0,48,0,48],'views':[{'class':'View','clickable':False,'enabled':True,'focusable':False,'heading':False,'bounds_px':[0,48,100,148],'width_dp':50,'height_dp':50} for _ in range(11)],'semantic_controls':controls,'palette':PALETTE[THEME[route]],'body_controls':{k:{'label':v['label'],'instances':[{'clickable':True,'enabled':True,'visible':False,'geometry':None}]} for k,v in BODY.get(route,{}).items()}}
+
 class VisualReportChecks(unittest.TestCase):
     def test_source_bound_report_and_tamper_rejection(self):
+        from PIL import Image, ImageDraw
         ident={'schema':'hooklab.native.smoke.v1','source_sha':'1'*40,'source_tree':'2'*40,'run_id':'123','run_attempt':'1','repository':'Mikeyphw/MikeysHookLab','hosted_emulator_only':True,'physical_device_qualified':False,'release_qualified':False,'visual_approved':False}
         with tempfile.TemporaryDirectory() as tmp:
             d=Path(tmp);ref=d/'reference';shutil.copytree(REF,ref);nat=d/'synthetic-native';nat.mkdir();out=d/'candidate-report'
@@ -23,7 +35,7 @@ class VisualReportChecks(unittest.TestCase):
                     b=a.convert('RGB').resize((780,1688));ImageDraw.Draw(b).rectangle((10,10,70,70),fill=(20,200,100));b.save(nat/(route+'.png'))
                 controls=visual.browser_controls(visual.load(ref/(case+'.json')),route)
                 controls['title']['bounds'][0]+=4
-                geo={'route':route,'selected_menu':visual.NAV[route],'real_activity':True,'disconnected':visual.DISCONNECTED[route],'framework_fixture':not visual.DISCONNECTED[route],'theme':visual.THEME[route],'build_source':'1'*40,'width_dp':390,'density':2,'font_scale':1,'insets_px':[0,48,0,48],'views':[{'class':'View','clickable':False,'enabled':True,'focusable':False,'heading':False,'bounds_px':[0,48,100,148],'width_dp':50,'height_dp':50} for _ in range(11)],'semantic_controls':controls,'palette':PALETTE[visual.THEME[route]],'body_controls':{k:{'label':v['label'],'instances':[{'clickable':True,'enabled':True,'visible':False,'geometry':None}]} for k,v in BODY.get(route,{}).items()}}
+                geo=synthetic_geometry(route,controls)
                 visual.dump(nat/(route+'.json'),geo);records[route]={'png':visual.digest(nat/(route+'.png')),'geometry':visual.digest(nat/(route+'.json'))}
             for route in visual.MAP:
                 for ext in ('.png','.json'):shutil.copy2(nat/(route+ext),nat/(route+'-repeat'+ext))

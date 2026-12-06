@@ -13,6 +13,21 @@ class VisualContractTest(unittest.TestCase):
     def setUp(self):self.contract=visual.validate_contract(ROOT)
     def test_exact_coverage_and_no_approval(self):
         self.assertEqual(len(self.contract['cases']),24);self.assertFalse(any(c['native_approved'] for c in self.contract['cases']));self.assertEqual(len(self.contract['baseline_map']),14)
+    def test_report_fixture_uses_exact_legacy_route_metadata(self):
+        from visual_body import PALETTE, validate
+        from visual_report_checks import synthetic_geometry
+        from visual_routes import ROWS
+        for route, _, menu, _, _, disconnected in ROWS:
+            with self.subTest(route=route):
+                geometry=synthetic_geometry(route,{})
+                theme='light' if route=='light-home' else 'dark'
+                self.assertEqual(geometry['selected_menu'],menu)
+                self.assertIs(geometry['disconnected'],disconnected)
+                self.assertIs(geometry['framework_fixture'],not disconnected)
+                self.assertEqual(geometry['theme'],theme)
+                self.assertEqual(geometry['palette'],PALETTE[theme])
+                self.assertNotIn('navigation_schema',geometry)
+                self.assertEqual(validate(geometry,route),geometry['body_controls'])
     def altered(self,edit,match):
         with tempfile.TemporaryDirectory() as d:
             r=Path(d);shutil.copytree(ROOT/'design',r/'design');p=r/'design/hooklab/02_CONTRACT/visual-contract-retirement.json';v=json.loads(p.read_text());edit(v);p.write_text(json.dumps(v))
