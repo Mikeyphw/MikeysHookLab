@@ -1,6 +1,9 @@
 """Cold-search diagnostics and recreation ownership regressions."""
 import copy
 import json
+import re
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -65,3 +68,34 @@ class Hf09Tests(unittest.TestCase):
         retained = (UI/'CatalogIconState.java').read_text()
         self.assertNotIn('Context ', retained); self.assertNotIn('View ', retained)
         self.assertIn('icons.cache.clear()', retained)
+
+    def test_framework_fixture_retained_icon_provider_does_not_shadow_port(self):
+        # The real Android fixture uses a lambda nested in a method that owns
+        # two FakePorts. Compile the actual declaration names in their same
+        # lexical scopes without requiring the Android SDK on the host.
+        fixture = (ROOT/'app/src/androidTest/java/com/mikeyphw/hooklab/ui/FrameworkFixtureTest.java').read_text()
+        method = fixture.split('void connectedCommandsStaleCallbackAndClock()', 1)[1]
+        ports = re.search(r'FakePort (\w+)=new FakePort\(app,"first"\),(\w+)=new FakePort\(app,"replacement"\);', method)
+        self.assertIsNotNone(ports)
+        icon_block = method.split('stage="R02_ICON_PROVIDER";', 1)[1].split('stage="R02_CATALOG_ROUTES";', 1)[0]
+        provider = re.search(r'AppIconProvider (\w+)=new AppIconProvider\(a,Set.of\(a.getPackageName\(\),PKG\),retained,"theme-a"\);', icon_block)
+        self.assertIsNotNone(provider)
+        port, replacement = ports.groups()
+        name = provider.group(1)
+        self.assertIn(f'AppIconProvider.Entry initialIcon={name}.load(a.getPackageName());', icon_block)
+        def witness(local):
+            return ('class FixtureScope { void exercise() { '
+                    f'Object {port}=null,{replacement}=null; '
+                    f'java.util.function.Consumer<Object> action = a -> {{ Object {local}=a; }};'
+                    ' } }')
+        with tempfile.TemporaryDirectory() as tmp:
+            java = Path(tmp)/'FixtureScope.java'
+            java.write_text(witness(port))
+            rejected = subprocess.run(['javac', '--release', '17', '-d', tmp, str(java)],
+                                      capture_output=True, text=True, timeout=30, check=False)
+            self.assertNotEqual(0, rejected.returncode)
+            self.assertIn('already defined', rejected.stderr)
+            java.write_text(witness(name))
+            accepted = subprocess.run(['javac', '--release', '17', '-d', tmp, str(java)],
+                                      capture_output=True, text=True, timeout=30, check=False)
+            self.assertEqual(0, accepted.returncode, accepted.stderr)

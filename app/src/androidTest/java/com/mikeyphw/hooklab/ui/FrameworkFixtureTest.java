@@ -311,8 +311,8 @@ public final class FrameworkFixtureTest {
                 assertEquals(AppIconProvider.Availability.NOT_INSTALLED,icons.load(PKG).availability);
                 assertEquals(AppIconProvider.Availability.UNKNOWN,icons.load("com.hooklab.unreviewed.fixture").availability);
                 AppIconProvider.Retained retained=new AppIconProvider.Retained();
-                AppIconProvider first=new AppIconProvider(a,Set.of(a.getPackageName(),PKG),retained,"theme-a");
-                AppIconProvider.Entry initialIcon=first.load(a.getPackageName());
+                AppIconProvider initialProvider=new AppIconProvider(a,Set.of(a.getPackageName(),PKG),retained,"theme-a");
+                AppIconProvider.Entry initialIcon=initialProvider.load(a.getPackageName());
                 assertEquals(AppIconProvider.Availability.AVAILABLE,initialIcon.availability);
                 assertEquals(1,retained.cache.size());
                 AppIconProvider successor=new AppIconProvider(a,Set.of(a.getPackageName(),PKG),retained,"theme-a");
