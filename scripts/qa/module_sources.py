@@ -1,8 +1,12 @@
 """Deterministic, reviewed source projection of existing implementations into independent DEX namespaces.
 No Gradle/D8 invocation here. Original built-ins remain a compatibility path until explicit selection.
 """
+import argparse
+import json
+import re
+import sys
 from pathlib import Path
-import argparse,json,re,sys
+
 ROOT=Path(__file__).resolve().parents[2]
 BASE='com.mikeyphw.hooklab'
 ROSTER={
@@ -31,7 +35,7 @@ def project(module,root=ROOT):
                 s=re.sub(r'\b'+re.escape(old.rsplit('.',1)[-1])+r'\b',new.rsplit('.',1)[-1],s)
         s=s.replace('import '+BASE+'.core.VerboseLogs;\n','')
         # Code loaded from a pack may call only the SDK's parent-defined port.
-        for imp in re.findall(r'^import ([^;]+);',s,re.M):
+        for imp in re.findall(r'^import ([^;]+);',s,re.MULTILINE):
             if not imp.startswith(('java.','javax.crypto.','android.',BASE+'.sdk.')):raise ValueError('unreviewed pack dependency: '+imp)
         if 'io.github.libxposed' in s or BASE+'.core.' in s:raise ValueError('raw framework/core dependency')
         # Parent-owned eligibility applies also to UI callbacks posted before revocation.

@@ -1,8 +1,8 @@
-#!/usr/bin/env python3
 """CGT01-P06 source contract: exact hooks and safety, not device acceptance."""
-from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
+from pathlib import Path
+
 root=Path(__file__).resolve().parents[1]
 def read(p):return (root/p).read_text(encoding='utf-8')
 java='app/src/main/java/com/mikeyphw/hooklab/'

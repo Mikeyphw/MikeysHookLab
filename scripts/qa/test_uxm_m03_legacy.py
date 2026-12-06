@@ -1,16 +1,13 @@
 """Independent test-only source derivation and failure/evidence controls."""
 import copy
-import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
-import uxm_m03_legacy as m
-import uxm_m01_legacy as old
 import uxm_calibration as c
+import uxm_m01_legacy as old
+import uxm_m03_legacy as m
 from qualification import git
-
 
 WORKFLOW_SHA = '6ac3cac7db33288348374fdae20d01c8ebe8c7d5096cff0d51f23f2ea245c763'
 

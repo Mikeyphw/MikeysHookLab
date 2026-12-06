@@ -1,10 +1,25 @@
 """Hosted candidate-only browser and native module evidence; not visual approval."""
-import argparse, hashlib, json, os, re, subprocess, sys
-import native_smoke as n
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import sys
 from pathlib import Path
-from mod02_hosted_packs import identity, sha, run
+
+import native_smoke as n
+from mod02_hosted_packs import identity, run, sha
+from native_smoke import (
+    PKG,
+    SERIAL,
+    guard,
+    installed_digest,
+    one,
+    parse_instrumentation,
+    raw,
+)
 from qualification import canonical, require, strict_json
-from native_smoke import guard, PKG, SERIAL, raw, installed_digest, one, parse_instrumentation
+
 ROOT=Path(__file__).resolve().parents[2]
 TEST='com.mikeyphw.hooklab.qa.Mod03ModuleUiTest#realModuleScreensAndExplicitProvider'
 ROUTES=('overview','configure','logs','versions')
@@ -20,9 +35,10 @@ def contract():
 
 def validate_images(out, hosted=False):
     from verify_ui_artifacts import png
-    if hosted:from PIL import Image
+    if hosted:
+        from PIL import Image
     expected={f'native-{prefix}{r}.png':(780,1688) for prefix in REFERENCES for r in ROUTES}|{f'browser-{prefix}{w}-{r}.png':(w,844) for prefix in REFERENCES for w in (320,390,840) for r in ROUTES}
-    require(set(p.name for p in out.glob('*.png'))==set(expected),'module screenshot roster')
+    require({p.name for p in out.glob('*.png')}==set(expected),'module screenshot roster')
     for name,dimensions in expected.items():
         p=out/name;require(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=12*1024*1024,'invalid screenshot')
         png(p,dimensions)
@@ -37,7 +53,7 @@ def run_module_instrumentation(out,ident,app_hash,test_hash):
     output='';rc=None;reason='TRANSPORT_FAILED'
     try:
         n.clear_failure_checkpoint()
-        result=subprocess.run(['adb','-s',SERIAL,'shell','am','instrument','-w','-r','-e','class',TEST,PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=240)
+        result=subprocess.run(['adb','-s',SERIAL,'shell','am','instrument','-w','-r','-e','class',TEST,PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],check=False,capture_output=True,text=True,timeout=240)
         rc=result.returncode;output=result.stdout
         require(rc==0,'module instrumentation transport failed')
         reason='TEST_FAILED';parse_instrumentation(output,TEST)

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Inspect actual packaged modern-libxposed APK metadata; fail closed."""
 from __future__ import annotations
 

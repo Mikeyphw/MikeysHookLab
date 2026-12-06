@@ -1,15 +1,22 @@
-#!/usr/bin/env python3
 """Candidate visual comparison, independent from native smoke and golden approval.
 No screenshot becomes a golden on failure. The reference design stays frozen.
 """
 from __future__ import annotations
-import argparse, hashlib, json, math, re, sys
+
+import argparse
+import hashlib
+import json
+import math
+import re
+import sys
 from pathlib import Path
+
 import reference
 
 SCHEMA='hooklab.visual.candidate.v1'
-from visual_routes import MAP,NAV,DEEP,TITLE,DISCONNECTED,THEME
 from visual_body import compare as compare_body
+from visual_routes import DEEP, MAP, NAV, TITLE
+
 LABELS={'home':'Home','hooks':'Hooks','diagnostics':'Diagnostics'}
 def root_route(route):return {201:'home',202:'hooks',203:'diagnostics'}.get(NAV[route])
 
@@ -88,8 +95,8 @@ def native_controls(g,route):
     return v
 
 def metrics(a,b):
-    from PIL import ImageChops, ImageStat
     import numpy as np
+    from PIL import ImageChops, ImageStat
     need(a.size==b.size,'image dimensions differ');a=a.convert('RGB');b=b.convert('RGB');d=ImageChops.difference(a,b);h=d.getextrema()
     # Keep exactly the same non-overlapping 8x8 luminance SSIM windows,
     # including partial edge windows. Integer sums are exact and no pixel is
@@ -158,7 +165,7 @@ def triptych(a,b,path):
 def evaluate(root,ref,native,out,verify=False):
     import native_smoke
     from PIL import Image, ImageChops
-    contract=validate_contract(root);bm=ref_manifest(ref,root);ident=native_smoke.expected_identity();nr=native_smoke.verify(native,ident)
+    contract=validate_contract(root);ref_manifest(ref,root);ident=native_smoke.expected_identity();nr=native_smoke.verify(native,ident)
     # Ref captures are bound to same source and exact run/attempt by workflow.
     binding=load(ref.parent/'reference-binding.json');need(binding=={**ident,'reference_manifest_sha256':digest(ref/'manifest.json')},'browser source/run binding mismatch')
     if not verify:need(not out.exists(),'fresh comparison output required');out.mkdir(parents=True)
@@ -178,7 +185,7 @@ def evaluate(root,ref,native,out,verify=False):
                     with Image.open(q) as expected,Image.open(p) as actual_img:need(expected.size==actual_img.size and ImageChops.difference(expected.convert('RGB'),actual_img.convert('RGB')).getbbox() is None,'triptych drift')
             else:triptych(r,n,p)
         records.append({'route':route,'reference_case':case,'native_sha256':digest(native/(route+'.png')),'reference_sha256':digest(ref/(case+'.png')),'candidate_metrics':m,'region_metrics':regions,'semantic_controls':rows,'body_comparison':compare_body(rg,ng,route),'triptych_sha256':digest(p),'fixture_equivalence':False,'visual_approved':False})
-    result={**ident,'schema':SCHEMA,'reference_manifest_sha256':digest(ref/'manifest.json'),'native_receipt_sha256':digest(native/'receipt.json'),'contract_sha256':digest(root/'design/hooklab/02_CONTRACT/visual-contract-retirement.json'),'browser_semantic_roster_sha256':reference.ROSTER_SHA256,'coverage':{'reference_cases':24,'candidate_comparisons':len(MAP),'approved_cases':0},'uncompared_cases':sorted(set(f'VIS-{i:03}' for i in range(1,25))-set(MAP.values())),'status':'CANDIDATE_COMPARISON_ONLY','native_goldens_approved':False,'repeat_calibration':nr['repeat_calibration'],'cases':records}
+    result={**ident,'schema':SCHEMA,'reference_manifest_sha256':digest(ref/'manifest.json'),'native_receipt_sha256':digest(native/'receipt.json'),'contract_sha256':digest(root/'design/hooklab/02_CONTRACT/visual-contract-retirement.json'),'browser_semantic_roster_sha256':reference.ROSTER_SHA256,'coverage':{'reference_cases':24,'candidate_comparisons':len(MAP),'approved_cases':0},'uncompared_cases':sorted({f'VIS-{i:03}' for i in range(1,25)}-set(MAP.values())),'status':'CANDIDATE_COMPARISON_ONLY','native_goldens_approved':False,'repeat_calibration':nr['repeat_calibration'],'cases':records}
     path=out/'visual-report.json'
     if verify:need(load(path)==result and {p.name for p in out.iterdir()}=={'visual-report.json',*(r+'-triptych.png' for r in MAP)},'comparison report/file drift')
     else:dump(path,result)

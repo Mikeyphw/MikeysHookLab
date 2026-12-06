@@ -2,6 +2,7 @@
 No production migration, native golden approval, or physical LSPosed authorization.
 """
 from __future__ import annotations
+
 import argparse
 import hashlib
 import json
@@ -89,7 +90,7 @@ def derive(root):
              'GIT_AUTHOR_NAME':'HookLab QA','GIT_AUTHOR_EMAIL':'qa@hooklab.invalid','GIT_COMMITTER_NAME':'HookLab QA','GIT_COMMITTER_EMAIL':'qa@hooklab.invalid',
              'GIT_AUTHOR_DATE':'2026-12-01T00:00:00Z','GIT_COMMITTER_DATE':'2026-12-01T00:00:00Z'}
         def run(*args,data=None):
-            p=subprocess.run(['git','-C',str(root),*args],input=data,capture_output=True,timeout=60,env=env)
+            p=subprocess.run(['git','-C',str(root),*args],input=data,check=False,capture_output=True,timeout=60,env=env)
             require(p.returncode==0,'M03 predecessor derivation failed: '+args[0]);return p.stdout.decode().strip()
         run('read-tree',BASE)
         for path,content in replacements.items():

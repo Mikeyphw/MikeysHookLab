@@ -1,5 +1,16 @@
 """Cross-language exact signed archive and adversarial corpus, no Android SDK."""
-import hashlib, json, os, pathlib, platform, struct, subprocess, sys, tempfile, unittest, zipfile, zlib
+import hashlib
+import json
+import pathlib
+import platform
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+import zlib
+
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 
 def fixture_dex(name=b'Lcom/mikeyphw/hooklab/modules/probe/ProbeEntrypoint;', *extra):
@@ -36,7 +47,7 @@ class PackInterop(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             p=pathlib.Path(t);classes=p/'classes';classes.mkdir();key=p/'test-key.pem';private=p/'test-key.der';public=p/'test-public.der';cli=p/'hooklabctl'
             def run(*args,ok=True,cwd=ROOT):
-                r=subprocess.run(list(map(str,args)),cwd=cwd,capture_output=True,text=True,timeout=120)
+                r=subprocess.run(list(map(str,args)),cwd=cwd,check=False,capture_output=True,text=True,timeout=120)
                 self.assertEqual(r.returncode==0,ok,r.stdout+r.stderr);return r.stdout
             run('openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:3072','-out',key)
             run('openssl','pkcs8','-topk8','-nocrypt','-in',key,'-outform','DER','-out',private);private.chmod(0o600)
@@ -51,10 +62,10 @@ class PackInterop(unittest.TestCase):
             self.assertEqual(a.read_bytes(),b.read_bytes());self.assertIn('HOOKPACK_SIGNATURE_VERIFIED_NOT_ACTIVATED',run(cli,'module','verify',a,public));self.assertIn('JAVA_PACK_VERIFIED probe 1.0.0',run('java','-cp',classes,'Mod02PackChecks',a,public))
             self.assertEqual(json.loads(run(cli,'module','inspect',a,public))['archive_sha256'],hashlib.sha256(a.read_bytes()).hexdigest())
             before=a.read_bytes()
-            result=subprocess.run(list(map(str,[cli,'module','pack',manifest,provenance,dex,private,a])),cwd=ROOT,capture_output=True,text=True,timeout=120)
+            result=subprocess.run(list(map(str,[cli,'module','pack',manifest,provenance,dex,private,a])),cwd=ROOT,check=False,capture_output=True,text=True,timeout=120)
             self.assertEqual(result.returncode,2);self.assertIn('stage=publish category=already_exists',result.stderr);self.assertEqual(a.read_bytes(),before);self.assertNotIn(str(p),result.stderr)
             if sys.platform=='linux' and platform.machine()=='x86_64' and not hasattr(sys,'getandroidapilevel'):
-                probe=subprocess.run([sys.executable,'-B','-c',DENY_LINKS,sys.executable,'-B','-c','import os,sys; os.link(sys.argv[1],sys.argv[2])',str(a),str(p/'forbidden-link')],capture_output=True,text=True,timeout=30)
+                probe=subprocess.run([sys.executable,'-B','-c',DENY_LINKS,sys.executable,'-B','-c','import os,sys; os.link(sys.argv[1],sys.argv[2])',str(a),str(p/'forbidden-link')],check=False,capture_output=True,text=True,timeout=30)
                 self.assertNotEqual(probe.returncode,0);self.assertIn('PermissionError',probe.stderr)
                 restricted=p/'restricted.hookpack'
                 run(sys.executable,'-B','-c',DENY_LINKS,cli,'module','pack',manifest,provenance,dex,private,restricted)
@@ -93,8 +104,9 @@ class PackInterop(unittest.TestCase):
                 resources.write_text(json.dumps(value));run(cli,'module','pack',manifest,provenance,dex,private,p/f'bad-ui-{i}.hookpack','--ui-resources',resources,ok=False)
             ui.write_bytes(fixture_dex(b'Lcom/mikeyphw/hooklab/modules/probe/ProbeEntrypoint;'));run(cli,'module','pack',manifest,provenance,dex,private,p/'bad-role.hookpack','--ui-dex',ui,ok=False)
             print('MOD03_UI_PACK_INTEROP_PASS signed optional payloads and negative namespace/type/signature fixtures')
-            from mod02_hosted_packs import verify_artifacts, TEST, sha
-            from module_sources import ROSTER, manifest as module_manifest, settings_schema
+            from mod02_hosted_packs import TEST, sha, verify_artifacts
+            from module_sources import ROSTER, settings_schema
+            from module_sources import manifest as module_manifest
             from qualification import canonical
             ident={'source_sha':'c'*40,'source_tree':'d'*40,'run_id':123,'run_attempt':2}
             signed=p/'signed';personal=p/'personal';signed.mkdir();personal.mkdir();(signed/'publisher-test.der').write_bytes(public.read_bytes())
@@ -148,7 +160,7 @@ class PackInterop(unittest.TestCase):
             output=run('java','-cp',f'{classes}:{ROOT/"runtime/src/main/resources"}','Mod02HookTransactionChecks')
             self.assertIn('MOD02_HOOK_TRANSACTION_CHECKS_PASS',output);print(output.strip())
     def test_reviewed_source_projection_is_deterministic(self):
-        from module_sources import project, manifest, ROSTER
+        from module_sources import ROSTER, manifest, project
         roster=set()
         for module in ROSTER:
             a=project(module);self.assertEqual(a,project(module));self.assertIn('Entrypoint.java',a)

@@ -3,9 +3,10 @@
 Use real route IDs, fixture readback and actual app package identity. The frozen
 reference and approved admission ledger are never rewritten by this acquisition.
 """
-from qualification import require
 import uxm_contract as u
+from qualification import require
 from uxm_admission import native_step
+
 REVIEW_SHA='506ff6da74459925980577bce5bf92985b29e0eacbc524c1c6860a096b27a9aa'
 
 

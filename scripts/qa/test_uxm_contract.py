@@ -1,8 +1,12 @@
 """Negative source regressions for frozen UX-M design, semantic and raster gates."""
-import copy,json,tempfile,unittest,shutil
+import json
+import shutil
+import tempfile
+import unittest
 from pathlib import Path
+
 import uxm_contract as u
-import qualification as q
+
 
 class UxmContractTests(unittest.TestCase):
  def setUp(self):

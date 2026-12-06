@@ -1,15 +1,17 @@
 """Actual candidate UI and process-restoration evidence; not visual/device admission."""
 from __future__ import annotations
+
 import argparse
 import re
 import subprocess
 from pathlib import Path
+
 import native_smoke as n
 import uxm_calibration as c
 import uxm_full_calibration as full
 import uxm_m03_legacy as legacy
+from qualification import git, require
 from uxm_m01_baseline import apk_pair
-from qualification import require, git
 
 ACQUISITION='248a9a4167dc3e5b634e0c2102ce2f566d66b27e'
 TREE='4ea4ac70359cd50238076bc1ce024f17253fde63'
@@ -72,7 +74,7 @@ def capture(out):
     before=full.display_snapshot(out,ident,app,test)
     def acquire(method,output,filename,args=()):
         n.adb('shell','run-as',n.PKG,'rm','-f',full.BASE+output);n.clear_failure_checkpoint();test_id=c.TEST+method
-        p=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',test_id,*args,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=900)
+        p=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',test_id,*args,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],check=False,capture_output=True,text=True,timeout=900)
         try:
             require(p.returncode==0,'M03 candidate instrumentation transport failed');n.parse_instrumentation(p.stdout,test_id)
         except ValueError:
@@ -84,7 +86,7 @@ def capture(out):
             args=('-e','m03_module',module,'-e','m03_nonce',legacy.nonce(ident,module,i));name=f'stage-{module}-{i}.json'
             acquire('m03CandidateDraftStage','m03-candidate-stage.json',name,args);stage=c.obj(out/name)
             n.adb('shell','am','force-stop',n.PKG)
-            p=subprocess.run(['adb','-s',n.SERIAL,'shell','pidof',n.PKG],capture_output=True,text=True,timeout=20)
+            p=subprocess.run(['adb','-s',n.SERIAL,'shell','pidof',n.PKG],check=False,capture_output=True,text=True,timeout=20)
             require(p.returncode==1 and not p.stdout.strip() and not p.stderr.strip(),'M03 candidate process death unproven')
             acquire('m03CandidateDraftRestore','m03-candidate-restore.json',f'restore-{module}-{i}.json',(*args,'-e','m03_previous_pid',str(stage['pid']),'-e','m03_revision',stage['revision']))
     after=full.display_snapshot(out,ident,app,test);n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test)

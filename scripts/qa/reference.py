@@ -1,9 +1,14 @@
-#!/usr/bin/env python3
 """Frozen reference admission, deterministic browser geometry and PNG evidence."""
 from __future__ import annotations
-import argparse, hashlib, json, re, sys, xml.etree.ElementTree as ET
+
+import argparse
+import hashlib
+import json
+import re
+import sys
+import xml.etree.ElementTree as ET
+from datetime import UTC, datetime
 from pathlib import Path
-from datetime import datetime, timezone
 
 HISTORICAL_FILES={'hooklab_ux_revamp.html':'8df26c67823ad29bae220ff18ae86d685f5ad27ed87d94ba6bc607d6e0cb3a2d','hooklab_ux_revamp.svg':'59ca31cb43ed09fdd10de3739837f85c3ab522e85e32474831e8285021e578af'}
 
@@ -73,11 +78,12 @@ def is_transient_screenshot(error):
 
 def capture_case(browser, base, roster, c, screenshot_error):
     from io import BytesIO
+
     from PIL import Image
     context=browser.new_context(viewport=c['viewport'],device_scale_factor=1,locale='en-US',timezone_id='UTC',color_scheme='dark',reduced_motion='reduce')
     try:
         page=context.new_page(); errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-        page.clock.install(time=datetime(2026,11,23,21,42,tzinfo=timezone.utc));page.clock.pause_at(datetime(2026,11,23,21,42,1,tzinfo=timezone.utc));page.set_content((base/'hooklab_ux_retirement.html').read_text(encoding='utf-8'));page.evaluate('document.fonts.ready');page.evaluate(FIXTURE,c)
+        page.clock.install(time=datetime(2026,11,23,21,42,tzinfo=UTC));page.clock.pause_at(datetime(2026,11,23,21,42,1,tzinfo=UTC));page.set_content((base/'hooklab_ux_retirement.html').read_text(encoding='utf-8'));page.evaluate('document.fonts.ready');page.evaluate(FIXTURE,c)
         geometry=page.evaluate(GEOMETRY);require(not errors,'browser errors '+str(errors));require(geometry['viewport']==[390,844] and geometry['route']==c['route'] and geometry['theme']==c['theme'] and geometry['items'],'incorrect/empty reference state')
         if c['sheet']:require(geometry['dialog'] is not None,'sheet missing')
         verify_browser_case(roster,c['id'],geometry)
@@ -118,7 +124,7 @@ def capture_with_recovery(launch, base, roster, cases, out, screenshot_error):
 
 
 def capture(root,out,browser_path=None):
-    from playwright.sync_api import sync_playwright, Error
+    from playwright.sync_api import Error, sync_playwright
     base,cases=verify(root); roster=browser_roster(root); require(not out.exists(),'fresh reference output required');out.mkdir(parents=True)
     with sync_playwright() as pw:
         records,version=capture_with_recovery(lambda:pw.chromium.launch(headless=True,executable_path=browser_path),base,roster,cases,out,Error)

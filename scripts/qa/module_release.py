@@ -1,15 +1,29 @@
-#!/usr/bin/env python3
 """Qualified module distribution. Never invokes Gradle or generates a publisher key.
 The read-only verifier runs before the protected signing job and again in it.
 Publication is serialized: verified module assets first, signed index last.
 """
 from __future__ import annotations
-import argparse,base64,datetime as dt,hashlib,io,json,os,re,stat,subprocess,sys,tempfile,time,urllib.error,urllib.parse,urllib.request,zipfile
+
+import argparse
+import base64
+import io
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
 from pathlib import Path
+
 import qualification as q
 import tree_reuse as tr
-from module_sources import ROOT,ROSTER,manifest,project,settings_schema
 from mod02_hosted_packs import verify_artifacts
+from module_sources import ROOT, ROSTER, manifest, project, settings_schema
 
 MAX_PACK=9*1024*1024
 MAX_JSON=65536
@@ -102,7 +116,7 @@ def verified_run(api,rid,root,work,cli):
     qual=f'hooklab-qualification-{suffix}';raw=tr.archive(api,inv[qual]);qual_dir=work/'qualification';zip_members(raw,{'plan.json','receipt.json'},qual_dir)
     plan=q.strict_json((qual_dir/'plan.json').read_bytes());receipt=q.strict_json((qual_dir/'receipt.json').read_bytes())
     expected=q.plan(root,head,plan['requested_base'] or '',runinfo['event'],rid,attempt);require(expected==plan,'independent plan mismatch')
-    require(set(k for k,v in expected['gates'].items() if v['required'])==set(q.GATES)-{'functional'} and expected['adaptive_cases']==sorted(q.CASES),'full fresh qualification required')
+    require({k for k,v in expected['gates'].items() if v['required']}==set(q.GATES)-{'functional'} and expected['adaptive_cases']==sorted(q.CASES),'full fresh qualification required')
     jobs=tr.provider_jobs(expected,api.json(f'{prefix}/actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100'),rid,attempt,head)
     require(receipt==q.aggregate(expected,plan,jobs) and receipt['overall']=='PASS_TARGETED_HOSTED','qualification receipt mismatch')
     require((qual_dir/'receipt.json').stat().st_size<=MAX_JSON,'qualification exceeds signed metadata bound')

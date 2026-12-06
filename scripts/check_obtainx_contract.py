@@ -1,7 +1,7 @@
-#!/usr/bin/env python3
 """M7 source-only fail-closed review; hosted Android build is separate."""
-from pathlib import Path
 import xml.etree.ElementTree as ET
+from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[1]
 J=ROOT/'app/src/main/java/com/mikeyphw/hooklab/obtainx'
 

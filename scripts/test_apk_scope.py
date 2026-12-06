@@ -1,11 +1,20 @@
-#!/usr/bin/env python3
-"""APK ZIP regression checks for the current M8+WM01 libxposed scope."""
+"""APK ZIP regression checks for the current libxposed scope."""
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 
-from check_apk import EXPECTED_PROPS, EXPECTED_SCOPE, ENTRY, PREFIX, verify, REGISTRY_MEMBER, REGISTRY_PATH
+from check_apk import (
+    ENTRY,
+    EXPECTED_PROPS,
+    EXPECTED_SCOPE,
+    PREFIX,
+    REGISTRY_MEMBER,
+    REGISTRY_PATH,
+    verify,
+)
+
+DEFAULT_REGISTRY = REGISTRY_PATH.read_bytes()
 
 
 class ApkScopeContractTest(unittest.TestCase):
@@ -15,7 +24,7 @@ class ApkScopeContractTest(unittest.TestCase):
         self.apk = Path(self.directory.name) / "synthetic.apk"
 
     def packaged(self, *, scope=EXPECTED_SCOPE, entry=ENTRY, props=None,
-                 legacy=False, dex=True, duplicate_scope=False, registry=REGISTRY_PATH.read_bytes()):
+                 legacy=False, dex=True, duplicate_scope=False, registry=DEFAULT_REGISTRY):
         if props is None:
             props = EXPECTED_PROPS
         with zipfile.ZipFile(self.apk, "w", compression=zipfile.ZIP_DEFLATED) as z:

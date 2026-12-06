@@ -1,8 +1,13 @@
 """Pinned UX-M reference and monotonic, fail-closed route admission."""
 from __future__ import annotations
-import hashlib,math,re
+
+import hashlib
+import math
+import re
 from pathlib import Path
-from qualification import strict_json,require,clean_path
+
+from qualification import clean_path, require, strict_json
+
 ROOT=Path(__file__).resolve().parents[2]
 REL='design/hooklab/03_UXM/'
 PREDECESSOR_MANIFEST_SHA='728ed19b6583a50bff8f290436445eaa5845efeab27c38910513a7820b8ae858'
@@ -51,7 +56,7 @@ def validate(root=ROOT):
  require(d['schema']=='hooklab.uxm.platform-deltas.v1' and set(d)=={'schema','global_rules','approved_case_deltas','raster_limits'},'invalid platform delta ledger')
  for c in a['native_cases'].values():
   require(set(c)=={'fixture','steps','viewport','theme','environment','region_bounds','capture_root'} and c['fixture'] and c['steps'],'native journey missing')
-  from uxm_admission import native_step,FIXTURES
+  from uxm_admission import FIXTURES, native_step
   require(c['fixture'] in FIXTURES and type(c['steps']) is list,'invalid native fixture/steps')
   for step in c['steps']:native_step(step)
  raster={}

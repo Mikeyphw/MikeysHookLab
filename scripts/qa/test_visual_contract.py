@@ -1,7 +1,13 @@
 """Static visual contract tests: no Android, Gradle or third-party deps."""
-import copy,json,tempfile,unittest,shutil
+import copy
+import json
+import shutil
+import tempfile
+import unittest
 from pathlib import Path
+
 import visual
+
 ROOT=Path(__file__).resolve().parents[2]
 class VisualContractTest(unittest.TestCase):
     def setUp(self):self.contract=visual.validate_contract(ROOT)

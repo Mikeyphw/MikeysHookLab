@@ -1,11 +1,18 @@
-#!/usr/bin/env python3
 """Hosted-only D8 build, independent Java/Go verification and real ART test.
 Only public test key and signed test packs leave temporary build storage.
 """
+import argparse
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import zipfile
 from pathlib import Path
-import argparse,hashlib,json,os,re,subprocess,sys,tempfile,zipfile
-from qualification import canonical,require,git,strict_json
-from module_sources import ROOT,ROSTER,project,manifest,settings_schema
+
+from module_sources import ROOT, ROSTER, manifest, project, settings_schema
+from qualification import canonical, git, require, strict_json
 
 TEST='com.mikeyphw.hooklab.qa.Mod02PackArtTest#verifiedMigratedDex'
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -104,7 +111,14 @@ def build(out,personal,ui_fixture):
     (personal/'receipt.json').write_bytes(canonical({'schema':'hooklab.mod02.personal-inputs.v1',**ident,'status':'UNSIGNED_NOT_INSTALLABLE','files':{p.relative_to(personal).as_posix():sha(p) for p in sorted(personal.rglob('*')) if p.is_file()}})+b'\n')
     print('MOD02_HOSTED_SIGNED_TEST_PACKS_PASS')
 def art(out,evidence):
-    from native_smoke import guard,PKG,SERIAL,installed_digest,one,parse_instrumentation
+    from native_smoke import (
+        PKG,
+        SERIAL,
+        guard,
+        installed_digest,
+        one,
+        parse_instrumentation,
+    )
     ident=identity();receipt=verify(out,ident);guard()
     # Native smoke has already installed the exact manager and instrumentation APKs.
     installed_digest(PKG,sha(one('app/build/outputs/apk/debug/*.apk')));installed_digest(PKG+'.test',sha(one('app/build/outputs/apk/androidTest/debug/*.apk')))
