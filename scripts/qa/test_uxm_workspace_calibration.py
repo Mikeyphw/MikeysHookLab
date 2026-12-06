@@ -48,7 +48,10 @@ class WorkspaceSpec(unittest.TestCase):
     def test_f09_roster_unchanged(self):self.assertEqual(len(c.route.cases()),15)
     def test_workflow_requires_acquisition_and_independent_verification(self):
         native=(c.ROOT/'.github/workflows/hooklab-native-ui.yml').read_text();aggregate=(c.ROOT/'.github/workflows/android.yml').read_text()
-        for command in ('browser','native','performance','"$mode"'):
+        from uxm_candidate_campaign import stages
+        for mode in ('shared','standalone'):
+            self.assertEqual({argv[1] for name,argv in stages(Path('/tmp/campaign'),mode) if name.startswith('WORKSPACE_')},{'native','performance'})
+        for command in ('browser','"$mode"'):
             self.assertIn('uxm_workspace_calibration.py '+command,native)
         self.assertIn('uxm_workspace_calibration.py verify',aggregate);self.assertIn('uxm-workspace-calibration-receipt.json',aggregate)
         self.assertIn('uxm_route_calibration.py verify',aggregate)

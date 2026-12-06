@@ -1,12 +1,13 @@
 """F08 failure, viewport and restoration controls; no emulator or approval claims."""
 import io
-from contextlib import redirect_stderr, redirect_stdout, ExitStack
-from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
+
 import native_smoke as n
 import uxm_full_calibration as c
 
@@ -106,7 +107,11 @@ class FullInstrumentationTests(unittest.TestCase):
         text=next(source.rglob('UxmPlatformCalibrationTest.java')).read_text()
         original, workspace = text.split('private static boolean workspaceControl',1)
         guard='catch(Exception|AssertionError|LinkageError failure)'
-        self.assertEqual(original.count(guard),2)
+        self.assertEqual(original.count(guard),5)
+        for method in ("m03CandidatePerformance","m03CandidateDraftStage","m03CandidateDraftRestore"):
+            body=original.split("@Test public void "+method+"()",1)[1].split("@Test",1)[0]
+            self.assertEqual(body.count(guard),1)
+            self.assertIn('QaFailureEvidence.record(app(),"'+method+'",phase,failure)',body)
         legacy_workspace, candidate = workspace.split('@Test public void m02CandidatePerformance()',1)
         for method, body in [('workspacePerformance',legacy_workspace),('m02CandidatePerformance',candidate)]:
             with self.subTest(method=method):
@@ -227,7 +232,7 @@ class RestorationTests(unittest.TestCase):
     def test_exact_restoration_refuses_changed_orientation_and_insets(self):
         for restored in ({**INITIAL,'rotation':1},{**INITIAL,'insets_px':[0,90,0,64]}):
             with self.subTest(restored=restored),tempfile.TemporaryDirectory() as temp,redirect_stderr(io.StringIO()),redirect_stdout(io.StringIO()):
-                stack,events,state,adb,probe=self.restore_model(iter([restored]*8))
+                stack,_events,state,adb,probe=self.restore_model(iter([restored]*8))
                 with stack,self.assertRaisesRegex(ValueError,'Measured display restoration failed'):c.restore_display(SNAPSHOT,Path(temp),IDENT,APP,TEST)
                 report=c.read(Path(temp)/'restoration-state.json');self.assertEqual(report['observed_viewport'],restored);self.assertTrue(report['reset_attempted']);self.assertEqual(len(report['observations']),10);self.assertEqual(probe.call_count,10)
                 self.assertEqual([x.args for x in adb.call_args_list],[('shell','wm','size',ORIGINAL[1]),('shell','wm','size','reset'),('shell','wm','size',ORIGINAL[1])]);self.assertEqual(state,{'size':ORIGINAL,'rotation':FREE})
@@ -238,19 +243,19 @@ class RestorationTests(unittest.TestCase):
     def test_one_reset_then_exact_saved_geometry_and_policy(self):
         wrong={**INITIAL,'insets_px':[0,90,0,64]}
         with tempfile.TemporaryDirectory() as temp,redirect_stdout(io.StringIO()):
-            stack,events,state,adb,probe=self.restore_model(iter([wrong]*4+[INITIAL,INITIAL]))
+            stack,events,state,_adb,probe=self.restore_model(iter([wrong]*4+[INITIAL,INITIAL]))
             with stack:self.assertEqual(c.restore_display(SNAPSHOT,Path(temp),IDENT,APP,TEST),SNAPSHOT)
             self.assertEqual(probe.call_count,8);self.assertEqual(events,[('size',ORIGINAL[1]),('rotation',PORTRAIT),('rotation',FREE),('size','reset'),('rotation',PORTRAIT),('size',ORIGINAL[1]),('rotation',PORTRAIT),('rotation',FREE)]);self.assertEqual(state,{'size':ORIGINAL,'rotation':FREE})
     def test_reset_failure_still_restores_saved_override_and_rotation(self):
         wrong={**INITIAL,'insets_px':[0,90,0,64]}
         with tempfile.TemporaryDirectory() as temp,redirect_stderr(io.StringIO()),redirect_stdout(io.StringIO()):
-            stack,events,state,adb,probe=self.restore_model(iter([wrong]*4),fail_reset=True)
+            stack,_events,state,adb,_probe=self.restore_model(iter([wrong]*4),fail_reset=True)
             with stack,self.assertRaisesRegex(OSError,'reset failed'):c.restore_display(SNAPSHOT,Path(temp),IDENT,APP,TEST)
             self.assertEqual(adb.call_args_list[-1].args,('shell','wm','size',ORIGINAL[1]));self.assertEqual(state,{'size':ORIGINAL,'rotation':FREE});self.assertEqual(c.read(Path(temp)/'restoration-state.json')['failed_mutations'],['RESET_SIZE'])
     def test_physical_reset_witness_failure_preserves_saved_state(self):
         wrong={**INITIAL,'insets_px':[0,90,0,64]}
         with tempfile.TemporaryDirectory() as temp,redirect_stderr(io.StringIO()),redirect_stdout(io.StringIO()):
-            stack,events,state,adb,probe=self.restore_model(iter([wrong]*4))
+            stack,_events,state,_adb,probe=self.restore_model(iter([wrong]*4))
             original_probe=probe.side_effect
             def failure(*args,**kwargs):
                 if state['size'][1] is None:raise ValueError('physical witness refused')
@@ -287,7 +292,7 @@ class RestorationTests(unittest.TestCase):
                 out=Path(temp)/'native';st.enter_context(redirect_stderr(io.StringIO()));st.enter_context(redirect_stdout(io.StringIO()))
                 st.enter_context(patch.object(journey.u,'validate',return_value={'activation':{'native_cases':{'home':case}}}))
                 for name in ('guard','installed_digest'):st.enter_context(patch.object(n,name))
-                st.enter_context(patch.object(n,'expected_identity',return_value=IDENT));st.enter_context(patch.object(n,'one',side_effect=['app','test']));st.enter_context(patch.object(n,'digest',side_effect=[APP,TEST,'e'*64]));adb=st.enter_context(patch.object(n,'adb'))
+                st.enter_context(patch.object(n,'expected_identity',return_value=IDENT));st.enter_context(patch.object(n,'one',side_effect=['app','test']));st.enter_context(patch.object(n,'digest',side_effect=[APP,TEST,'e'*64]));st.enter_context(patch.object(n,'adb'))
                 st.enter_context(patch.object(journey,'instrument'));st.enter_context(patch.object(journey,'pull',side_effect=lambda name,path:path.write_text('{"source":"'+'a'*40+'"}')))
                 st.enter_context(patch('uxm_catalog_update_fixture.stage'))
                 st.enter_context(patch.object(journey,'stage_spec',side_effect=ValueError('primary journey failure')))
@@ -387,7 +392,7 @@ assert result.wasSuccessful() and result.testsRun == 33
 print('NATIVE_WITHOUT_PLAYWRIGHT_PASS', flush=True)
 """
         run = subprocess.run([sys.executable, '-B', '-c', script], cwd=Path(__file__).resolve().parent,
-                             capture_output=True, text=True, timeout=120)
+                             check=False, capture_output=True, text=True, timeout=120)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertIn('NATIVE_WITHOUT_PLAYWRIGHT_PASS', run.stdout)
 

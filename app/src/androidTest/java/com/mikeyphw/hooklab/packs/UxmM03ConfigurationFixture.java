@@ -28,7 +28,7 @@ public final class UxmM03ConfigurationFixture {
             attachInterface(null,DESCRIPTOR); // deliberately force the real generated client proxy
             java.util.HashMap<String,Object> safe=new java.util.HashMap<>();safe.put("safe_mode",true);groups.put("hooklab.packs.v1",safe);
         }
-        synchronized void remote(com.mikeyphw.hooklab.sdk.ModuleConfig.ProfileDocument<?,?> doc){java.util.HashMap<String,Object> map=new java.util.HashMap<>();map.put("current",doc.canonical());map.put("generation",doc.digest());groups.put(group,map);}
+        synchronized void remote(com.mikeyphw.hooklab.sdk.ModuleConfig.ProfileDocument<?,?> doc){groups.put(group,M03FixtureState.imported(doc));}
         synchronized int writes(){return writes;}
         synchronized int attempts(){return attempts;}
         synchronized void ignoreWrite(){ignoreWrite=true;}
@@ -85,7 +85,7 @@ public final class UxmM03ConfigurationFixture {
     private static View m03Ready(ActivityScenario<PackManagerActivity> scenario,int label,boolean spinner,View previous)throws Exception{
         var ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation();View stable=null;
         for(int i=0;i<100;i++){
-            ins.waitForIdleSync();AtomicReference<View> observed=new AtomicReference<>();scenario.onActivity(a->{View root=a.getWindow().getDecorView();View v=m03Find(root,label,spinner);if(root.hasWindowFocus()&&v!=null&&v.isAttachedToWindow()&&v.isEnabled()&&v!=previous)observed.set(v);});
+            ins.waitForIdleSync();AtomicReference<View> observed=new AtomicReference<>();scenario.onActivity(a->{View root=a.getWindow().getDecorView();View v=m03Find(root,label,spinner);if(root.hasWindowFocus()&&v!=null&&v.isAttachedToWindow()&&v.isShown()&&v.isEnabled()&&v!=previous)observed.set(v);});
             View ready=observed.get();if(ready!=null&&ready==stable){m03Frame(scenario);return ready;}stable=ready;android.os.SystemClock.sleep(100);
         }throw new AssertionError("Candidate configuration control not ready: "+label);
     }

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import re
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 
 import native_smoke as n
@@ -68,27 +69,76 @@ def binding(out,ident,env,app,test,before,after):
     require(all(re.fullmatch('[0-9a-f]{64}',x) for x in (app,test)),'M03 APK digest drift')
     return {'schema':'hooklab.uxm.m03-candidate-performance.v1','identity':ident,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'predecessor_binding_sha256':BINDING_SHA,'predecessor_archive_sha256':ARCHIVE_SHA,'file_sha256':{f:c.sha(out/f) for f in ('performance.json',*FILES)},'comparison':records(out,ident,original),'admission':False,'physical_framework_qualified':False}
 
+M03_PHASES = frozenset({'M03_SETUP','M03_FAILED_READBACK','M03_USE_LATEST','M03_LIFECYCLE','M03_WRITE','M03_STAGE','M03_RESTORE'} | {f'M03_{kind}_{i}' for kind in ('MEASURE','CONFLICT') for i in range(1,4)})
+
+
+def acquire_instrumentation(out,ident,app,test,method,output,filename,args=()):
+    test_id=c.TEST+method;rc=None;stdout='';reason='CHECKPOINT_CLEAR_FAILED'
+    try:
+        n.adb('shell','run-as',n.PKG,'rm','-f',full.BASE+output);n.clear_failure_checkpoint();reason='TRANSPORT_FAILED'
+        p=subprocess.run(['adb','-s',n.SERIAL,'shell','-T','am','instrument','-w','-r','-e','class',test_id,*args,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],check=False,capture_output=True,text=True,timeout=900)
+        rc=p.returncode;stdout=p.stdout
+        require(rc==0,'M03 candidate instrumentation transport failed');reason='TEST_FAILED';n.parse_instrumentation(stdout,test_id)
+        reason='OUTPUT_FAILED';(out/filename).write_bytes(full.pull(output))
+    except (ValueError,OSError,subprocess.SubprocessError) as failure:
+        if isinstance(failure,subprocess.TimeoutExpired):reason='TIMEOUT';stdout=failure.stdout or ''
+        elif isinstance(failure,OSError):reason='IO_FAILED'
+        if isinstance(stdout,bytes):stdout=stdout.decode('utf-8','replace')
+        codes=[]
+        for line in stdout.splitlines():
+            match=re.fullmatch(r'INSTRUMENTATION_(STATUS_CODE|CODE): (-?\d{1,3})',line.strip())
+            if match and len(codes)<32:codes.append([match[1],int(match[2])])
+        checkpoint=None if reason=='CHECKPOINT_CLEAR_FAILED' else n.failure_checkpoint(ident['source_sha'],test_id,M03_PHASES)
+        report={'identity':ident,'method':test_id,'app_apk_sha256':app,'test_apk_sha256':test,'returncode':rc,'status':'FAILED_NOT_ADMISSION','reason':reason,'status_codes':codes,'cause_checkpoint':checkpoint}
+        c.write(out/'failure.json',report)
+        print('UXM_M03_INSTRUMENTATION_FAILURE '+c.canonical(report).decode(),flush=True)
+        raise ValueError('M03 candidate instrumentation '+reason+' '+method) from None
+
+
+def exists(path):
+    p=subprocess.run(['adb','-s',n.SERIAL,'shell','-T','run-as',n.PKG,'test','-e',path],capture_output=True,check=False,timeout=20)
+    require(p.returncode in (0,1) and not p.stdout and not p.stderr,'M03 draft path unobservable')
+    return p.returncode==0
+
+
+@contextmanager
+def isolated_drafts(ident):
+    # This is exclusively the guarded disposable emulator's draft namespace.
+    # Never consume an existing recovery transaction or a real user's draft.
+    path='files/configuration-drafts'
+    backup='files/uxm-m03-candidate-saved-'+str(ident['run_id'])+'-'+str(ident['run_attempt'])
+    n.adb('shell','am','force-stop',n.PKG)
+    require(not exists(backup),'Existing M03 draft transaction refused')
+    saved=exists(path)
+    if saved:n.adb('shell','run-as',n.PKG,'mv',path,backup)
+    try:
+        require(not exists(path) and exists(backup)==saved,'M03 draft isolation drift')
+        yield
+    finally:
+        n.adb('shell','am','force-stop',n.PKG)
+        # Confirm rollback material before removing only the fixture's draft.
+        require(exists(backup)==saved,'M03 rollback material drift')
+        if exists(path):n.adb('shell','run-as',n.PKG,'rm','-rf',path)
+        if saved:n.adb('shell','run-as',n.PKG,'mv',backup,path)
+        require(exists(path)==saved and not exists(backup),'M03 draft restoration refused')
+
+
 def capture(out):
     n.guard();ident=n.expected_identity();env=n.environment();predecessor(c.ROOT);out.mkdir(parents=True,exist_ok=False)
     app,test=apk_pair();n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test)
     before=full.display_snapshot(out,ident,app,test)
-    def acquire(method,output,filename,args=()):
-        n.adb('shell','run-as',n.PKG,'rm','-f',full.BASE+output);n.clear_failure_checkpoint();test_id=c.TEST+method
-        p=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',test_id,*args,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],check=False,capture_output=True,text=True,timeout=900)
-        try:
-            require(p.returncode==0,'M03 candidate instrumentation transport failed');n.parse_instrumentation(p.stdout,test_id)
-        except ValueError:
-            c.write(out/'failure.json',{'identity':ident,'method':test_id,'returncode':p.returncode,'status':'FAILED_NOT_ADMISSION'});raise
-        (out/filename).write_bytes(full.pull(output))
-    acquire('m03CandidatePerformance','m03-candidate-performance.json','performance.json')
-    for module in MODULES:
-        for i in range(1,4):
-            args=('-e','m03_module',module,'-e','m03_nonce',legacy.nonce(ident,module,i));name=f'stage-{module}-{i}.json'
-            acquire('m03CandidateDraftStage','m03-candidate-stage.json',name,args);stage=c.obj(out/name)
-            n.adb('shell','am','force-stop',n.PKG)
-            p=subprocess.run(['adb','-s',n.SERIAL,'shell','pidof',n.PKG],check=False,capture_output=True,text=True,timeout=20)
-            require(p.returncode==1 and not p.stdout.strip() and not p.stderr.strip(),'M03 candidate process death unproven')
-            acquire('m03CandidateDraftRestore','m03-candidate-restore.json',f'restore-{module}-{i}.json',(*args,'-e','m03_previous_pid',str(stage['pid']),'-e','m03_revision',stage['revision']))
+    with isolated_drafts(ident):
+        def acquire(method,output,filename,args=()):
+            acquire_instrumentation(out,ident,app,test,method,output,filename,args)
+        acquire('m03CandidatePerformance','m03-candidate-performance.json','performance.json')
+        for module in MODULES:
+            for i in range(1,4):
+                args=('-e','m03_module',module,'-e','m03_nonce',legacy.nonce(ident,module,i));name=f'stage-{module}-{i}.json'
+                acquire('m03CandidateDraftStage','m03-candidate-stage.json',name,args);stage=c.obj(out/name)
+                n.adb('shell','am','force-stop',n.PKG)
+                p=subprocess.run(['adb','-s',n.SERIAL,'shell','pidof',n.PKG],check=False,capture_output=True,text=True,timeout=20)
+                require(p.returncode==1 and not p.stdout.strip() and not p.stderr.strip(),'M03 candidate process death unproven')
+                acquire('m03CandidateDraftRestore','m03-candidate-restore.json',f'restore-{module}-{i}.json',(*args,'-e','m03_previous_pid',str(stage['pid']),'-e','m03_revision',stage['revision']))
     after=full.display_snapshot(out,ident,app,test);n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test)
     c.write(out/'binding.json',binding(out,ident,env,app,test,before,after))
 

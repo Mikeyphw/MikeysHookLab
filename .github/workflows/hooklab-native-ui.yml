@@ -136,13 +136,7 @@ jobs:
             && python3 -B scripts/qa/uxm_full_calibration.py native --out "$RUNNER_TEMP/hooklab-uxm-calibration/full-native"
             && python3 -B scripts/qa/uxm_route_calibration.py native --out "$RUNNER_TEMP/hooklab-uxm-calibration/route-native" --layouts "$RUNNER_TEMP/hooklab-uxm-calibration/route-layouts" --reference "$RUNNER_TEMP/hooklab-uxm-calibration/f07-browser" --browser "$RUNNER_TEMP/hooklab-uxm-calibration/route-browser"
             && (if [ "${{ inputs.shared_apks }}" != "true" ]; then
-            python3 -B scripts/qa/uxm_m01_baseline.py capture --out "$RUNNER_TEMP/hooklab-uxm-m01-candidate-performance"
-            && python3 -B scripts/qa/uxm_m02_candidate.py capture --out "$RUNNER_TEMP/hooklab-uxm-m02-candidate-performance"
-            && python3 -B scripts/qa/uxm_m03_candidate.py capture --out "$RUNNER_TEMP/hooklab-uxm-m03-candidate-performance"
-            && python3 -B scripts/qa/uxm_m04_candidate.py capture --out "$RUNNER_TEMP/hooklab-uxm-m04-candidate-performance"
-            && python3 -B scripts/qa/uxm_m05_candidate.py capture --out "$RUNNER_TEMP/hooklab-uxm-m05-candidate-performance"
-            && python3 -B scripts/qa/uxm_workspace_calibration.py performance --out "$RUNNER_TEMP/hooklab-uxm-calibration/workspace-performance"
-            && python3 -B scripts/qa/uxm_workspace_calibration.py native --out "$RUNNER_TEMP/hooklab-uxm-calibration/workspace-native" --browser "$RUNNER_TEMP/hooklab-uxm-calibration/workspace-browser"; fi)
+            python3 -B scripts/qa/uxm_candidate_campaign.py --mode standalone --root "$RUNNER_TEMP"; fi)
             && python3 -B scripts/qa/mod02_hosted_packs.py art --out "$RUNNER_TEMP/mod02-packs" --evidence "$RUNNER_TEMP/mod02-art.json"
             && python3 -B scripts/qa/mod03_visual.py capture --out "$RUNNER_TEMP/mod03-visual" --fixture "$RUNNER_TEMP/mod03-private-fixture"
       - uses: actions/upload-artifact@v7.0.2
@@ -152,8 +146,15 @@ jobs:
           path: ${{ runner.temp }}/mod03-visual/receipt.json
           if-no-files-found: warn
           retention-days: 14
+      - uses: actions/upload-artifact@v7.0.2
+        if: always() && !inputs.shared_apks
+        with:
+          name: hooklab-uxm-candidate-campaign-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hooklab-uxm-candidate-campaign.json
+          if-no-files-found: warn
+          retention-days: 14
       - name: Verify M04 candidate timing caps (standalone)
-        if: ${{ !inputs.shared_apks }}
+        if: ${{ always() && !cancelled() && !inputs.shared_apks }}
         run: python3 -B scripts/qa/uxm_m04_candidate.py verify --out "$RUNNER_TEMP/hooklab-uxm-m04-candidate-performance" --baseline "$RUNNER_TEMP/hooklab-native-smoke"
       - uses: actions/upload-artifact@v7.0.2
         if: always() && !inputs.shared_apks
@@ -163,7 +164,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Verify M05 candidate timing caps (standalone)
-        if: ${{ !inputs.shared_apks }}
+        if: ${{ always() && !cancelled() && !inputs.shared_apks }}
         run: python3 -B scripts/qa/uxm_m05_candidate.py verify --out "$RUNNER_TEMP/hooklab-uxm-m05-candidate-performance" --baseline "$RUNNER_TEMP/hooklab-native-smoke"
       - uses: actions/upload-artifact@v7.0.2
         if: always() && !inputs.shared_apks
@@ -173,7 +174,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Verify M03 candidate timing caps (standalone)
-        if: ${{ !inputs.shared_apks }}
+        if: ${{ always() && !cancelled() && !inputs.shared_apks }}
         run: python3 -B scripts/qa/uxm_m03_candidate.py verify --out "$RUNNER_TEMP/hooklab-uxm-m03-candidate-performance" --baseline "$RUNNER_TEMP/hooklab-native-smoke"
       - uses: actions/upload-artifact@v7.0.2
         if: always() && !inputs.shared_apks
@@ -183,7 +184,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Verify M02 candidate timing caps (standalone)
-        if: ${{ !inputs.shared_apks }}
+        if: ${{ always() && !cancelled() && !inputs.shared_apks }}
         run: python3 -B scripts/qa/uxm_m02_candidate.py verify --out "$RUNNER_TEMP/hooklab-uxm-m02-candidate-performance" --baseline "$RUNNER_TEMP/hooklab-native-smoke"
       - uses: actions/upload-artifact@v7.0.2
         if: always() && !inputs.shared_apks
@@ -193,7 +194,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Verify M01 candidate timings against prospective caps (not admission)
-        if: ${{ !inputs.shared_apks }}
+        if: ${{ always() && !cancelled() && !inputs.shared_apks }}
         run: python3 -B scripts/qa/uxm_m01_baseline.py verify --out "$RUNNER_TEMP/hooklab-uxm-m01-candidate-performance" --baseline "$RUNNER_TEMP/hooklab-native-smoke"
       - uses: actions/upload-artifact@v7.0.2
         if: always() && !inputs.shared_apks
@@ -361,14 +362,16 @@ jobs:
           emulator-options: -no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
           script: >-
             python3 -B scripts/qa/uxm_workspace_calibration.py prepare
-            && python3 -B scripts/qa/uxm_m01_baseline.py capture --out "$RUNNER_TEMP/hooklab-uxm-m01-candidate-performance"
-            && python3 -B scripts/qa/uxm_m02_candidate.py capture --out "$RUNNER_TEMP/hooklab-uxm-m02-candidate-performance"
-            && python3 -B scripts/qa/uxm_m03_candidate.py capture --out "$RUNNER_TEMP/hooklab-uxm-m03-candidate-performance"
-            && python3 -B scripts/qa/uxm_m04_candidate.py capture --out "$RUNNER_TEMP/hooklab-uxm-m04-candidate-performance"
-            && python3 -B scripts/qa/uxm_m05_candidate.py capture --out "$RUNNER_TEMP/hooklab-uxm-m05-candidate-performance"
-            && python3 -B scripts/qa/uxm_workspace_calibration.py native --out "$RUNNER_TEMP/hooklab-uxm-workspace/workspace-native" --browser "$RUNNER_TEMP/hooklab-uxm-workspace/workspace-browser"
-            && python3 -B scripts/qa/uxm_workspace_calibration.py performance --out "$RUNNER_TEMP/hooklab-uxm-workspace/workspace-performance"
+            && python3 -B scripts/qa/uxm_candidate_campaign.py --mode shared --root "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: hooklab-uxm-candidate-campaign-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hooklab-uxm-candidate-campaign.json
+          if-no-files-found: warn
+          retention-days: 14
       - name: Verify M04 candidate timing caps (shared)
+        if: ${{ always() && !cancelled() }}
         run: python3 -B scripts/qa/uxm_m04_candidate.py verify --out "$RUNNER_TEMP/hooklab-uxm-m04-candidate-performance"
       - uses: actions/upload-artifact@v7.0.2
         if: always()
@@ -378,6 +381,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Verify M05 candidate timing caps (shared)
+        if: ${{ always() && !cancelled() }}
         run: python3 -B scripts/qa/uxm_m05_candidate.py verify --out "$RUNNER_TEMP/hooklab-uxm-m05-candidate-performance"
       - uses: actions/upload-artifact@v7.0.2
         if: always()
@@ -387,6 +391,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Verify M03 candidate timing caps (shared)
+        if: ${{ always() && !cancelled() }}
         run: python3 -B scripts/qa/uxm_m03_candidate.py verify --out "$RUNNER_TEMP/hooklab-uxm-m03-candidate-performance"
       - uses: actions/upload-artifact@v7.0.2
         if: always()
@@ -396,6 +401,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Verify M02 candidate timing caps (shared)
+        if: ${{ always() && !cancelled() }}
         run: python3 -B scripts/qa/uxm_m02_candidate.py verify --out "$RUNNER_TEMP/hooklab-uxm-m02-candidate-performance"
       - uses: actions/upload-artifact@v7.0.2
         if: always()
@@ -405,6 +411,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Verify exact M01 candidate timing inputs
+        if: ${{ always() && !cancelled() }}
         run: python3 -B scripts/qa/uxm_m01_baseline.py verify --out "$RUNNER_TEMP/hooklab-uxm-m01-candidate-performance"
       - uses: actions/upload-artifact@v7.0.2
         if: always()

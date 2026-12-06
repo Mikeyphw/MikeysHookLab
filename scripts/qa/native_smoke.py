@@ -1,10 +1,20 @@
-#!/usr/bin/env python3
 """Source-bound baseline on a disposable hosted Android API36 emulator only."""
 from __future__ import annotations
-import argparse, hashlib, json, os, re, subprocess, sys, time
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
 from pathlib import Path
+
 PKG='com.mikeyphw.hooklab'; SERIAL='emulator-5554'
-from visual_routes import NAV as ROUTES, DISCONNECTED, THEME
+from visual_routes import DISCONNECTED, THEME
+from visual_routes import NAV as ROUTES
+
 TEST='com.mikeyphw.hooklab.qa.NativeBaselineTest#realActivityOfflineNavigation'
 FIXTURE='com.mikeyphw.hooklab.qa.DiagnosticFixtureTest#importedFixtureProjectionAndFilter'
 FRAMEWORK_TEST='com.mikeyphw.hooklab.ui.FrameworkFixtureTest#connectedCommandsStaleCallbackAndClock'
@@ -43,14 +53,14 @@ def guard(api=36):
 
 def install_apk(apk):
     # adb may emit its install-mode heading before the final Success line.
-    result=subprocess.run(['adb','-s',SERIAL,'install','--no-incremental','-t',str(apk)],capture_output=True,text=True,timeout=180)
+    result=subprocess.run(['adb','-s',SERIAL,'install','--no-incremental','-t',str(apk)],check=False,capture_output=True,text=True,timeout=180)
     require(result.returncode==0,'APK installation command failed rc='+str(result.returncode))
     output=result.stdout.strip().splitlines()
     require(not result.stderr.strip() and output in (['Success'],['Performing Streamed Install','Success'],['Performing Push Install','Success']),'APK installation did not report unambiguous success')
 
 def installed_path(package):
     require(package in OWNED_PACKAGES,'unexpected package identity')
-    result=subprocess.run(['adb','-s',SERIAL,'shell','-T','pm','path','--user','0',package],capture_output=True,text=True,timeout=30)
+    result=subprocess.run(['adb','-s',SERIAL,'shell','-T','pm','path','--user','0',package],check=False,capture_output=True,text=True,timeout=30)
     require(result.returncode==0 and not result.stderr.strip(),'installed package path query failed '+package)
     path=result.stdout.strip()
     require(re.fullmatch(r'package:/data/app/(?:~~[A-Za-z0-9_+=-]+/)?'+re.escape(package)+r'-[A-Za-z0-9_+=-]+/base\.apk',path) is not None,'unexpected installed APK path or splits '+package)
@@ -62,9 +72,9 @@ def installed_digest(package, expected):
     require(re.fullmatch('[a-f0-9]{64}',expected) is not None,'invalid expected APK digest')
     path=installed_path(package)
     def checksum(prefix):
-        return subprocess.run(['adb','-s',SERIAL,'shell','-T',*prefix,'sha256sum',path],capture_output=True,text=True,timeout=90)
+        return subprocess.run(['adb','-s',SERIAL,'shell','-T',*prefix,'sha256sum',path],check=False,capture_output=True,text=True,timeout=90)
     result=checksum([]);method='shell'
-    if result.returncode!=0 and re.search(r'permission denied|operation not permitted',result.stderr+'\n'+result.stdout,re.I):
+    if result.returncode!=0 and re.search(r'permission denied|operation not permitted',result.stderr+'\n'+result.stdout,re.IGNORECASE):
         # Debug/test APK owner may read its own installed APK when shell cannot.
         # No root, no chmod, and never retry a successfully computed mismatch.
         result=checksum(['run-as',package]);method='run-as'
@@ -89,7 +99,7 @@ def verify(out,expected):
     for k in ('app_apk_sha256','android_test_apk_sha256','debug_certificate_sha256','installed_apk_sha256','installed_test_apk_sha256'):
         require(re.fullmatch('[a-f0-9]{64}',receipt.get(k,'')),'invalid identity '+k)
     validate_receipt_files(out,receipt)
-    from visual import metrics,strict_regression,native_controls
+    from visual import native_controls, strict_regression
     tolerances={'bounds_dp':2,'font_sp':1,'rgb_delta':0,'native_ssim_min':.99,'native_changed_pixel_max':.01}
     repeat={}
     for name in ROUTES:
@@ -122,7 +132,7 @@ def validate_geometry(g,route,root=None):
 def validate_receipt_files(out,receipt,root=None):
     from release_isolation import verify as verify_release
     expected_files={'receipt.json','fixture.json','framework-fixture.json','release-isolation.json','environment.json'}|{n+s for n in ROUTES for s in ('.png','.json','-repeat.png','-repeat.json')}
-    require(set(p.name for p in out.iterdir())==expected_files and all(p.is_file() and not p.is_symlink() for p in out.iterdir()),'unexpected native evidence files')
+    require({p.name for p in out.iterdir()}==expected_files and all(p.is_file() and not p.is_symlink() for p in out.iterdir()),'unexpected native evidence files')
     for name,expected in [('fixture',FIXTURE_EVIDENCE),('framework-fixture',FRAMEWORK_EVIDENCE)]:
         p=out/(name+'.json');require(p.stat().st_size<=4096 and json.loads(p.read_text())==expected and receipt.get(name.replace('-','_')+'_sha256')==digest(p),'fixture evidence mismatch '+name)
     require(re.fullmatch('[a-f0-9]{64}',receipt.get('probe_target_apk_sha256','')) and receipt['probe_target_apk_sha256']==receipt.get('installed_probe_target_apk_sha256'),'owned probe target APK drift')
@@ -149,7 +159,7 @@ def parse_instrumentation(output,test_id):
 
 # SDK metadata is read-only. Do not invoke a second emulator process while the
 # hosted runner owns the live AVD (F02 failed with emulator -version exit 127).
-SDK_REVISION=re.compile(r'[0-9]+(?:\.[0-9]+){0,3}(?:[- ](?:rc|beta|alpha|preview)[- ]?[0-9]+)?',re.I)
+SDK_REVISION=re.compile(r'[0-9]+(?:\.[0-9]+){0,3}(?:[- ](?:rc|beta|alpha|preview)[- ]?[0-9]+)?',re.IGNORECASE)
 SDK_PACKAGES={'emulator_version':'emulator','platform_tools_revision':'platform-tools','system_image_revision':'system-images/android-36/google_apis/x86_64'}
 
 def sdk_revision(sdk,package):
@@ -247,7 +257,7 @@ def failure_details(output,test_id,ordinal,completed,rc,reason,roster=None):
 
 FAILURE_CHECKS=frozenset(('TouchTargetSizeCheck','TextContrastCheck','DuplicateSpeakableTextCheck','SpeakableTextPresentCheck','RedundantDescriptionCheck','EditableContentDescCheck','ClickableSpanCheck','ImageContrastCheck','TraversalOrderCheck','AccessibilityViewCheckException'))
 FAILURE_CAUSE_CLASS=re.compile(r'(?:java\.lang|androidx\.test\.espresso(?:\.[a-z]+)*|com\.google\.android\.apps\.common\.testing\.accessibility\.framework(?:\.[a-z]+)*)\.[A-Za-z0-9_$]+')
-FAILURE_CAUSE_FRAME=re.compile(r'com\.mikeyphw\.hooklab\.(?:(?:qa|ui)\.[A-Za-z0-9_$]+|packs\.ChatGptProfileFixture)\.[A-Za-z0-9_$]+\([A-Za-z0-9_]+\.java:[1-9][0-9]{0,4}\)')
+FAILURE_CAUSE_FRAME=re.compile(r'com\.mikeyphw\.hooklab\.(?:(?:qa|ui)\.[A-Za-z0-9_$]+|packs\.(?:ChatGptProfileFixture|UxmM03ConfigurationFixture(?:\$[A-Za-z0-9_$]+)?))\.[A-Za-z0-9_$]+\([A-Za-z0-9_]+\.java:[1-9][0-9]{0,4}\)')
 def clear_failure_checkpoint():
     adb('shell','run-as',PKG,'rm','-f','files/uxr04-adaptive/failure-detail.json','files/uxr04-adaptive/failure-detail.tmp')
 def failure_checkpoint(source,test_id,phases):
@@ -266,7 +276,7 @@ def run_instrumentation(out,ident,test_id,completed,roster=None):
     ordinal=len(completed)+1;reason='TRANSPORT_FAILED';output='';rc=None
     try:
         if test_id==FRAMEWORK_TEST:clear_failure_checkpoint()
-        result=subprocess.run(['adb','-s',SERIAL,'shell','am','instrument','-w','-r','-e','class',test_id,PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=480 if test_id==TEST else 240)
+        result=subprocess.run(['adb','-s',SERIAL,'shell','am','instrument','-w','-r','-e','class',test_id,PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],check=False,capture_output=True,text=True,timeout=480 if test_id==TEST else 240)
         rc=result.returncode;output=result.stdout
         require(rc==0,'instrumentation child failed '+test_id)
         reason='TEST_FAILED';parse_instrumentation(output,test_id)
@@ -287,7 +297,7 @@ def run_instrumentation(out,ident,test_id,completed,roster=None):
 
 def compare_native_repeats(out,ident,completed,records,repeat_records):
     from PIL import Image
-    from visual import strict_regression,native_controls,metrics,compare_controls
+    from visual import compare_controls, metrics, native_controls, strict_regression
     repeat={};failures=[];repeat_details={};tolerances={'bounds_dp':2,'font_sp':1,'rgb_delta':0,'native_ssim_min':.99,'native_changed_pixel_max':.01}
     for name in ROUTES:
         try:
@@ -311,7 +321,7 @@ def run(out,probe_dir):
     ident=expected_identity();require(not out.exists(),'fresh output required');out.mkdir(parents=True);(out/'receipt.json').write_text(json.dumps({**ident,'status':'IN_PROGRESS','completed_tests':[]}));guard()
     configured_renderer=configure_renderer()
     for name in OWNED_PACKAGES:
-        res=subprocess.run(['adb','-s',SERIAL,'shell','pm','path',name],capture_output=True,text=True,timeout=20);require(not res.stdout.strip(),'preexisting app refused')
+        res=subprocess.run(['adb','-s',SERIAL,'shell','pm','path',name],check=False,capture_output=True,text=True,timeout=20);require(not res.stdout.strip(),'preexisting app refused')
     app=one('app/build/outputs/apk/debug/*.apk');test=one('app/build/outputs/apk/androidTest/debug/*.apk')
     cert=subprocess.check_output([str(Path(os.environ['ANDROID_HOME'])/'build-tools/36.0.0/apksigner'),'verify','--print-certs',str(app)],text=True,timeout=30)
     m=re.search(r'Signer #1 certificate SHA-256 digest: ([0-9a-fA-F]{64})',cert);require(m is not None,'debug signer unavailable')

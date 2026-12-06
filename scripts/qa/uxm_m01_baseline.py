@@ -104,6 +104,12 @@ def capture(out):
     # Print only the fixed numeric phases, even when the unchanged budget gate fails.
     split = search_diagnostics(full.pull('m01-search-phases.json'), records(out, ident), ident)
     print('UXM_M01_SEARCH_PHASES ' + json.dumps({'source': ident['source_sha'], 'unit': 'nanoseconds', 'samples': split}, sort_keys=True), flush=True)
+    # Diagnostic only. Keep every end-to-end sample and every existing hard cap.
+    # IME readiness includes platform/observer costs, not a measured app-only duration.
+    print('UXM_M01_SEARCH_BUDGET_REVIEW ' + json.dumps({'source':ident['source_sha'],
+          'acceptance_unchanged':True,'unit':'nanoseconds',
+          'samples':[{'end_to_end':sum(row.values()),'ime_ready':row['ime_ready'],
+                      'remainder_not_app_only':sum(row.values())-row['ime_ready']} for row in split]},sort_keys=True),flush=True)
     c.write(out / 'binding.json', binding(out, ident, env, app, test, before, after))
 
 

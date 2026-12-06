@@ -98,14 +98,21 @@ class M01Baseline(unittest.TestCase):
         workflow = (c.ROOT / '.github/workflows/hooklab-native-ui.yml').read_text()
         for job in ('baseline', 'workspace'):
             section = re.split(r'(?m)^  [a-z][a-z_]*:\s*$', workflow.split(f'\n  {job}:\n', 1)[1], maxsplit=1)[0]
-            captures = list(re.finditer(r'uxm_m0([1-5])_\w+\.py capture', section))
+            mode = "standalone" if job == "baseline" else "shared"
+            from uxm_candidate_campaign import stages
+            planned = stages(Path("/tmp/campaign"), mode)
+            captures = list(re.finditer(r"uxm_candidate_campaign\.py --mode " + mode, section))
             verifiers = list(re.finditer(r'uxm_m0([1-5])_\w+\.py verify', section))
-            self.assertEqual(sorted(x.group(1) for x in captures), list('12345'))
+            self.assertEqual(len(captures), 1)
+            self.assertEqual([name for name, _ in planned[:5]], ['M01','M02','M03','M04','M05'])
+            self.assertEqual([argv[0] for _, argv in planned[:5]], ['uxm_m01_baseline.py']+[f'uxm_m0{i}_candidate.py' for i in range(2,6)])
+            self.assertTrue(all(argv[1]=='capture' for _, argv in planned[:5]))
             self.assertEqual(sorted(x.group(1) for x in verifiers), list('12345'))
             self.assertLess(captures[-1].end(), verifiers[0].start())
             self.assertEqual(verifiers[-1].group(1), '1')
             for check in verifiers:
                 step = section[section.rfind('\n      - ', 0, check.start()):].split('\n      - ', 2)[1]
+                self.assertIn('always() && !cancelled()', step)
                 self.assertNotIn('continue-on-error', step)
                 self.assertNotIn('|| true', step)
 
@@ -132,11 +139,12 @@ class M01Baseline(unittest.TestCase):
 
     def test_workflow_reuses_apks_and_verifies_both_execution_paths(self):
         source=(c.ROOT/'.github/workflows/hooklab-native-ui.yml').read_text()
-        self.assertEqual(source.count('uxm_m01_baseline.py capture'),2)
+        self.assertEqual(source.count('uxm_candidate_campaign.py --mode '),2)
         self.assertEqual(source.count('uxm_m01_baseline.py verify'),3)
         self.assertIn('needs: [baseline, workspace]',source)
         self.assertIn('hooklab-uxm-m01-candidate-performance-${{ github.run_id }}-${{ github.run_attempt }}',source)
-        self.assertLess(source.index('uxm_m01_baseline.py capture',source.index('  workspace:')),source.index('uxm_workspace_calibration.py native',source.index('  workspace:')))
+        from uxm_candidate_campaign import stages
+        self.assertEqual([name for name,_ in stages(Path('/tmp/campaign'),'shared')],['M01','M02','M03','M04','M05','WORKSPACE_NATIVE','WORKSPACE_PERFORMANCE'])
 
     def test_failure_checkpoint_roster_and_exact_instrumentation(self):
         import subprocess
