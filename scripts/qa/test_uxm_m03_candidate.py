@@ -30,6 +30,9 @@ class CandidateM03Tests(unittest.TestCase):
         row={**common,'unit':'nanoseconds','scope':'candidate-m03-synthetic-service','samples':samples,**{k:True for k in ('real_activity','synthetic_framework_only','independent_fixture_server_readback','cancel_no_write','installed_state_unchanged','appearance_unchanged')}}
         with tempfile.TemporaryDirectory() as tmp:
             folder=Path(tmp);c.write(folder/'performance.json',row)
+            def progress(samples):
+                c.write(folder/'progress.json',{'schema':'hooklab.m03.progress.v1','source':ident['source_sha'],'status':'DIAGNOSTIC_NOT_ADMISSION','rows':[{'trial':i,'operation':op,'elapsed_ns':samples[op][i-1],'components_ns':[0,0,0,samples[op][i-1]]} for i in range(1,8) for op in m.PROGRESS_OPS]})
+            progress(samples)
             for j,module in enumerate(m.MODULES):
                 for i in range(1,8):
                     pid=100+j*20+i*2;value={**common,'module':module,'nonce':legacy.nonce(ident,module,i),'editing':'quiet','document_sha256':legacy.reference_digest(module),'revision':f'{pid:032x}'}
@@ -44,8 +47,8 @@ class CandidateM03Tests(unittest.TestCase):
                 c.write(folder/'performance.json',{**row,key:bad})
                 with self.subTest(field=key),self.assertRaises(ValueError):m.records(folder,ident,original)
             c.write(folder/'performance.json',row)
-            op=m.OPS[0];cap=result[op]['cap_ns'];c.write(folder/'performance.json',{**row,'samples':{**samples,op:[1]*6+[2*cap+1]}});self.assertFalse(m.records(folder,ident,original)[op]['pass'])
-            c.write(folder/'performance.json',row)
+            op=m.OPS[0];cap=result[op]['cap_ns'];bad_samples={**samples,op:[1]*6+[2*cap+1]};c.write(folder/'performance.json',{**row,'samples':bad_samples});progress(bad_samples);self.assertFalse(m.records(folder,ident,original)[op]['pass'])
+            c.write(folder/'performance.json',row);progress(samples)
             display=copy.deepcopy(original['display_before']);display['viewport']['source']=ident['source_sha'];env=original['environment'];app='b'*64;test='c'*64
             binding=m.binding(folder,ident,env,app,test,display,display);c.write(folder/'binding.json',binding);self.assertEqual(m.verify(folder,ident,app,test),binding)
             c.write(folder/'binding.json',{**binding,'admission':True})

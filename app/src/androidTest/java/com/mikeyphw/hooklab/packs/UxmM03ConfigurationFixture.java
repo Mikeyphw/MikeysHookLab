@@ -9,7 +9,7 @@ import com.mikeyphw.hooklab.qa.TransitionActions;
 import com.mikeyphw.hooklab.qa.TransitionReadiness;
 import com.mikeyphw.hooklab.sdk.ChatGptConfig;
 import com.mikeyphw.hooklab.sdk.ModuleConfig;
-import java.util.concurrent.atomic.AtomicReference;
+import com.mikeyphw.hooklab.qa.M03FrameWitness;
 import java.util.Map;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -69,10 +69,7 @@ public final class UxmM03ConfigurationFixture {
         }
     }
     private static void m03Frame(ActivityScenario<PackManagerActivity> scenario)throws Exception{
-        var ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation();ins.waitForIdleSync();
-        java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
-        scenario.onActivity(a->{View root=a.getWindow().getDecorView();assertTrue(root.isAttachedToWindow()&&root.hasWindowFocus()&&root.isHardwareAccelerated());assertTrue(root.getViewTreeObserver().isAlive());root.getViewTreeObserver().registerFrameCommitCallback(done::countDown);root.invalidate();root.postInvalidateOnAnimation();});
-        assertTrue("Candidate editor frame missing",done.await(10,java.util.concurrent.TimeUnit.SECONDS));ins.waitForIdleSync();
+        m03Ready(scenario,R.string.uxm03_manage_profiles,false,null);
     }
     private static org.hamcrest.Matcher<View> m03Button(int label){return org.hamcrest.Matchers.allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(Button.class),androidx.test.espresso.matcher.ViewMatchers.withText(label));}
     private static org.hamcrest.Matcher<View> m03Spinner(int label){return org.hamcrest.Matchers.allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(android.widget.Spinner.class),androidx.test.espresso.matcher.ViewMatchers.withContentDescription(label));}
@@ -82,18 +79,67 @@ public final class UxmM03ConfigurationFixture {
         TransitionActions.popupChoice(option);
     }
     private static void m03Selected(int label,String expected){androidx.test.espresso.Espresso.onView(m03Spinner(label)).check((v,err)->{if(err!=null)throw err;assertEquals(expected,((android.widget.Spinner)v).getSelectedItem());});}
-    private static void m03Dialog(int button){m03Dialog(button,0,com.mikeyphw.hooklab.qa.TransitionReadiness.Operation.M03_DIALOG);}
-    private static void m03Dialog(int button,int title,com.mikeyphw.hooklab.qa.TransitionReadiness.Operation operation){
-        var match=m03Button(button);
-        org.hamcrest.Matcher<View> expected=title==0?null:androidx.test.espresso.matcher.ViewMatchers.hasDescendant(androidx.test.espresso.matcher.ViewMatchers.withText(title));
-        com.mikeyphw.hooklab.qa.TransitionActions.clickReady(match,androidx.test.espresso.matcher.RootMatchers.isDialog(),expected,operation);
+    private static View m03Dialog(int button,int title){return m03Dialog(button,title,TransitionReadiness.Operation.M03_DIALOG);}
+    private static View m03Dialog(int button,int title,TransitionReadiness.Operation operation){
+        return m03Dialog(button,title,operation,null,false);
+    }
+    private static View m03Dialog(int button,int title,TransitionReadiness.Operation operation,View previousRoot,boolean same){
+        var captured=new java.util.concurrent.atomic.AtomicReference<View>();
+        var expected=dialogPurpose(title,previousRoot,same,captured);
+        long start=android.os.SystemClock.elapsedRealtimeNanos();
+        try{TransitionActions.clickReady(m03Button(button),androidx.test.espresso.matcher.RootMatchers.isDialog(),expected,operation);return captured.get();}
+        finally{mark("dialog",start);}
+    }
+    private static org.hamcrest.Matcher<View> dialogPurpose(int title,View previous,boolean same,java.util.concurrent.atomic.AtomicReference<View> captured){
+        return new org.hamcrest.TypeSafeMatcher<View>(){
+            @Override public void describeTo(org.hamcrest.Description d){d.appendText("expected dialog purpose and generation");}
+            @Override protected boolean matchesSafely(View root){
+                if(previous!=null&&((root==previous)!=same))return false;
+                if(!androidx.test.espresso.matcher.ViewMatchers.hasDescendant(androidx.test.espresso.matcher.ViewMatchers.withText(title)).matches(root))return false;
+                captured.set(root);return true;
+            }
+        };
+    }
+    private static View reviewTitle(int title){
+        var captured=new java.util.concurrent.atomic.AtomicReference<View>();
+        TransitionActions.awaitReady(androidx.test.espresso.matcher.ViewMatchers.withText(title),androidx.test.espresso.matcher.RootMatchers.isDialog(),dialogPurpose(title,null,false,captured),TransitionReadiness.Operation.M03_DIALOG,false);
+        return captured.get();
     }
     private static void latestReview(boolean adopt){
-        m03Dialog(R.string.uxm03_reload_latest,R.string.uxm03_conflict,com.mikeyphw.hooklab.qa.TransitionReadiness.Operation.M03_CONFLICT_RELOAD);
-        m03Dialog(R.string.uxm03_use_latest,R.string.uxm03_latest,com.mikeyphw.hooklab.qa.TransitionReadiness.Operation.M03_LATEST_USE);
-        m03Dialog(adopt?android.R.string.ok:android.R.string.cancel,R.string.uxm03_use_latest,adopt?com.mikeyphw.hooklab.qa.TransitionReadiness.Operation.M03_USE_CONFIRM:com.mikeyphw.hooklab.qa.TransitionReadiness.Operation.M03_USE_CANCEL);
+        View conflict=m03Dialog(R.string.uxm03_reload_latest,R.string.uxm03_conflict,TransitionReadiness.Operation.M03_CONFLICT_RELOAD);
+        View latest=m03Dialog(R.string.uxm03_use_latest,R.string.uxm03_latest,TransitionReadiness.Operation.M03_LATEST_USE,conflict,false);
+        m03Dialog(adopt?android.R.string.ok:android.R.string.cancel,R.string.uxm03_use_latest,adopt?TransitionReadiness.Operation.M03_USE_CONFIRM:TransitionReadiness.Operation.M03_USE_CANCEL,latest,false);
     }
-    private static long m03Sample(java.util.Map<String,org.json.JSONArray> samples,String key,long start){long elapsed=android.os.SystemClock.elapsedRealtimeNanos()-start;assertTrue(elapsed>0);samples.computeIfAbsent(key,k->new org.json.JSONArray()).put(elapsed);return elapsed;}
+    private record Mark(String kind,long start,long end){}
+    private static final class Progress {
+        final JSONArray rows=new JSONArray();final java.util.List<Mark> marks=new java.util.ArrayList<>();
+        int trial;String phase="M03_SETUP";
+    }
+    private static final ThreadLocal<Progress> progress=new ThreadLocal<>();
+    public static void beginProgress(){progress.set(new Progress());}
+    public static void endProgress(){progress.remove();}
+    public static void trial(int trial){Progress p=progress.get();if(p!=null){p.trial=trial;p.marks.clear();p.phase="M03_MEASURE_"+trial;}}
+    public static String currentPhase(String fallback){Progress p=progress.get();return p==null||p.trial==0?fallback:p.phase;}
+    private static void operation(String key){Progress p=progress.get();if(p!=null&&p.trial>0)p.phase="M03_"+p.trial+"_"+key.replace('-','_').toUpperCase(java.util.Locale.ROOT);}
+    private static void mark(String kind,long start){Progress p=progress.get();if(p!=null&&p.trial>0)p.marks.add(new Mark(kind,start,android.os.SystemClock.elapsedRealtimeNanos()));}
+    private static long m03Sample(java.util.Map<String,org.json.JSONArray> samples,String key,long start)throws Exception{
+        long end=android.os.SystemClock.elapsedRealtimeNanos(),elapsed=end-start;assertTrue(elapsed>0);
+        samples.computeIfAbsent(key,k->new JSONArray()).put(elapsed);
+        Progress p=progress.get();if(p!=null&&p.trial>0){
+            long frame=0,dialog=0,popup=0;
+            for(Mark m:p.marks)if(m.start()>=start&&m.end()<=end){long duration=m.end()-m.start();switch(m.kind()){case "frame"->frame+=duration;case "dialog"->dialog+=duration;case "popup"->popup+=duration;default->throw new AssertionError("Unknown timing component");}}
+            long remainder=elapsed-frame-dialog-popup;assertTrue(remainder>=0);
+            p.rows.put(new JSONObject().put("trial",p.trial).put("operation",key).put("elapsed_ns",elapsed).put("components_ns",new JSONArray().put(frame).put(dialog).put(popup).put(remainder)));
+            FileOutput.write(context(),new JSONObject().put("schema","hooklab.m03.progress.v1").put("source",context().getString(R.string.hooklab_build_source)).put("status","DIAGNOSTIC_NOT_ADMISSION").put("rows",p.rows));
+        }return elapsed;
+    }
+    private static final class FileOutput {
+        static void write(android.content.Context context,JSONObject value)throws java.io.IOException{
+            java.nio.file.Path dir=context.getFilesDir().toPath().resolve("uxm-calibration");java.nio.file.Files.createDirectories(dir);
+            java.nio.file.Path tmp=dir.resolve("m03-progress.tmp");java.nio.file.Files.write(tmp,value.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            java.nio.file.Files.move(tmp,dir.resolve("m03-progress.json"),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
     private static View m03Find(View view,int label,boolean spinner){
         if(spinner&&view instanceof android.widget.Spinner&&view.getResources().getText(label).toString().contentEquals(view.getContentDescription()==null?"":view.getContentDescription()))return view;
         if(!spinner&&view instanceof Button&&view.getResources().getText(label).toString().contentEquals(((Button)view).getText()))return view;
@@ -101,11 +147,9 @@ public final class UxmM03ConfigurationFixture {
         return null;
     }
     private static View m03Ready(ActivityScenario<PackManagerActivity> scenario,int label,boolean spinner,View previous)throws Exception{
-        var ins=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation();View stable=null;
-        for(int i=0;i<100;i++){
-            ins.waitForIdleSync();AtomicReference<View> observed=new AtomicReference<>();scenario.onActivity(a->{View root=a.getWindow().getDecorView();View v=m03Find(root,label,spinner);if(root.hasWindowFocus()&&v!=null&&v.isAttachedToWindow()&&v.isShown()&&v.isEnabled()&&v!=previous)observed.set(v);});
-            View ready=observed.get();if(ready!=null&&ready==stable){m03Frame(scenario);return ready;}stable=ready;android.os.SystemClock.sleep(100);
-        }throw new AssertionError("Candidate configuration control not ready: "+label);
+        long start=android.os.SystemClock.elapsedRealtimeNanos();
+        try{return M03FrameWitness.await(scenario,root->{View v=m03Find(root,label,spinner);return v==previous?null:v;});}
+        finally{mark("frame",start);}
     }
 
     private static android.content.Context context(){return androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().getTargetContext();}
@@ -119,49 +163,65 @@ public final class UxmM03ConfigurationFixture {
         public void close(){if(app.currentService()==service)app.onServiceDied(service);assertNull(app.currentService());}
     }
     private static void tap(int label){m03Tap(label);}
-    private static void dialogControl(String name){TransitionActions.scrollClickReady(org.hamcrest.Matchers.allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(Button.class),androidx.test.espresso.matcher.ViewMatchers.withText(name),androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility(androidx.test.espresso.matcher.ViewMatchers.Visibility.VISIBLE)),androidx.test.espresso.matcher.RootMatchers.isDialog(),null,TransitionReadiness.Operation.M03_CONTROL);}
-    private static void manage(){m03Tap(R.string.uxm03_manage_profiles);}
-    private static void create(ActivityScenario<PackManagerActivity> s)throws Exception{manage();androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withHint(R.string.mod03_profile_hint)).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(androidx.test.espresso.action.ViewActions.scrollTo(),androidx.test.espresso.action.ViewActions.replaceText("quiet"),androidx.test.espresso.action.ViewActions.closeSoftKeyboard());dialogControl(context().getString(R.string.mod03_new_profile));m03Frame(s);m03Selected(R.string.mod03_edit_profile,"quiet");}
-    private static void activate(ActivityScenario<PackManagerActivity> s)throws Exception{manage();dialogControl(context().getString(R.string.uxm03_activate_profile,"quiet"));m03Dialog(android.R.string.ok);m03Frame(s);}
+    private static View dialogControl(String name){
+        var captured=new java.util.concurrent.atomic.AtomicReference<View>();
+        long start=android.os.SystemClock.elapsedRealtimeNanos();
+        try{TransitionActions.scrollClickReady(org.hamcrest.Matchers.allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(Button.class),androidx.test.espresso.matcher.ViewMatchers.withText(name),androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility(androidx.test.espresso.matcher.ViewMatchers.Visibility.VISIBLE)),androidx.test.espresso.matcher.RootMatchers.isDialog(),dialogPurpose(R.string.uxm03_manage_profiles,null,false,captured),TransitionReadiness.Operation.M03_CONTROL);return captured.get();}
+        finally{mark("dialog",start);}
+    }
+    private static void manage(){long start=android.os.SystemClock.elapsedRealtimeNanos();try{m03Tap(R.string.uxm03_manage_profiles);}finally{mark("dialog",start);}}
+    private static void create(ActivityScenario<PackManagerActivity> s)throws Exception{
+        manage();var root=androidx.test.espresso.matcher.RootMatchers.isDialog();
+        var captured=new java.util.concurrent.atomic.AtomicReference<View>();
+        var field=org.hamcrest.Matchers.allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(android.widget.EditText.class),androidx.test.espresso.matcher.ViewMatchers.withHint(R.string.mod03_profile_hint));
+        View input=TransitionActions.awaitReady(field,root,dialogPurpose(R.string.uxm03_manage_profiles,null,false,captured),TransitionReadiness.Operation.M03_CONTROL,true);
+        androidx.test.espresso.Espresso.onView(org.hamcrest.Matchers.allOf(field,org.hamcrest.Matchers.sameInstance(input))).inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.sameInstance(captured.get()))).perform(androidx.test.espresso.action.ViewActions.replaceText("quiet"),androidx.test.espresso.action.ViewActions.closeSoftKeyboard());
+        dialogControl(context().getString(R.string.mod03_new_profile));m03Frame(s);m03Selected(R.string.mod03_edit_profile,"quiet");
+    }
+    private static void activate(ActivityScenario<PackManagerActivity> s)throws Exception{manage();View management=dialogControl(context().getString(R.string.uxm03_activate_profile,"quiet"));m03Dialog(android.R.string.ok,R.string.uxm03_manage_profiles,TransitionReadiness.Operation.M03_DIALOG,management,true);m03Frame(s);}
     private static void override(ActivityScenario<PackManagerActivity> s,String module,String name)throws Exception{
         manage();int label=R.string.mod03_chatgpt_app_override;
         var dialog=androidx.test.espresso.matcher.RootMatchers.isDialog();
         var title=androidx.test.espresso.matcher.ViewMatchers.hasDescendant(androidx.test.espresso.matcher.ViewMatchers.withText(R.string.uxm03_manage_profiles));
-        View spinner=TransitionActions.scrollClickReady(m03Spinner(label),dialog,title,TransitionReadiness.Operation.M03_CONTROL);
-        TransitionActions.popupChoice(name);
+        long spinnerStart=android.os.SystemClock.elapsedRealtimeNanos();
+        View spinner=TransitionActions.scrollClickReady(m03Spinner(label),dialog,title,TransitionReadiness.Operation.M03_CONTROL);mark("dialog",spinnerStart);
+        long popupStart=android.os.SystemClock.elapsedRealtimeNanos();
+        try{TransitionActions.popupChoice(name);}finally{mark("popup",popupStart);}
         // The accepted override must not replace its management window/spinner.
         var chosen=new org.hamcrest.TypeSafeMatcher<View>(){
             @Override public void describeTo(org.hamcrest.Description d){d.appendText("same management spinner with accepted selection");}
             @Override protected boolean matchesSafely(View v){return v==spinner&&v instanceof android.widget.Spinner&&name.equals(((android.widget.Spinner)v).getSelectedItem());}
         };
-        TransitionActions.clickReady(m03Button(android.R.string.ok),dialog,org.hamcrest.Matchers.allOf(title,androidx.test.espresso.matcher.ViewMatchers.hasDescendant(chosen)),TransitionReadiness.Operation.M03_DIALOG);
+        long confirmStart=android.os.SystemClock.elapsedRealtimeNanos();
+        try{TransitionActions.clickReady(m03Button(android.R.string.ok),dialog,org.hamcrest.Matchers.allOf(title,androidx.test.espresso.matcher.ViewMatchers.hasDescendant(chosen)),TransitionReadiness.Operation.M03_DIALOG);}finally{mark("dialog",confirmStart);}
         m03Frame(s);
     }
-    private static void remove(ActivityScenario<PackManagerActivity> s)throws Exception{manage();dialogControl(context().getString(R.string.uxm03_remove_named,"quiet"));m03Dialog(android.R.string.ok);m03Dialog(android.R.string.ok);m03Frame(s);m03Selected(R.string.mod03_edit_profile,"default");}
+    private static void remove(ActivityScenario<PackManagerActivity> s)throws Exception{manage();View management=dialogControl(context().getString(R.string.uxm03_remove_named,"quiet"));View confirm=m03Dialog(android.R.string.ok,R.string.mod03_remove_profile,TransitionReadiness.Operation.M03_DIALOG,management,false);m03Dialog(android.R.string.ok,R.string.uxm03_manage_profiles,TransitionReadiness.Operation.M03_DIALOG,management,false);assertNotSame(management,confirm);m03Frame(s);m03Selected(R.string.mod03_edit_profile,"default");}
     private static void assertDraft(String module,ModuleConfig.ProfileDocument<?,?> expected)throws Exception{var d=store().read(module);assertNotNull(d);assertEquals(expected.canonical(),d.document.canonical());}
     private static void open(ActivityScenario<PackManagerActivity> s)throws Exception{m03Ready(s,R.string.uxm03_manage_profiles,false,null);}
     public static void measure(String module,Map<String,JSONArray> samples)throws Exception{
         assertNull(store().read(module));try(Connection c=new Connection(module);ActivityScenario<PackManagerActivity> s=ActivityScenario.launch(PackManagerActivity.moduleIntent(context(),module))){
             open(s);ModuleConfig.ProfileDocument<?,?> original=base(module),created=ChatGptConfig.defaults().put("quiet",ChatGptConfig.defaultsOptions());
-            long management=android.os.SystemClock.elapsedRealtimeNanos(),start=management;create(s);assertDraft(module,created);m03Sample(samples,module+"-profile-create",start);
-            start=android.os.SystemClock.elapsedRealtimeNanos();activate(s);assertDraft(module,created.choose("quiet"));m03Sample(samples,module+"-profile-activate",start);
-            start=android.os.SystemClock.elapsedRealtimeNanos();override(s,module,"quiet");assertDraft(module,created.choose("quiet").override("quiet"));m03Sample(samples,module+"-override-set",start);
-            start=android.os.SystemClock.elapsedRealtimeNanos();override(s,module,context().getString(R.string.mod03_inherit_profile));assertDraft(module,created.choose("quiet"));m03Sample(samples,module+"-override-inherit",start);
-            start=android.os.SystemClock.elapsedRealtimeNanos();remove(s);assertDraft(module,original);m03Sample(samples,module+"-profile-remove",start);m03Sample(samples,module+"-profile-management",management);assertEquals(0,c.fixture.writes());
-            create(s);activate(s);s.recreate();open(s);m03Selected(R.string.mod03_edit_profile,"quiet");assertDraft(module,created.choose("quiet"));tap(R.string.uxm03_review);m03Dialog(android.R.string.cancel);assertEquals(0,c.fixture.writes());assertDraft(module,created.choose("quiet"));
-            View old=m03Ready(s,R.string.uxm03_manage_profiles,false,null);start=android.os.SystemClock.elapsedRealtimeNanos();tap(R.string.uxm03_review);androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText(R.string.mod03_config_review)).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()));m03Sample(samples,module+"-review-dispatch",start);m03Dialog(R.string.uxm03_confirm_save);
+            long management=android.os.SystemClock.elapsedRealtimeNanos(),start=management;operation("profile-create");create(s);assertDraft(module,created);m03Sample(samples,module+"-profile-create",start);
+            start=android.os.SystemClock.elapsedRealtimeNanos();operation("profile-activate");activate(s);assertDraft(module,created.choose("quiet"));m03Sample(samples,module+"-profile-activate",start);
+            start=android.os.SystemClock.elapsedRealtimeNanos();operation("override-set");override(s,module,"quiet");assertDraft(module,created.choose("quiet").override("quiet"));m03Sample(samples,module+"-override-set",start);
+            start=android.os.SystemClock.elapsedRealtimeNanos();operation("override-inherit");override(s,module,context().getString(R.string.mod03_inherit_profile));assertDraft(module,created.choose("quiet"));m03Sample(samples,module+"-override-inherit",start);
+            start=android.os.SystemClock.elapsedRealtimeNanos();operation("profile-remove");remove(s);assertDraft(module,original);m03Sample(samples,module+"-profile-remove",start);assertEquals(0,c.fixture.writes());operation("profile-management");m03Sample(samples,module+"-profile-management",management);
+            operation("review-setup");create(s);activate(s);s.recreate();open(s);m03Selected(R.string.mod03_edit_profile,"quiet");assertDraft(module,created.choose("quiet"));tap(R.string.uxm03_review);m03Dialog(android.R.string.cancel,R.string.mod03_config_review);assertEquals(0,c.fixture.writes());assertDraft(module,created.choose("quiet"));
+            View old=m03Ready(s,R.string.uxm03_manage_profiles,false,null);start=android.os.SystemClock.elapsedRealtimeNanos();operation("review-dispatch");tap(R.string.uxm03_review);View review=reviewTitle(R.string.mod03_config_review);mark("dialog",start);m03Sample(samples,module+"-review-dispatch",start);operation("configuration-review-and-save");m03Dialog(R.string.uxm03_confirm_save,R.string.mod03_config_review,TransitionReadiness.Operation.M03_DIALOG,review,true);
             for(int i=0;i<100&&(!c.fixture.matches(created.choose("quiet"))||store().read(module)!=null);i++)android.os.SystemClock.sleep(100);
             assertTrue(c.fixture.matches(created.choose("quiet")));assertEquals(original.canonical(),c.fixture.state().get("previous"));assertEquals(1,c.fixture.writes());assertNull(store().read(module));m03Ready(s,R.string.uxm03_manage_profiles,false,old);m03Selected(R.string.mod03_edit_profile,"quiet");m03Sample(samples,module+"-configuration-review-and-save",start);
         }
     }
     public static void conflict(String module,Map<String,JSONArray> samples)throws Exception{
         for(boolean keep:new boolean[]{true,false}){
+            operation(keep?"configuration-conflict-resolution-keep":"configuration-conflict-resolution-reload");
             assertNull(store().read(module));try(Connection c=new Connection(module)){
                 ConfigurationSession session=new ConfigurationSession(store(),module);session.stage(null,new FrameworkPackRemote(c.app).configuration(module).observation(),edit(module),"quiet");c.fixture.remote(remote(module));
                 try(ActivityScenario<PackManagerActivity> s=ActivityScenario.launch(PackManagerActivity.moduleIntent(context(),module))){
-                    m03Ready(s,R.string.uxm03_reload_latest,false,null);long start=android.os.SystemClock.elapsedRealtimeNanos();tap(R.string.uxm03_reload_latest);m03Dialog(keep?R.string.uxm03_keep_draft:R.string.uxm03_reload_latest);
-                    if(keep){m03Ready(s,R.string.uxm03_review,false,null);assertFalse(session.read().conflicts(remote(module),null));}else{androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withText(R.string.uxm03_latest)).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()));m03Dialog(android.R.string.ok);m03Ready(s,R.string.uxm03_reload_latest,false,null);assertTrue(session.read().conflicts(remote(module),null));}
-                    assertDraft(module,edit(module));assertEquals(0,c.fixture.writes());m03Sample(samples,module+"-configuration-conflict-resolution-"+(keep?"keep":"reload"),start);tap(R.string.uxm03_discard);m03Dialog(android.R.string.ok);open(s);assertNull(session.read());
+                    m03Ready(s,R.string.uxm03_reload_latest,false,null);long start=android.os.SystemClock.elapsedRealtimeNanos();tap(R.string.uxm03_reload_latest);View conflictRoot=m03Dialog(keep?R.string.uxm03_keep_draft:R.string.uxm03_reload_latest,R.string.uxm03_conflict);
+                    if(keep){m03Ready(s,R.string.uxm03_review,false,null);assertFalse(session.read().conflicts(remote(module),null));}else{m03Dialog(android.R.string.ok,R.string.uxm03_latest,TransitionReadiness.Operation.M03_DIALOG,conflictRoot,false);m03Ready(s,R.string.uxm03_reload_latest,false,null);assertTrue(session.read().conflicts(remote(module),null));}
+                    assertDraft(module,edit(module));assertEquals(0,c.fixture.writes());m03Sample(samples,module+"-configuration-conflict-resolution-"+(keep?"keep":"reload"),start);tap(R.string.uxm03_discard);m03Dialog(android.R.string.ok,R.string.uxm03_discard);open(s);assertNull(session.read());
                 }
             }
         }
@@ -180,7 +240,7 @@ public final class UxmM03ConfigurationFixture {
             try(ActivityScenario<PackManagerActivity> s=ActivityScenario.launch(PackManagerActivity.moduleIntent(context(),module))){
                 open(s);create(s);activate(s);var expected=session.read();assertNotNull(expected);assertTrue(expected.dirty());
                 workspaceTab(0,R.string.mod03_overview);
-                m03Frame(s);assertDraft(module,expected.document);
+                M03FrameWitness.await(s,root->{View selected=root.findViewWithTag("uxm02:tab:0");return selected!=null&&selected.isSelected()?root.findViewWithTag("uxm02:heading:0"):null;});assertDraft(module,expected.document);
                 workspaceTab(1,R.string.mod03_configure);
                 open(s);m03Selected(R.string.mod03_edit_profile,"quiet");assertDraft(module,expected.document);
                 c.app.onServiceDied(c.service);s.recreate();
@@ -188,11 +248,11 @@ public final class UxmM03ConfigurationFixture {
                 androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
                 assertDraft(module,expected.document);assertEquals(0,c.fixture.attempts());
                 c.app.onServiceBind(c.service);open(s);m03Selected(R.string.mod03_edit_profile,"quiet");assertDraft(module,expected.document);
-                tap(R.string.uxm03_review);m03Dialog(R.string.uxm03_confirm_save);open(s);
+                tap(R.string.uxm03_review);m03Dialog(R.string.uxm03_confirm_save,R.string.mod03_config_review);open(s);
                 assertNull(session.read());assertTrue(c.fixture.matches(expected.document));assertEquals(1,c.fixture.writes());
-                m03Tap(R.string.mod03_config_reset);m03Dialog(android.R.string.cancel);assertDraft(module,base(module));assertEquals(1,c.fixture.writes());
-                tap(R.string.uxm03_discard);m03Dialog(android.R.string.ok);open(s);assertNull(session.read());
-                m03Tap(R.string.mod03_config_undo);m03Dialog(R.string.uxm03_confirm_save);open(s);
+                m03Tap(R.string.mod03_config_reset);m03Dialog(android.R.string.cancel,R.string.mod03_config_review);assertDraft(module,base(module));assertEquals(1,c.fixture.writes());
+                tap(R.string.uxm03_discard);m03Dialog(android.R.string.ok,R.string.uxm03_discard);open(s);assertNull(session.read());
+                m03Tap(R.string.mod03_config_undo);m03Dialog(R.string.uxm03_confirm_save,R.string.mod03_config_review);open(s);
                 assertTrue(c.fixture.matches(base(module)));assertNull(session.read());assertEquals(2,c.fixture.writes());
                 // A rejected non-content SAF result cannot replace the current document or send a write.
                 s.onActivity(a->a.onActivityResult(104,android.app.Activity.RESULT_OK,new android.content.Intent().setData(android.net.Uri.parse("file:///not-a-permitted-config.json"))));
@@ -217,11 +277,11 @@ public final class UxmM03ConfigurationFixture {
         assertNull(store().read(module));try(Connection c=new Connection(module)){
             ConfigurationSession session=new ConfigurationSession(store(),module);session.stage(null,new FrameworkPackRemote(c.app).configuration(module).observation(),edit(module),"quiet");c.fixture.ignoreWrite();
             try(ActivityScenario<PackManagerActivity> s=ActivityScenario.launch(PackManagerActivity.moduleIntent(context(),module))){
-                open(s);tap(R.string.uxm03_review);m03Dialog(R.string.uxm03_confirm_save);m03Ready(s,R.string.uxm03_reload_latest,false,null);
+                open(s);tap(R.string.uxm03_review);m03Dialog(R.string.uxm03_confirm_save,R.string.mod03_config_review);m03Ready(s,R.string.uxm03_reload_latest,false,null);
                 assertTrue(session.read().pending());assertEquals(1,c.fixture.attempts());assertEquals(0,c.fixture.writes());assertDraft(module,edit(module));
                 s.recreate();m03Ready(s,R.string.uxm03_reload_latest,false,null);assertEquals(1,c.fixture.attempts());assertTrue(session.read().pending());
-                tap(R.string.uxm03_reload_latest);m03Dialog(R.string.uxm03_keep_draft);m03Ready(s,R.string.uxm03_review,false,null);assertFalse(session.read().pending());assertEquals(1,c.fixture.attempts());
-                tap(R.string.uxm03_discard);m03Dialog(android.R.string.ok);open(s);assertNull(session.read());assertEquals(0,c.fixture.writes());
+                tap(R.string.uxm03_reload_latest);m03Dialog(R.string.uxm03_keep_draft,R.string.uxm03_pending);m03Ready(s,R.string.uxm03_review,false,null);assertFalse(session.read().pending());assertEquals(1,c.fixture.attempts());
+                tap(R.string.uxm03_discard);m03Dialog(android.R.string.ok,R.string.uxm03_discard);open(s);assertNull(session.read());assertEquals(0,c.fixture.writes());
             }
         }
     }
@@ -229,6 +289,6 @@ public final class UxmM03ConfigurationFixture {
         assertNull(store().read(module));try(Connection c=new Connection(module)){var session=new ConfigurationSession(store(),module);var d=session.stage(null,new FrameworkPackRemote(c.app).configuration(module).observation(),edit(module),"quiet");try(ActivityScenario<PackManagerActivity> s=ActivityScenario.launch(PackManagerActivity.moduleIntent(context(),module))){open(s);m03Selected(R.string.mod03_edit_profile,"quiet");assertDraft(module,edit(module));assertEquals(0,c.fixture.writes());return new JSONObject().put("module",module).put("nonce",nonce).put("document_sha256",d.document.digest()).put("editing",d.editing).put("pid",android.os.Process.myPid()).put("revision",d.revision);}}
     }
     public static JSONObject restore(String module,String nonce,int previousPid,String revision)throws Exception{
-        assertNotEquals(previousPid,android.os.Process.myPid());try(Connection c=new Connection(module)){long start=android.os.SystemClock.elapsedRealtimeNanos();try(ActivityScenario<PackManagerActivity> s=ActivityScenario.launch(PackManagerActivity.moduleIntent(context(),module))){open(s);m03Selected(R.string.mod03_edit_profile,"quiet");var d=store().read(module);assertNotNull(d);assertEquals(revision,d.revision);assertDraft(module,edit(module));assertEquals(0,c.fixture.writes());long elapsed=android.os.SystemClock.elapsedRealtimeNanos()-start;tap(R.string.uxm03_discard);m03Dialog(android.R.string.ok);open(s);assertNull(store().read(module));return new JSONObject().put("module",module).put("nonce",nonce).put("document_sha256",d.document.digest()).put("editing",d.editing).put("previous_pid",previousPid).put("restored_pid",android.os.Process.myPid()).put("revision",d.revision).put("nanoseconds",elapsed);}}
+        assertNotEquals(previousPid,android.os.Process.myPid());try(Connection c=new Connection(module)){long start=android.os.SystemClock.elapsedRealtimeNanos();try(ActivityScenario<PackManagerActivity> s=ActivityScenario.launch(PackManagerActivity.moduleIntent(context(),module))){open(s);m03Selected(R.string.mod03_edit_profile,"quiet");var d=store().read(module);assertNotNull(d);assertEquals(revision,d.revision);assertDraft(module,edit(module));assertEquals(0,c.fixture.writes());long elapsed=android.os.SystemClock.elapsedRealtimeNanos()-start;tap(R.string.uxm03_discard);m03Dialog(android.R.string.ok,R.string.uxm03_discard);open(s);assertNull(store().read(module));return new JSONObject().put("module",module).put("nonce",nonce).put("document_sha256",d.document.digest()).put("editing",d.editing).put("previous_pid",previousPid).put("restored_pid",android.os.Process.myPid()).put("revision",d.revision).put("nanoseconds",elapsed);}}
     }
 }

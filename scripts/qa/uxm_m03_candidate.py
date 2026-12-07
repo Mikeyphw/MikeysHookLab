@@ -41,7 +41,7 @@ def records(out,ident,original):
     require(set(row)=={'source','unit','scope','before_state_sha256','after_state_sha256','samples',*flags},'M03 candidate fields drift')
     require(row['source']==ident['source_sha'] and row['unit']=='nanoseconds' and row['scope']=='candidate-m03-synthetic-service' and all(row[k] is True for k in flags) and row['before_state_sha256']==row['after_state_sha256'] and re.fullmatch('[0-9a-f]{64}',row['before_state_sha256']),'M03 candidate identity/state drift')
     require(set(row['samples'])==set(OPS)|set(CONFLICT_OPS),'M03 candidate operation roster drift')
-    samples=dict(row['samples']);pids=[];revisions=[]
+    samples=dict(row['samples']);progress_records(c.read(out/'progress.json'),ident['source_sha'],samples);pids=[];revisions=[]
     for module in MODULES:
         timings=[]
         for i in range(1,policy.TRIALS+1):
@@ -69,29 +69,68 @@ def binding(out,ident,env,app,test,before,after):
     require(before==after and set(before)=={'size','rotation_state','viewport'} and full.valid_rotation_state(before['rotation_state']),'M03 display restoration drift')
     v=before['viewport'];require(set(v)=={'source','hardware_accelerated','density','screen_px','insets_px','rotation'} and v['source']==ident['source_sha'] and v['hardware_accelerated'] is True and v['density']==2 and v['rotation']==0 and v['screen_px']==[env['width_px'],env['height_px']] and full.natural_size(v['screen_px'],v['rotation'])==(before['size'][1] or before['size'][0]),'M03 display witness drift')
     require(all(re.fullmatch('[0-9a-f]{64}',x) for x in (app,test)),'M03 APK digest drift')
-    return {'schema':'hooklab.uxm.m03-candidate-performance.v2','identity':ident,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'predecessor_binding_sha256':BINDING_SHA,'predecessor_archive_sha256':ARCHIVE_SHA,'file_sha256':{f:c.sha(out/f) for f in ('performance.json',*FILES)},'comparison':records(out,ident,original),'timing_policy':policy.POLICY,'admission':False,'physical_framework_qualified':False}
+    return {'schema':'hooklab.uxm.m03-candidate-performance.v2','identity':ident,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'predecessor_binding_sha256':BINDING_SHA,'predecessor_archive_sha256':ARCHIVE_SHA,'file_sha256':{f:c.sha(out/f) for f in ('performance.json','progress.json',*FILES)},'comparison':records(out,ident,original),'timing_policy':policy.POLICY,'admission':False,'physical_framework_qualified':False}
 
 M03_PHASES = frozenset({'M03_SETUP','M03_FAILED_READBACK','M03_USE_LATEST','M03_LIFECYCLE','M03_WRITE','M03_STAGE','M03_RESTORE'} | {f'M03_{kind}_{i}' for kind in ('MEASURE','CONFLICT') for i in range(1,policy.TRIALS+1)})
 
 
+# Ordered, bounded diagnostic-only ledger. Never relax the complete acquisition roster.
+PROGRESS_OPS=tuple('chatgpt-'+op for op in (
+    'profile-create','profile-activate','override-set','override-inherit','profile-remove',
+    'profile-management','review-dispatch','configuration-review-and-save',
+    'configuration-conflict-resolution-keep','configuration-conflict-resolution-reload'))
+PROGRESS_PHASES=tuple(op.removeprefix('chatgpt-').replace('-','_').upper() for op in PROGRESS_OPS)+('REVIEW_SETUP',)
+M03_PHASES |= frozenset(f'M03_{i}_{phase}' for i in range(1,policy.TRIALS+1) for phase in PROGRESS_PHASES)
+
+
+def progress_records(raw,source,complete=None):
+    require(0<len(raw)<=65536,'M03 progressive evidence size')
+    row=c.strict_json(raw)
+    require(type(row) is dict and set(row)=={'schema','source','status','rows'} and row['schema']=='hooklab.m03.progress.v1' and row['source']==source and row['status']=='DIAGNOSTIC_NOT_ADMISSION','M03 progressive identity drift')
+    if complete is not None:
+        require(type(complete) is dict and set(complete)==set(PROGRESS_OPS),'M03 progressive/full operation roster drift')
+        for values in complete.values():policy.validate_samples(values)
+    rows=row['rows'];expected=[(i,op) for i in range(1,policy.TRIALS+1) for op in PROGRESS_OPS]
+    require(type(rows) is list and 0<len(rows)<=len(expected),'M03 progressive roster drift')
+    for item,(trial,operation) in zip(rows,expected):
+        require(type(item) is dict and set(item)=={'trial','operation','elapsed_ns','components_ns'} and type(item['trial']) is int and item['trial']==trial and item['operation']==operation,'M03 progressive order drift')
+        elapsed=item['elapsed_ns'];parts=item['components_ns']
+        require(type(elapsed) is int and 0<elapsed<=120_000_000_000 and type(parts) is list and len(parts)==4 and all(type(x) is int and x>=0 for x in parts) and sum(parts)==elapsed,'M03 progressive timing drift')
+        if complete is not None:require(elapsed==complete[operation][trial-1],'M03 progressive/full sample drift')
+    if complete is not None:require(len(rows)==len(expected),'M03 incomplete progressive evidence')
+    return row
+
+
+def pull_progress(source,complete=None):
+    return progress_records(full.pull('m03-progress.json'),source,complete)
+
+
 def acquire_instrumentation(out,ident,app,test,method,output,filename,args=()):
-    test_id=c.TEST+method;rc=None;stdout='';reason='CHECKPOINT_CLEAR_FAILED'
+    test_id=c.TEST+method;rc=None;stdout='';reason='CHECKPOINT_CLEAR_FAILED';cleared=False
     try:
-        n.adb('shell','run-as',n.PKG,'rm','-f',full.BASE+output);n.clear_failure_checkpoint();reason='TRANSPORT_FAILED'
+        n.adb('shell','run-as',n.PKG,'rm','-f',full.BASE+output);n.clear_failure_checkpoint()
+        if method=='m03CandidatePerformance':n.adb('shell','run-as',n.PKG,'rm','-f',full.BASE+'m03-progress.json',full.BASE+'m03-progress.tmp')
+        cleared=True;reason='TRANSPORT_FAILED'
         p=subprocess.run(['adb','-s',n.SERIAL,'shell','-T','am','instrument','-w','-r','-e','class',test_id,*args,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],check=False,capture_output=True,text=True,timeout=900)
         rc=p.returncode;stdout=p.stdout
         require(rc==0,'M03 candidate instrumentation transport failed');reason='TEST_FAILED';n.parse_instrumentation(stdout,test_id)
         reason='OUTPUT_FAILED';(out/filename).write_bytes(full.pull(output))
+        if method=='m03CandidatePerformance':
+            progress=pull_progress(ident['source_sha'],c.obj(out/filename)['samples'])
+            c.write(out/'progress.json',progress)
     except (ValueError,OSError,subprocess.SubprocessError) as failure:
-        if isinstance(failure,subprocess.TimeoutExpired):reason='TIMEOUT';stdout=failure.stdout or ''
-        elif isinstance(failure,OSError):reason='IO_FAILED'
+        if cleared and isinstance(failure,subprocess.TimeoutExpired):reason='TIMEOUT';stdout=failure.stdout or ''
+        elif cleared and isinstance(failure,OSError):reason='IO_FAILED'
         if isinstance(stdout,bytes):stdout=stdout.decode('utf-8','replace')
         codes=[]
         for line in stdout.splitlines():
             match=re.fullmatch(r'INSTRUMENTATION_(STATUS_CODE|CODE): (-?\d{1,3})',line.strip())
             if match and len(codes)<32:codes.append([match[1],int(match[2])])
-        checkpoint=None if reason=='CHECKPOINT_CLEAR_FAILED' else n.failure_checkpoint(ident['source_sha'],test_id,M03_PHASES)
+        checkpoint=None if not cleared else n.failure_checkpoint(ident['source_sha'],test_id,M03_PHASES)
         report={'identity':ident,'method':test_id,'app_apk_sha256':app,'test_apk_sha256':test,'returncode':rc,'status':'FAILED_NOT_ADMISSION','reason':reason,'status_codes':codes,'cause_checkpoint':checkpoint, 'terminal_diagnostics':terminal_details(stdout,test_id,M03_PHASES,('com.mikeyphw.hooklab.qa.UxmPlatformCalibrationTest','com.mikeyphw.hooklab.packs.UxmM03ConfigurationFixture'))}
+        if method=='m03CandidatePerformance' and cleared:
+            try:report['progress']=pull_progress(ident['source_sha'])
+            except (ValueError,OSError,TypeError,KeyError,subprocess.SubprocessError):report['progress']=None
         c.write(out/'failure.json',report)
         print('UXM_M03_INSTRUMENTATION_FAILURE '+c.canonical(report).decode(),flush=True)
         raise ValueError('M03 candidate instrumentation '+reason+' '+method) from None
@@ -145,7 +184,7 @@ def capture(out):
     c.write(out/'binding.json',binding(out,ident,env,app,test,before,after))
 
 def verify(out,ident,app,test):
-    c.roster(out,('binding.json','performance.json',*FILES));b=c.obj(out/'binding.json')
+    c.roster(out,('binding.json','performance.json','progress.json',*FILES));b=c.obj(out/'binding.json')
     require(b==binding(out,ident,b['environment'],app,test,b['display_before'],b['display_after']),'M03 candidate binding drift')
     require(all(v['pass'] for v in b['comparison'].values()),'M03 candidate exceeds measured cap: '+str(b['comparison']))
     return b

@@ -272,8 +272,8 @@ def failure_checkpoint(source,test_id,phases):
             if not isinstance(values,list) or len(values)>limit or any(not isinstance(x,str) or not matcher(x) for x in values) or len(set(values))!=len(values):return None
         if 'readiness' in row:
             readiness=row['readiness']
-            operations={'M01_DESTINATION','M03_POPUP','M03_TAB','M03_CONTROL','M03_DIALOG','M03_CONFLICT_RELOAD','M03_LATEST_USE','M03_USE_CANCEL','M03_USE_CONFIRM','M04_DIALOG','WORKSPACE_TAB','WORKSPACE_DESTINATION'}
-            conditions={'TARGET','ATTACHED','FOCUSED','SHOWN','ENABLED','CLICKABLE','VISIBLE','TITLE','STABLE','HARDWARE','SIZE','SELECTED','HEADING','DISPATCH','ACTIVITY','DESTINATION','SEARCH','IME','NAVIGATION'}
+            operations={'M01_DESTINATION','M03_POPUP','M03_FRAME','M03_TAB','M03_CONTROL','M03_DIALOG','M03_CONFLICT_RELOAD','M03_LATEST_USE','M03_USE_CANCEL','M03_USE_CONFIRM','M04_DIALOG','WORKSPACE_TAB','WORKSPACE_DESTINATION'}
+            conditions={'TARGET','ATTACHED','FOCUSED','SHOWN','ENABLED','CLICKABLE','VISIBLE','TITLE','STABLE','HARDWARE','SIZE','SELECTED','HEADING','DISPATCH','ACTIVITY','DESTINATION','SEARCH','IME','NAVIGATION','OBSERVER','FRAME'}
             if not isinstance(readiness,dict) or set(readiness)!={'operation','missing'} or readiness['operation'] not in operations:return None
             operation=readiness['operation']
             expected_tests={'M01':{'m01CandidatePerformance'},'M03':{'m03CandidatePerformance','m03CandidateDraftStage','m03CandidateDraftRestore'},'M04':{'candidateRepositoryPerformance'},'WORKSPACE':{'workspacePerformance'}}

@@ -33,27 +33,31 @@ public final class TransitionActions {
         try{action.perform(click());}
         catch(RuntimeException failure){throw new TransitionReadiness.Failure(operation,EnumSet.of(DISPATCH),failure);}
     }
-    public static void clickReady(Matcher<View> target,Matcher<Root> root,Matcher<View> expectedRoot,TransitionReadiness.Operation operation){
-        clickReady(target,root,expectedRoot,operation,false);
+    public static View clickReady(Matcher<View> target,Matcher<Root> root,Matcher<View> expectedRoot,TransitionReadiness.Operation operation){
+        return clickReady(target,root,expectedRoot,operation,false,true);
     }
     public static View scrollClickReady(Matcher<View> target,Matcher<Root> root,Matcher<View> expectedRoot,TransitionReadiness.Operation operation){
-        return clickReady(target,root,expectedRoot,operation,true);
+        return clickReady(target,root,expectedRoot,operation,true,true);
     }
-    private static View clickReady(Matcher<View> target,Matcher<Root> root,Matcher<View> expectedRoot,TransitionReadiness.Operation operation,boolean scroll){
+    /** Read-only readiness for an exact editor or dialog title, without touch dispatch. */
+    public static View awaitReady(Matcher<View> target,Matcher<Root> root,Matcher<View> expectedRoot,TransitionReadiness.Operation operation,boolean scroll){
+        return clickReady(target,root,expectedRoot,operation,scroll,false);
+    }
+    private static View clickReady(Matcher<View> target,Matcher<Root> root,Matcher<View> expectedRoot,TransitionReadiness.Operation operation,boolean scroll,boolean act){
         TransitionReadiness stable=new TransitionReadiness();
         long deadline=SystemClock.elapsedRealtime()+15000;
         do{
-            AtomicReference<View> found=new AtomicReference<>();AtomicReference<Rect> geometry=new AtomicReference<>();
+            AtomicReference<View> found=new AtomicReference<>(),foundRoot=new AtomicReference<>();AtomicReference<Rect> geometry=new AtomicReference<>();
             EnumSet<TransitionReadiness.Condition> missing=EnumSet.of(TARGET);
             try{
                 interaction(target,root).check((v,e)->{
                     if(e!=null)throw e;
-                    missing.clear();found.set(v);Rect bounds=new Rect();View decor=v.getRootView();
+                    missing.clear();found.set(v);Rect bounds=new Rect();View decor=v.getRootView();foundRoot.set(decor);
                     if(!v.isAttachedToWindow())missing.add(ATTACHED);
                     if(!decor.hasWindowFocus())missing.add(FOCUSED);
                     if(!v.isShown())missing.add(SHOWN);
                     if(!v.isEnabled())missing.add(ENABLED);
-                    if(!v.isClickable())missing.add(CLICKABLE);
+                    if(act&&!v.isClickable())missing.add(CLICKABLE);
                     if(!isDisplayingAtLeast(90).matches(v)||!v.getGlobalVisibleRect(bounds)||bounds.isEmpty()){
                         missing.add(VISIBLE);
                         if(scroll&&v.isAttachedToWindow()&&v.isShown()&&v.isEnabled()&&decor.hasWindowFocus())
@@ -64,10 +68,18 @@ public final class TransitionActions {
                 });
             }catch(RuntimeException failure){if(!pendingRoot(failure))throw failure;missing.add(FOCUSED);}
             View current=found.get();
-            if(stable.observe(current==null?null:current.getRootView(),current,null,geometry.get(),missing)&&SystemClock.elapsedRealtime()<deadline){
+            if(stable.observe(foundRoot.get(),current,null,geometry.get(),missing)&&SystemClock.elapsedRealtime()<deadline){
+                if(!act)return current;
                 // Espresso re-resolves the exact view and enforces its click constraints.
                 // Any failure after this point propagates; no duplicate click is attempted.
-                dispatch(interaction(allOf(target,sameInstance(current)),root),operation);return current;
+                // A dialog can be replaced between observation and Espresso re-resolution.
+                // Bind the dispatch to the exact observed root as well as the control.
+                View observedRoot=foundRoot.get();
+                Matcher<View> guarded=new org.hamcrest.TypeSafeMatcher<View>(){
+                    @Override public void describeTo(org.hamcrest.Description description){description.appendText("same verified root and purpose");}
+                    @Override protected boolean matchesSafely(View v){return v.getRootView()==observedRoot&&(expectedRoot==null||expectedRoot.matches(observedRoot));}
+                };
+                dispatch(interaction(allOf(target,sameInstance(current),guarded),root),operation);return current;
             }
             SystemClock.sleep(missing.isEmpty()?16:50);
         }while(SystemClock.elapsedRealtime()<deadline);
