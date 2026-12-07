@@ -17,6 +17,7 @@ import com.mikeyphw.hooklab.runtime.pack.PackStore;
 import com.mikeyphw.hooklab.ui.MainActivity;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -94,7 +95,7 @@ public final class UxmM05RemainingCandidateTest {
         assertEquals(MccManualOperation.Stage.IDLE,mcc.stage);assertEquals(0L,mcc.generation);
         return state;
     }
-    private static String digest(JSONObject state){return HookPack.digest(state.toString().getBytes(StandardCharsets.UTF_8));}
+    private static String digest(JSONObject state)throws GeneralSecurityException{return HookPack.digest(state.toString().getBytes(StandardCharsets.UTF_8));}
     private static JSONObject initializedState(JSONObject original)throws Exception{
         // The campaign starts with isolated empty appearance preferences. MainActivity's one-time
         // migration adds exactly these default Modules keys. No other change is authorized.
