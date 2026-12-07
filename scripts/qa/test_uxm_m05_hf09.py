@@ -41,7 +41,7 @@ class Hf09Tests(unittest.TestCase):
         timed = src.split('Ready predicate,long[] searchMarks)', 1)[1].split('@Test', 1)[0]
         self.assertLess(timed.index('long start=SystemClock.elapsedRealtimeNanos()'), timed.index('action.run()'))
         self.assertLess(timed.index('action.run()'), timed.index('ready(s,predicate)'))
-        self.assertLess(timed.index('frame(s)'), timed.index('elapsed=end-start'))
+        self.assertLess(timed.index('frame(s,predicate,TransitionReadiness.Operation.M01_DESTINATION)'), timed.index('elapsed=end-start'))
         search = src.split('long[] marks=new long[7];', 1)[1].split('timed(rows,i,"apps-empty"', 1)[0]
         previous = -1
         for item in ('if(!apps(r,"",false,false,true,true))return false', 'if(field.hasFocus())return false',

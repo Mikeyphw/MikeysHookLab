@@ -60,7 +60,7 @@ def records(out,ident,original):
     result={}
     for op,values in samples.items():
         policy.validate_samples(values);cap=legacy.performance_proposal(baseline[op]);require(cap==caps[op],'M03 baseline cap drift')
-        result[op]={**policy.evaluate(values,cap),'baseline':'predecessor' if op in legacy.OPS else 'neutral-reference'}
+        result[op]=policy.m03_journey(op,values,cap,'predecessor' if op in legacy.OPS else 'neutral-reference')
     return result
 
 def binding(out,ident,env,app,test,before,after):
@@ -69,7 +69,7 @@ def binding(out,ident,env,app,test,before,after):
     require(before==after and set(before)=={'size','rotation_state','viewport'} and full.valid_rotation_state(before['rotation_state']),'M03 display restoration drift')
     v=before['viewport'];require(set(v)=={'source','hardware_accelerated','density','screen_px','insets_px','rotation'} and v['source']==ident['source_sha'] and v['hardware_accelerated'] is True and v['density']==2 and v['rotation']==0 and v['screen_px']==[env['width_px'],env['height_px']] and full.natural_size(v['screen_px'],v['rotation'])==(before['size'][1] or before['size'][0]),'M03 display witness drift')
     require(all(re.fullmatch('[0-9a-f]{64}',x) for x in (app,test)),'M03 APK digest drift')
-    return {'schema':'hooklab.uxm.m03-candidate-performance.v2','identity':ident,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'predecessor_binding_sha256':BINDING_SHA,'predecessor_archive_sha256':ARCHIVE_SHA,'file_sha256':{f:c.sha(out/f) for f in ('performance.json','progress.json',*FILES)},'comparison':records(out,ident,original),'timing_policy':policy.POLICY,'admission':False,'physical_framework_qualified':False}
+    return {'schema':'hooklab.uxm.m03-candidate-performance.v2','identity':ident,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'predecessor_binding_sha256':BINDING_SHA,'predecessor_archive_sha256':ARCHIVE_SHA,'file_sha256':{f:c.sha(out/f) for f in ('performance.json','progress.json',*FILES)},'comparison':records(out,ident,original),'timing_policy':policy.M03_POLICY,'admission':False,'physical_framework_qualified':False}
 
 M03_PHASES = frozenset({'M03_SETUP','M03_FAILED_READBACK','M03_USE_LATEST','M03_LIFECYCLE','M03_WRITE','M03_STAGE','M03_RESTORE'} | {f'M03_{kind}_{i}' for kind in ('MEASURE','CONFLICT') for i in range(1,policy.TRIALS+1)})
 

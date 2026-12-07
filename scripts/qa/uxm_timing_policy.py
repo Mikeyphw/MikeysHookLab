@@ -60,3 +60,25 @@ def session_remove(samples, cap):
             'comparison_kind': 'expanded-journey', 'median_target_ns': 1_200_000_000,
             'absolute_ceiling_ns': 1_800_000_000,
             'pass': result['median_ns'] <= 1_200_000_000 and result['max_ns'] <= 1_800_000_000}
+
+
+# HF23: owner-reviewed expanded journeys, calibrated against HF22's seven
+# complete hosted trials (run 47863022638, attempt 1). Frozen caps remain intact.
+M03_EXPANDED = {
+    'chatgpt-override-set': (1_500_000_000, 3_200_000_000, 4_000_000_000, 'predecessor'),
+    'chatgpt-override-inherit': (1_550_000_000, 3_200_000_000, 4_000_000_000, 'predecessor'),
+    'chatgpt-configuration-conflict-resolution-reload': (1_600_000_000, 2_700_000_000, 3_200_000_000, 'neutral-reference'),
+}
+M03_POLICY = 'hooklab.uxm.timing.m03.hf23.v1'
+
+
+def m03_journey(operation, samples, cap, baseline):
+    result = evaluate(samples, cap)
+    if operation not in M03_EXPANDED:
+        return {**result, 'baseline': baseline}
+    expected, target, ceiling, reference = M03_EXPANDED[operation]
+    require(cap == expected and baseline == reference, 'M03 expanded journey reference drift')
+    return {**result, 'policy': M03_POLICY, 'baseline': baseline,
+            'comparison_kind': 'expanded-journey', 'median_target_ns': target,
+            'absolute_ceiling_ns': ceiling,
+            'pass': result['median_ns'] <= target and result['max_ns'] <= ceiling}

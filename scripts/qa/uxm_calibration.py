@@ -144,7 +144,7 @@ M01_PHASES = frozenset(('M01_SETUP','M01_WRITE', *(f'M01_{i}_{step}' for i in ra
 M01_TEST = 'com.mikeyphw.hooklab.qa.UxmM01PerformanceTest#'
 
 
-M02_PHASES = frozenset(("M02_SETUP","M02_CATALOG_SETUP","M02_CATALOG_TO_CONFIGURE","M02_HOOK_DETAIL","M02_SCOPE_FIXTURE","M02_PREFERENCE_FIXTURE"))
+M02_PHASES = frozenset(("M02_SETUP","M02_CATALOG_SETUP","M02_CATALOG_TO_CONFIGURE","M02_HOOK_DETAIL","M02_SCOPE_FIXTURE","M02_PREFERENCE_FIXTURE",*(f"M02_SCOPE_{i}_{op}" for i in range(1,8) for op in ("INITIAL","GRANT","REMOVE")),*(f"M02_{i}_{op}" for i in range(1,8) for op in ("CATALOG_SETUP","CATALOG_TO_CONFIGURE","HOOK_DETAIL"))))
 
 def instrument(method, out, ident, app_hash, test_hash):
     import native_smoke as n

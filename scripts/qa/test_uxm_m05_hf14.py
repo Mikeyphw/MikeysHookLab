@@ -51,7 +51,7 @@ public final class M01ObservationChecks {
             self.assertIn(marker, observer)
         for forbidden in ('requestFocus(', 'showSoftInput(', 'performClick(', 'setText(', 'waitForIdleSync('):
             self.assertNotIn(forbidden, observer)
-        self.assertIn('frame(s);long end=SystemClock.elapsedRealtimeNanos()', source)
+        self.assertIn('frame(s,predicate,TransitionReadiness.Operation.M01_DESTINATION);long end=SystemClock.elapsedRealtimeNanos()', source)
         activity = (UI / 'MainActivity.java').read_text()
         restore = activity.split('private void restoreCatalog()', 1)[1].split('private void revealFocusedCatalogSearch()', 1)[0]
         self.assertLess(restore.index('field.requestFocus()'), restore.index('scroll.post('))

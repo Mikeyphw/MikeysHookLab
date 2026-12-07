@@ -154,7 +154,7 @@ public final class UxmM01PerformanceTest {
         action.run();
         phase=key+"_READY";ready(s,predicate);
         if(searchMarks!=null)searchMarks[5]=SystemClock.elapsedRealtimeNanos();
-        phase=key+"_FRAME";frame(s);long end=SystemClock.elapsedRealtimeNanos(),elapsed=end-start;
+        phase=key+"_FRAME";frame(s,predicate,TransitionReadiness.Operation.M01_DESTINATION);long end=SystemClock.elapsedRealtimeNanos(),elapsed=end-start;
         if(searchMarks!=null)searchMarks[6]=end;
         assertTrue(elapsed>0);rows.computeIfAbsent(op,k->new JSONArray()).put(elapsed);
     }

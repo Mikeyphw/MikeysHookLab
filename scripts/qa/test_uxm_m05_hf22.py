@@ -35,16 +35,21 @@ public ViewTreeObserver observer=new ViewTreeObserver();public boolean isAttache
 public boolean isHardwareAccelerated(){return hardware;}public int getWidth(){return 100;}public int getHeight(){return 100;}
 public boolean isShown(){return shown;}public boolean isEnabled(){return enabled;}public View getRootView(){return parent;}
 public ViewTreeObserver getViewTreeObserver(){return observer;}public void invalidate(){}public void postInvalidateOnAnimation(){if(observer.deliver)observer.callback.run();else android.os.SystemClock.time+=10000;}}''',
-            'com/mikeyphw/hooklab/packs/PackManagerActivity.java': '''package com.mikeyphw.hooklab.packs;
-import android.view.View;public class PackManagerActivity {public View root=new View(); public View target=new View();public boolean finished;
-public PackManagerActivity(){target.parent=root;}public boolean isFinishing(){return finished;}public boolean isDestroyed(){return false;}
+            'android/app/Activity.java': '''package android.app;
+import android.view.View;public class Activity {public View root=new View(); public View target=new View();public boolean finished;
+public Activity(){target.parent=root;}public boolean isFinishing(){return finished;}public boolean isDestroyed(){return false;}
 public Window getWindow(){return new Window();}public class Window{public View getDecorView(){return root;}}}''',
+            'com/mikeyphw/hooklab/packs/PackManagerActivity.java': '''package com.mikeyphw.hooklab.packs;
+public class PackManagerActivity extends android.app.Activity {}''',
             'androidx/test/core/app/ActivityScenario.java': '''package androidx.test.core.app;
-import java.util.function.Consumer;public class ActivityScenario<T>{public T activity;public int calls;public Runnable before=()->{};
+import java.util.function.Consumer;public class ActivityScenario<T extends android.app.Activity>{public T activity;public int calls;public Runnable before=()->{};
 public ActivityScenario(T a){activity=a;}public void onActivity(Consumer<T> action){calls++;before.run();action.accept(activity);}}''',
             'androidx/test/platform/app/InstrumentationRegistry.java': '''package androidx.test.platform.app;
 public class InstrumentationRegistry {public static InstrumentationRegistry getInstrumentation(){return new InstrumentationRegistry();}
 public void runOnMainSync(Runnable action){action.run();}}''',
+            'androidx/test/runner/lifecycle/Stage.java': '''package androidx.test.runner.lifecycle; public enum Stage { RESUMED }''',
+            'androidx/test/runner/lifecycle/ActivityLifecycleMonitorRegistry.java': '''package androidx.test.runner.lifecycle;
+import android.app.Activity; public class ActivityLifecycleMonitorRegistry {public static java.util.List<Activity> resumed=java.util.List.of(); public static ActivityLifecycleMonitorRegistry getInstance(){return new ActivityLifecycleMonitorRegistry();} public java.util.Collection<Activity> getActivitiesInStage(Stage stage){return resumed;}}''',
             'com/mikeyphw/hooklab/qa/FrameHarness.java': '''package com.mikeyphw.hooklab.qa;
 import android.os.SystemClock;import android.view.View;import androidx.test.core.app.ActivityScenario;
 import com.mikeyphw.hooklab.packs.PackManagerActivity;import static com.mikeyphw.hooklab.qa.TransitionReadiness.Condition.*;
@@ -65,6 +70,21 @@ u.before=()->{if(u.calls==3){e.root=new View();e.target=new View();e.target.pare
 SystemClock.time=0;var f=new PackManagerActivity();f.root.observer.deliver=false;fails(new ActivityScenario<>(f),FRAME);need(f.root.observer.unregisters==1);
 SystemClock.time=0;var g=new PackManagerActivity();g.finished=true;fails(new ActivityScenario<>(g),ACTIVITY);
 SystemClock.time=0;var h=new PackManagerActivity();h.root.hardware=false;fails(new ActivityScenario<>(h),HARDWARE);
+// Generic scenario and cross-Activity observation are the exact shared implementation.
+SystemClock.time=0;var main=new android.app.Activity();var ms=new ActivityScenario<>(main);main.root.focused=false;
+ms.before=()->{if(ms.calls==4)main.root.focused=true;};
+need(ActivityFrameWitness.await(ms,r->main.target,TransitionReadiness.Operation.M02_SCOPE_FRAME)==main.target);
+need(main.root.observer.registrations==1&&main.root.observer.unregisters==1);
+SystemClock.time=0;var other=new android.app.Activity();
+androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.resumed=java.util.List.of(main,other);
+try{ActivityFrameWitness.awaitResumed(x->true,r->r,TransitionReadiness.Operation.M02_ROUTE_FRAME);throw new AssertionError("ambiguous owner accepted");}
+catch(TransitionReadiness.Failure err){need(err.operation==TransitionReadiness.Operation.M02_ROUTE_FRAME&&err.missing().contains(ACTIVITY));}
+need(other.root.observer.registrations==0);
+SystemClock.time=0;need(ActivityFrameWitness.awaitResumed(x->x==other,r->other.target,TransitionReadiness.Operation.M02_ROUTE_FRAME)==other.target);
+SystemClock.time=0;var v=new android.app.Activity();var vs=new ActivityScenario<>(v);View[] secondary={new View()};secondary[0].parent=v.root;
+vs.before=()->{if(vs.calls==3){secondary[0]=new View();secondary[0].parent=v.root;}};
+try{ActivityFrameWitness.awaitDestination(vs,r->new ActivityFrameWitness.Destination(v.target,secondary[0],java.util.EnumSet.noneOf(TransitionReadiness.Condition.class)),TransitionReadiness.Operation.WORKSPACE_DESTINATION);throw new AssertionError("changed destination accepted");}
+catch(TransitionReadiness.Failure err){need(err.missing().contains(STABLE));}need(v.root.observer.unregisters==1);
 }}''',
         }
         with tempfile.TemporaryDirectory() as directory:
@@ -74,7 +94,7 @@ SystemClock.time=0;var h=new PackManagerActivity();h.root.hardware=false;fails(n
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(source)
             subprocess.run(['javac', '--release', '17', '-Xlint:all', '-Werror', '-d', directory,
-                            *[str(folder / name) for name in files], str(QA / 'M03FrameWitness.java'),
+                            *[str(folder / name) for name in files], str(QA / 'M03FrameWitness.java'), str(QA / 'ActivityFrameWitness.java'),
                             str(QA / 'TransitionReadiness.java')], check=True, timeout=40)
             subprocess.run(['java', '-cp', directory, 'com.mikeyphw.hooklab.qa.FrameHarness'], check=True, timeout=20)
 

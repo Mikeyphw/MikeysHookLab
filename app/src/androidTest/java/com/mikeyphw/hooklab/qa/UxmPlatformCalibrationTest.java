@@ -130,12 +130,10 @@ public final class UxmPlatformCalibrationTest {
         onView(allOf(withId(id),isDescendantOfA(withId(R.id.hooklab_primary_navigation)),isDisplayed())).inRoot(withDecorView(is(root))).perform(click());
     }
     static void frame(ActivityScenario<MainActivity> s)throws Exception{
-        View observed=ready(s,r->true);CountDownLatch latch=new CountDownLatch(1);
-        s.onActivity(a->{View root=a.getWindow().getDecorView();assertSame("Activity changed before frame request",observed,root);
-            assertTrue(root.isHardwareAccelerated());android.view.ViewTreeObserver observer=root.getViewTreeObserver();assertTrue(observer.isAlive());
-            observer.registerFrameCommitCallback(latch::countDown);root.invalidate();root.postInvalidateOnAnimation();});
-        assertTrue("Frame commit missing",latch.await(10,TimeUnit.SECONDS));
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        frame(s,r->true,TransitionReadiness.Operation.CALIBRATION_FRAME);
+    }
+    static void frame(ActivityScenario<MainActivity> s,Ready destination,TransitionReadiness.Operation operation)throws Exception{
+        ActivityFrameWitness.await(s,r->destination.check(r)?r:null,operation);
     }
     @Test public void pairedSwatches()throws Exception{
         phase="SETUP";
@@ -323,7 +321,7 @@ public final class UxmPlatformCalibrationTest {
         String key="PERF_"+sample+"_"+name.replace('-','_').toUpperCase(java.util.Locale.ROOT);
         phase=key+"_ACTION";long start=SystemClock.elapsedRealtimeNanos();a.run();
         phase=key+"_READY";ready(s,destination);
-        phase=key+"_FRAME";frame(s);long elapsed=SystemClock.elapsedRealtimeNanos()-start;
+        phase=key+"_FRAME";frame(s,destination,TransitionReadiness.Operation.CALIBRATION_FRAME);long elapsed=SystemClock.elapsedRealtimeNanos()-start;
         assertTrue(elapsed>0);data.computeIfAbsent(name,k->new JSONArray()).put(elapsed);
     }
     @Test public void m03CandidatePerformance()throws Exception{
@@ -352,7 +350,7 @@ public final class UxmPlatformCalibrationTest {
                 .remove("uxm.catalog.apps.query").remove("uxm.catalog.apps.scroll").remove("uxm.catalog.apps.filter").commit());
             phase="PERF_"+i+"_LAUNCH_ACTION";
             long start=SystemClock.elapsedRealtimeNanos();try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
-                phase="PERF_"+i+"_LAUNCH_READY";ready(s,r->route(r,201,R.string.app_name));phase="PERF_"+i+"_LAUNCH_FRAME";frame(s);
+                phase="PERF_"+i+"_LAUNCH_READY";ready(s,r->route(r,201,R.string.app_name));phase="PERF_"+i+"_LAUNCH_FRAME";frame(s,r->route(r,201,R.string.app_name),TransitionReadiness.Operation.CALIBRATION_FRAME);
                 long elapsed=SystemClock.elapsedRealtimeNanos()-start;assertTrue(elapsed>0);data.computeIfAbsent("launch",k->new JSONArray()).put(elapsed);
                 timed(data,i,"catalog-open",s,()->nav(s,202),r->catalog(r,"",false,false));
                 timed(data,i,"search-edit",s,()->{View root=ready(s,r->catalog(r,"",false,false));onView(withId(R.id.hooklab_catalog_search)).inRoot(withDecorView(is(root))).perform(scrollTo(),click());
@@ -364,8 +362,8 @@ public final class UxmPlatformCalibrationTest {
                 timed(data,i,"catalog-reopen",s,()->nav(s,202),r->catalog(r,"",false,false));
                 phase="PERF_"+i+"_GROUP_OPEN_ACTION";long openStart=SystemClock.elapsedRealtimeNanos();
                 onView(withTagValue(is((Object)"r02:open:obtainx"))).perform(scrollTo(),click());
-                phase="PERF_"+i+"_GROUP_OPEN_READY";View workspace=awaitResumedWorkspace("obtainx");
-                phase="PERF_"+i+"_GROUP_OPEN_FRAME";commitWorkspaceFrame(workspace);data.computeIfAbsent("group-open",k->new JSONArray()).put(SystemClock.elapsedRealtimeNanos()-openStart);
+                phase="PERF_"+i+"_GROUP_OPEN_READY";
+                phase="PERF_"+i+"_GROUP_OPEN_FRAME";commitWorkspaceFrame("obtainx",TransitionReadiness.Operation.CALIBRATION_FRAME);data.computeIfAbsent("group-open",k->new JSONArray()).put(SystemClock.elapsedRealtimeNanos()-openStart);
                 timed(data,i,"group-back",s,()->pressBack(),r->catalog(r,"",false,false));
             }
         }
@@ -386,17 +384,18 @@ public final class UxmPlatformCalibrationTest {
         }
         throw new AssertionError("Selected workspace not ready");
     }
-    private static void commitWorkspaceFrame(View root)throws Exception{
-        CountDownLatch latch=new CountDownLatch(1);var ins=InstrumentationRegistry.getInstrumentation();
-        ins.runOnMainSync(()->{assertTrue(root.isAttachedToWindow()&&root.hasWindowFocus()&&root.isHardwareAccelerated());assertTrue(root.getViewTreeObserver().isAlive());root.getViewTreeObserver().registerFrameCommitCallback(latch::countDown);root.invalidate();root.postInvalidateOnAnimation();});
-        assertTrue("Workspace frame commit missing",latch.await(10,TimeUnit.SECONDS));ins.waitForIdleSync();
+    private static void commitWorkspaceFrame(String module,TransitionReadiness.Operation operation)throws Exception{
+        String selected=app().getString(R.string.mod03_configure)+" · "+app().getString(R.string.mod03_selected);
+        ActivityFrameWitness.awaitResumed(a->a instanceof PackManagerActivity&&module.equals(a.getIntent().getStringExtra("module_id")),
+            r->workspaceControlView(r,selected,true),operation);
     }
 
     /** Measure existing module navigation only. These are not migrated route budgets. */
-    private static boolean workspaceControl(View v,String label,boolean button){
-        if(v instanceof TextView&&((v instanceof Button)==button)&&v.isAttachedToWindow()&&v.isShown()&&v.isEnabled()&&label.contentEquals(((TextView)v).getText()))return true;
-        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(workspaceControl(g.getChildAt(i),label,button))return true;}
-        return false;
+    private static boolean workspaceControl(View v,String label,boolean button){return workspaceControlView(v,label,button)!=null;}
+    private static View workspaceControlView(View v,String label,boolean button){
+        if(v instanceof TextView&&((v instanceof Button)==button)&&v.isAttachedToWindow()&&v.isShown()&&v.isEnabled()&&label.contentEquals(((TextView)v).getText()))return v;
+        if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View result=workspaceControlView(g.getChildAt(i),label,button);if(result!=null)return result;}}
+        return null;
     }
     private static int workspaceIndex(int tab){
         if(tab==R.string.mod03_overview)return 0;if(tab==R.string.mod03_configure)return 1;
@@ -408,36 +407,22 @@ public final class UxmPlatformCalibrationTest {
         if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;for(int i=0;i<group.getChildCount();i++){View found=workspaceTagged(group.getChildAt(i),tag);if(found!=null)return found;}}
         return null;
     }
-    private static View workspaceReady(ActivityScenario<PackManagerActivity> s,String title,int tab){
-        var ins=InstrumentationRegistry.getInstrumentation();TransitionReadiness stable=new TransitionReadiness();
-        String label=app().getString(tab),selected=label+" · "+app().getString(R.string.mod03_selected);int index=workspaceIndex(tab);
-        for(int i=0;i<75;i++){
-            ins.waitForIdleSync();final View[] observed={null};final boolean[] ready={false};s.onActivity(a->{
-                View root=a.getWindow().getDecorView();MaterialToolbar toolbar=find(root,MaterialToolbar.class);
-                View button=workspaceTagged(root,"uxm02:tab:"+index),heading=workspaceTagged(root,"uxm02:heading:"+index);
-                var missing=java.util.EnumSet.noneOf(TransitionReadiness.Condition.class);
-                if(!root.isAttachedToWindow())missing.add(TransitionReadiness.Condition.ATTACHED);
-                if(!root.hasWindowFocus())missing.add(TransitionReadiness.Condition.FOCUSED);
-                if(!root.isHardwareAccelerated())missing.add(TransitionReadiness.Condition.HARDWARE);
-                if(root.getWidth()<=0||root.getHeight()<=0)missing.add(TransitionReadiness.Condition.SIZE);
-                if(toolbar==null||!title.contentEquals(toolbar.getTitle()==null?"":toolbar.getTitle()))missing.add(TransitionReadiness.Condition.TITLE);
-                if(!(button instanceof Button)||!button.isSelected()||!selected.contentEquals(((Button)button).getText()))missing.add(TransitionReadiness.Condition.SELECTED);
-                if(button==null||!button.isAttachedToWindow()||!button.isShown()||!button.isEnabled())missing.add(TransitionReadiness.Condition.ENABLED);
-                if(!(heading instanceof TextView)||heading instanceof Button||!heading.isAttachedToWindow()||!heading.isShown()||!heading.isEnabled()||!label.contentEquals(((TextView)heading).getText()))missing.add(TransitionReadiness.Condition.HEADING);
-                ready[0]=missing.isEmpty();if(stable.observe(root,button,heading,null,missing))observed[0]=root;
-            });
-            if(observed[0]!=null)return observed[0];SystemClock.sleep(ready[0]?16:200);
-        }
-        throw stable.failure(TransitionReadiness.Operation.WORKSPACE_DESTINATION);
-    }
     private static void workspaceFrame(ActivityScenario<PackManagerActivity> s,String title,int tab)throws Exception{
-        View observed=workspaceReady(s,title,tab);CountDownLatch latch=new CountDownLatch(1);
-        s.onActivity(a->{View root=a.getWindow().getDecorView();assertSame("Workspace changed before frame request",observed,root);assertTrue(root.isHardwareAccelerated());android.view.ViewTreeObserver observer=root.getViewTreeObserver();assertTrue(observer.isAlive());observer.registerFrameCommitCallback(latch::countDown);root.invalidate();root.postInvalidateOnAnimation();});
-        assertTrue("Workspace frame commit missing",latch.await(10,TimeUnit.SECONDS));InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        String label=app().getString(tab),selected=label+" · "+app().getString(R.string.mod03_selected);int index=workspaceIndex(tab);
+        ActivityFrameWitness.awaitDestination(s,root->{
+            MaterialToolbar toolbar=find(root,MaterialToolbar.class);
+            View button=workspaceTagged(root,"uxm02:tab:"+index),heading=workspaceTagged(root,"uxm02:heading:"+index);
+            var missing=java.util.EnumSet.noneOf(TransitionReadiness.Condition.class);
+            if(toolbar==null||!title.contentEquals(toolbar.getTitle()==null?"":toolbar.getTitle()))missing.add(TransitionReadiness.Condition.TITLE);
+            if(!(button instanceof Button)||!button.isSelected()||!selected.contentEquals(((Button)button).getText()))missing.add(TransitionReadiness.Condition.SELECTED);
+            if(button==null||!button.isAttachedToWindow()||!button.isShown()||!button.isEnabled())missing.add(TransitionReadiness.Condition.ENABLED);
+            if(!(heading instanceof TextView)||heading instanceof Button||!heading.isAttachedToWindow()||!heading.isShown()||!heading.isEnabled()||!label.contentEquals(((TextView)heading).getText()))missing.add(TransitionReadiness.Condition.HEADING);
+            return new ActivityFrameWitness.Destination(button,heading,missing);
+        },TransitionReadiness.Operation.WORKSPACE_DESTINATION);
     }
     private void workspaceElapsed(Map<String,JSONArray> data,int sample,String operation,ActivityScenario<PackManagerActivity> s,String title,int tab,long start)throws Exception{
         String key="WORKSPACE_"+sample+"_"+operation.replace('-','_').toUpperCase(java.util.Locale.ROOT);
-        phase=key+"_READY";workspaceReady(s,title,tab);phase=key+"_FRAME";workspaceFrame(s,title,tab);long elapsed=SystemClock.elapsedRealtimeNanos()-start;assertTrue(elapsed>0);data.computeIfAbsent(operation,k->new JSONArray()).put(elapsed);
+        phase=key+"_FRAME";workspaceFrame(s,title,tab);long elapsed=SystemClock.elapsedRealtimeNanos()-start;assertTrue(elapsed>0);data.computeIfAbsent(operation,k->new JSONArray()).put(elapsed);
     }
     private void workspaceAction(Map<String,JSONArray> data,int sample,String operation,ActivityScenario<PackManagerActivity> s,String title,int tab,Action action)throws Exception{
         phase="WORKSPACE_"+sample+"_"+operation.replace('-','_').toUpperCase(java.util.Locale.ROOT)+"_ACTION";long start=SystemClock.elapsedRealtimeNanos();action.run();workspaceElapsed(data,sample,operation,s,title,tab,start);
@@ -483,20 +468,12 @@ public final class UxmPlatformCalibrationTest {
             phase="WORKSPACE_WRITE";JSONObject samples=new JSONObject();for(Map.Entry<String,JSONArray> e:data.entrySet())samples.put(e.getKey(),e.getValue());json("workspace-performance.json",new JSONObject().put("source",app().getString(R.string.hooklab_build_source)).put("unit","nanoseconds").put("real_activity",true).put("scope","legacy-module-actions").put("installed_state_unchanged",true).put("before_state_sha256",before).put("after_state_sha256",after).put("samples",samples));
         }catch(Exception|AssertionError|LinkageError failure){QaFailureEvidence.record(app(),"workspacePerformance",phase,failure);throw new AssertionError("CALIBRATION_PHASE_"+phase,failure);}
     }
-    private static View awaitM02Hook(String hookId){
-        var ins=InstrumentationRegistry.getInstrumentation();View previous=null;
-        long deadline=SystemClock.elapsedRealtime()+15_000;
-        while(SystemClock.elapsedRealtime()<deadline){
-            ins.waitForIdleSync();final View[] observed={null};ins.runOnMainSync(()->{
-                for(android.app.Activity activity:androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)){
-                    if(!(activity instanceof MainActivity)||!hookId.equals(activity.getIntent().getStringExtra("hook_id")))continue;
-                    View root=activity.getWindow().getDecorView();MaterialToolbar toolbar=find(root,MaterialToolbar.class);
-                    if(root.isAttachedToWindow()&&root.hasWindowFocus()&&root.isHardwareAccelerated()&&toolbar!=null&&app().getString(R.string.r02_hook_configuration).contentEquals(toolbar.getTitle())&&workspaceControl(root,app().getString(R.string.ui_tweak_setting),false))observed[0]=root;
-                }
-            });
-            if(observed[0]!=null&&observed[0]==previous)return observed[0];previous=observed[0];SystemClock.sleep(Math.min(16,Math.max(0,deadline-SystemClock.elapsedRealtime())));
-        }
-        throw new AssertionError("Hook activation route not ready");
+    private static void awaitM02HookFrame(String hookId)throws Exception{
+        ActivityFrameWitness.awaitResumed(a->a instanceof MainActivity&&hookId.equals(a.getIntent().getStringExtra("hook_id")),root->{
+            MaterialToolbar toolbar=find(root,MaterialToolbar.class);
+            if(toolbar==null||!app().getString(R.string.r02_hook_configuration).contentEquals(toolbar.getTitle()==null?"":toolbar.getTitle()))return null;
+            return workspaceControlView(root,app().getString(R.string.ui_tweak_setting),false);
+        },TransitionReadiness.Operation.M02_ROUTE_FRAME);
     }
     @Test public void m02CandidatePerformance()throws Exception{
         phase="M02_SETUP";
@@ -506,22 +483,22 @@ public final class UxmPlatformCalibrationTest {
             String before=store.state().reviewDigest();Map<String,JSONArray> data=new LinkedHashMap<>();Throwable primary=null;
             try{
                 for(int i=1;i<=7;i++){
-                    phase="M02_CATALOG_SETUP";assertTrue(prefs.edit().remove("catalog.view").remove("catalog.search").remove("catalog.scroll").remove("catalog.expanded.group").remove("catalog.expanded.app").remove("catalog.search.collapsed").commit());
+                    phase="M02_"+i+"_CATALOG_SETUP";assertTrue(prefs.edit().remove("catalog.view").remove("catalog.search").remove("catalog.scroll").remove("catalog.expanded.group").remove("catalog.expanded.app").remove("catalog.search.collapsed").commit());
                     try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
                         ready(s,r->route(r,201,R.string.app_name));nav(s,202);ready(s,r->catalog(r,"",false,false));
-                        var row=withTagValue(is((Object)"r02:open:obtainx"));onView(row).perform(scrollTo());frame(s);
-                        phase="M02_CATALOG_TO_CONFIGURE";long start=SystemClock.elapsedRealtimeNanos();onView(row).perform(click());
-                        View workspace=awaitResumedWorkspace("obtainx");commitWorkspaceFrame(workspace);
+                        var row=withTagValue(is((Object)"r02:open:obtainx"));onView(row).perform(scrollTo());frame(s,r->catalog(r,"",false,false),TransitionReadiness.Operation.M02_ROUTE_FRAME);
+                        phase="M02_"+i+"_CATALOG_TO_CONFIGURE";long start=SystemClock.elapsedRealtimeNanos();onView(row).perform(click());
+                        commitWorkspaceFrame("obtainx",TransitionReadiness.Operation.M02_ROUTE_FRAME);
                         data.computeIfAbsent("catalog-row-to-tweaks",k->new JSONArray()).put(SystemClock.elapsedRealtimeNanos()-start);
                         String hookId="neostore.obtainx.manual";var hook=withTagValue(is((Object)("uxm02:detail:"+hookId)));
-                        onView(hook).perform(scrollTo());commitWorkspaceFrame(workspace);
-                        phase="M02_HOOK_DETAIL";start=SystemClock.elapsedRealtimeNanos();onView(hook).perform(click());
-                        commitWorkspaceFrame(awaitM02Hook(hookId));
+                        onView(hook).perform(scrollTo());commitWorkspaceFrame("obtainx",TransitionReadiness.Operation.M02_ROUTE_FRAME);
+                        phase="M02_"+i+"_HOOK_DETAIL";start=SystemClock.elapsedRealtimeNanos();onView(hook).perform(click());
+                        awaitM02HookFrame(hookId);
                         data.computeIfAbsent("hook-detail",k->new JSONArray()).put(SystemClock.elapsedRealtimeNanos()-start);
                         pressBack();awaitResumedWorkspace("obtainx");pressBack();ready(s,r->catalog(r,"",false,false));
                     }
                 }
-                phase="M02_SCOPE_FIXTURE";com.mikeyphw.hooklab.ui.FrameworkFixtureTest.m02MeasureScope(data);
+                phase="M02_SCOPE_FIXTURE";com.mikeyphw.hooklab.ui.FrameworkFixtureTest.m02MeasureScope(data,value->phase=value);
                 phase="M02_PREFERENCE_FIXTURE";com.mikeyphw.hooklab.ui.FrameworkFixtureTest.m02WorkspacePreferences();
             }catch(Exception|AssertionError|LinkageError failure){primary=failure;throw failure;}
             finally{
