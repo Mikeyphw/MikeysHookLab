@@ -39,7 +39,7 @@ class CandidateM04Tests(unittest.TestCase):
         ident = {**original['acquisition_identity'], 'source_sha':'a'*40}
         row = {'source':ident['source_sha'], 'unit':'nanoseconds', 'scope':'candidate-m04-offline-disposable',
                'before_state_sha256':'a'*64, 'after_state_sha256':'a'*64,
-               'fixture_sha256':original['fixture_sha256'], 'samples':{op:[1]*7 for op in legacy.OPS},
+               'fixture_sha256':original['fixture_sha256'], 'samples':{op:[4]*7 for op in legacy.OPS}, 'session_remove_phases':[[1,1,1,1] for _ in range(7)], 'session_remove_internal':[[0,1,1,2,2,3,4] for _ in range(7)],
                **{k:True for k in m.FLAGS}}
         self.assertTrue(all(v['pass'] for v in m.compare(row, ident, original).values()))
         for k, bad in [('source','b'*40), ('credential_cleared_on_stop',False), ('after_state_sha256','e'*64),

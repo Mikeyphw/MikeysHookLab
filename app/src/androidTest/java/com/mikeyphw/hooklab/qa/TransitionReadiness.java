@@ -4,8 +4,8 @@ import java.util.EnumSet;
 
 /** Pure two-observation gate. Identity, geometry and every predicate must agree. */
 public final class TransitionReadiness {
-    public enum Operation { M03_TAB, M03_CONTROL, M03_DIALOG, M03_CONFLICT_RELOAD, M03_LATEST_USE, M03_USE_CANCEL, M03_USE_CONFIRM, M04_DIALOG, WORKSPACE_TAB, WORKSPACE_DESTINATION }
-    public enum Condition { TARGET, ATTACHED, FOCUSED, SHOWN, ENABLED, CLICKABLE, VISIBLE, TITLE, STABLE, HARDWARE, SIZE, SELECTED, HEADING, DISPATCH }
+    public enum Operation { M01_DESTINATION, M03_TAB, M03_POPUP, M03_CONTROL, M03_DIALOG, M03_CONFLICT_RELOAD, M03_LATEST_USE, M03_USE_CANCEL, M03_USE_CONFIRM, M04_DIALOG, WORKSPACE_TAB, WORKSPACE_DESTINATION }
+    public enum Condition { TARGET, ATTACHED, FOCUSED, SHOWN, ENABLED, CLICKABLE, VISIBLE, TITLE, STABLE, HARDWARE, SIZE, SELECTED, HEADING, DISPATCH, ACTIVITY, DESTINATION, SEARCH, IME, NAVIGATION }
     public static final class Failure extends AssertionError {
         private static final long serialVersionUID=1L;
         public final Operation operation;

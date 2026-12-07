@@ -45,6 +45,7 @@ public final class UxmM04RepositoryCandidateTest {
     private static final Instrumentation INS=InstrumentationRegistry.getInstrumentation();
     private static final Context APP=INS.getTargetContext();
     private final JSONObject samples=new JSONObject();
+    private final JSONArray sessionRemovalPhases=new JSONArray(),sessionRemovalInternal=new JSONArray();
     private String phase="SETUP";
     private interface Action { void run() throws Exception; }
     private static Matcher<View> button(int id){return allOf(isAssignableFrom(Button.class),withText(id));}
@@ -219,7 +220,22 @@ public final class UxmM04RepositoryCandidateTest {
             // New dialog navigation is included in the measured set/remove journeys.
             measure("session-set",()->{tagged("uxm04:session");scenario.onActivity(a->{EditText token=(EditText)read(a,"token");assertFalse(token.isSaveEnabled());assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS,token.getImportantForAutofill());var d=(androidx.appcompat.app.AlertDialog)read(a,"reviewDialog");assertTrue((d.getWindow().getAttributes().flags&android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0);});dialogEdit(R.string.mod04_token,"github_pat_"+"a".repeat(30));dialog(R.string.mod04_token_set);},withText(R.string.mod04_token_set_done),true);
             char[] value=credential(scenario);assertNotNull(value);
-            measure("session-remove",()->{tagged("uxm04:session");onView(withHint(R.string.mod04_token)).check(matches(withText("")));dialog(R.string.mod04_token_remove);},withText(R.string.mod04_token_removed),true);cleared(value);assertNull(credential(scenario));
+            phase="MEASURE_SESSION_REMOVE";
+            long removalStart=SystemClock.elapsedRealtimeNanos();
+            TransitionActions.scrollClickReady(withTagValue(is((Object)"uxm04:session")),null,null,TransitionReadiness.Operation.M04_DIALOG);long opened=SystemClock.elapsedRealtimeNanos();
+            onView(withHint(R.string.mod04_token)).check(matches(withText("")));long checked=SystemClock.elapsedRealtimeNanos();
+            dialog(R.string.mod04_token_remove);long dispatched=SystemClock.elapsedRealtimeNanos();
+            committed(withText(R.string.mod04_token_removed),true);long ended=SystemClock.elapsedRealtimeNanos();
+            append("session-remove",ended-removalStart);
+            sessionRemovalPhases.put(new JSONArray().put(opened-removalStart).put(checked-opened).put(dispatched-checked).put(ended-dispatched));
+            // Snapshot numeric app-side observations after stopping the full journey.
+            // A delayed frame callback is reported absent, never fabricated or retried.
+            scenario.onActivity(a->{
+                long[] trace=(long[])read(a,"sessionTiming");assertNotNull(trace);assertEquals(7,trace.length);
+                JSONArray internal=new JSONArray();for(long stamp:trace)internal.put(stamp>=removalStart&&stamp<=ended?stamp-removalStart:JSONObject.NULL);
+                sessionRemovalInternal.put(internal);
+            });
+            cleared(value);assertNull(credential(scenario));
             tagged("uxm04:session");dialogEdit(R.string.mod04_token,"github_pat_"+"c".repeat(30));dialog(android.R.string.cancel);assertNull(credential(scenario));
             tagged("uxm04:session");dialogEdit(R.string.mod04_token,"github_pat_"+"b".repeat(30));dialog(R.string.mod04_token_set);waitReady(withText(R.string.mod04_token_set_done),true);
             char[] stop=credential(scenario);assertNotNull(stop);scenario.moveToState(Lifecycle.State.CREATED);cleared(stop);
@@ -312,7 +328,7 @@ public final class UxmM04RepositoryCandidateTest {
             String before=store.state().reviewDigest();unchanged(store,before);
             for(int i=0;i<7;i++){repository(store,before,fp);workspace(store,before,a.archiveSha256,b.archiveSha256,fp);cacheNegative(cachePath,store,before);unchanged(store,before);}
             assertEquals(appearanceBefore,appearance.getAll());assertEquals(choicesBefore,choices.getAll());
-            UxmPlatformCalibrationTest.json("m04-candidate-repository-performance.json",new JSONObject().put("source",APP.getString(R.string.hooklab_build_source)).put("unit","nanoseconds").put("real_activity",true).put("scope","candidate-m04-offline-disposable").put("before_state_sha256",before).put("after_state_sha256",store.state().reviewDigest()).put("appearance_unchanged",true).put("distribution_choices_unchanged",true).put("credential_cleared_on_stop",true).put("framework_disconnected",true).put("fixture_sha256",new JSONObject().put("publisher.der",HookPack.digest(key)).put("installed.hookpack",HookPack.digest(old)).put("candidate.hookpack",HookPack.digest(next)).put("index.json",HookPack.digest(encoded))).put("samples",samples));
+            UxmPlatformCalibrationTest.json("m04-candidate-repository-performance.json",new JSONObject().put("source",APP.getString(R.string.hooklab_build_source)).put("unit","nanoseconds").put("real_activity",true).put("scope","candidate-m04-offline-disposable").put("before_state_sha256",before).put("after_state_sha256",store.state().reviewDigest()).put("appearance_unchanged",true).put("distribution_choices_unchanged",true).put("credential_cleared_on_stop",true).put("framework_disconnected",true).put("fixture_sha256",new JSONObject().put("publisher.der",HookPack.digest(key)).put("installed.hookpack",HookPack.digest(old)).put("candidate.hookpack",HookPack.digest(next)).put("index.json",HookPack.digest(encoded))).put("samples",samples).put("session_remove_phases",sessionRemovalPhases).put("session_remove_internal",sessionRemovalInternal));
         }catch(Exception|AssertionError|LinkageError e){QaFailureEvidence.record(APP,"candidateRepositoryPerformance",phase,e);throw new AssertionError("CALIBRATION_PHASE_"+phase,e);}
     }
 }

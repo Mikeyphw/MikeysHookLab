@@ -78,8 +78,8 @@ public final class UxmM03ConfigurationFixture {
     private static org.hamcrest.Matcher<View> m03Spinner(int label){return org.hamcrest.Matchers.allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(android.widget.Spinner.class),androidx.test.espresso.matcher.ViewMatchers.withContentDescription(label));}
     private static void m03Tap(int label){TransitionActions.scrollClickReady(m03Button(label),null,null,TransitionReadiness.Operation.M03_CONTROL);}
     private static void m03Choose(int label,String option){
-        androidx.test.espresso.Espresso.onView(m03Spinner(label)).perform(androidx.test.espresso.action.ViewActions.scrollTo(),androidx.test.espresso.action.ViewActions.click());
-        androidx.test.espresso.Espresso.onData(org.hamcrest.Matchers.is((Object)option)).perform(androidx.test.espresso.action.ViewActions.click());
+        TransitionActions.scrollClickReady(m03Spinner(label),null,null,TransitionReadiness.Operation.M03_CONTROL);
+        TransitionActions.popupChoice(option);
     }
     private static void m03Selected(int label,String expected){androidx.test.espresso.Espresso.onView(m03Spinner(label)).check((v,err)->{if(err!=null)throw err;assertEquals(expected,((android.widget.Spinner)v).getSelectedItem());});}
     private static void m03Dialog(int button){m03Dialog(button,0,com.mikeyphw.hooklab.qa.TransitionReadiness.Operation.M03_DIALOG);}
@@ -119,11 +119,24 @@ public final class UxmM03ConfigurationFixture {
         public void close(){if(app.currentService()==service)app.onServiceDied(service);assertNull(app.currentService());}
     }
     private static void tap(int label){m03Tap(label);}
-    private static void dialogControl(String name){TransitionActions.scrollClickReady(org.hamcrest.Matchers.allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(Button.class),androidx.test.espresso.matcher.ViewMatchers.withText(name)),androidx.test.espresso.matcher.RootMatchers.isDialog(),null,TransitionReadiness.Operation.M03_CONTROL);}
+    private static void dialogControl(String name){TransitionActions.scrollClickReady(org.hamcrest.Matchers.allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(Button.class),androidx.test.espresso.matcher.ViewMatchers.withText(name),androidx.test.espresso.matcher.ViewMatchers.withEffectiveVisibility(androidx.test.espresso.matcher.ViewMatchers.Visibility.VISIBLE)),androidx.test.espresso.matcher.RootMatchers.isDialog(),null,TransitionReadiness.Operation.M03_CONTROL);}
     private static void manage(){m03Tap(R.string.uxm03_manage_profiles);}
     private static void create(ActivityScenario<PackManagerActivity> s)throws Exception{manage();androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withHint(R.string.mod03_profile_hint)).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(androidx.test.espresso.action.ViewActions.scrollTo(),androidx.test.espresso.action.ViewActions.replaceText("quiet"),androidx.test.espresso.action.ViewActions.closeSoftKeyboard());dialogControl(context().getString(R.string.mod03_new_profile));m03Frame(s);m03Selected(R.string.mod03_edit_profile,"quiet");}
     private static void activate(ActivityScenario<PackManagerActivity> s)throws Exception{manage();dialogControl(context().getString(R.string.uxm03_activate_profile,"quiet"));m03Dialog(android.R.string.ok);m03Frame(s);}
-    private static void override(ActivityScenario<PackManagerActivity> s,String module,String name)throws Exception{manage();int label=R.string.mod03_chatgpt_app_override;androidx.test.espresso.Espresso.onView(m03Spinner(label)).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(androidx.test.espresso.action.ViewActions.scrollTo(),androidx.test.espresso.action.ViewActions.click());androidx.test.espresso.Espresso.onData(org.hamcrest.Matchers.is((Object)name)).perform(androidx.test.espresso.action.ViewActions.click());m03Dialog(android.R.string.ok);m03Frame(s);}
+    private static void override(ActivityScenario<PackManagerActivity> s,String module,String name)throws Exception{
+        manage();int label=R.string.mod03_chatgpt_app_override;
+        var dialog=androidx.test.espresso.matcher.RootMatchers.isDialog();
+        var title=androidx.test.espresso.matcher.ViewMatchers.hasDescendant(androidx.test.espresso.matcher.ViewMatchers.withText(R.string.uxm03_manage_profiles));
+        View spinner=TransitionActions.scrollClickReady(m03Spinner(label),dialog,title,TransitionReadiness.Operation.M03_CONTROL);
+        TransitionActions.popupChoice(name);
+        // The accepted override must not replace its management window/spinner.
+        var chosen=new org.hamcrest.TypeSafeMatcher<View>(){
+            @Override public void describeTo(org.hamcrest.Description d){d.appendText("same management spinner with accepted selection");}
+            @Override protected boolean matchesSafely(View v){return v==spinner&&v instanceof android.widget.Spinner&&name.equals(((android.widget.Spinner)v).getSelectedItem());}
+        };
+        TransitionActions.clickReady(m03Button(android.R.string.ok),dialog,org.hamcrest.Matchers.allOf(title,androidx.test.espresso.matcher.ViewMatchers.hasDescendant(chosen)),TransitionReadiness.Operation.M03_DIALOG);
+        m03Frame(s);
+    }
     private static void remove(ActivityScenario<PackManagerActivity> s)throws Exception{manage();dialogControl(context().getString(R.string.uxm03_remove_named,"quiet"));m03Dialog(android.R.string.ok);m03Dialog(android.R.string.ok);m03Frame(s);m03Selected(R.string.mod03_edit_profile,"default");}
     private static void assertDraft(String module,ModuleConfig.ProfileDocument<?,?> expected)throws Exception{var d=store().read(module);assertNotNull(d);assertEquals(expected.canonical(),d.document.canonical());}
     private static void open(ActivityScenario<PackManagerActivity> s)throws Exception{m03Ready(s,R.string.uxm03_manage_profiles,false,null);}

@@ -276,7 +276,7 @@ public final class PackManagerActivity extends AppCompatActivity {
         }
     }
     private void renderHeader(Model m,HookSdk.ModuleDescriptor module){
-        hero.removeAllViews();tabs.removeAllViews();hero.setVisibility(View.VISIBLE);tabStrip.setVisibility(View.VISIBLE);
+        hero.removeAllViews();hero.setVisibility(View.VISIBLE);tabStrip.setVisibility(View.VISIBLE);
         ImageView icon=new ImageView(this);icon.setImageResource(R.drawable.ic_hooklab);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         UnifiedCatalog.Module entry=CatalogHolder.INSTANCE.module(module.id);
         if(entry!=null&&entry.group.packages.size()==1)try{icon.setImageDrawable(getPackageManager().getApplicationIcon(entry.group.packages.iterator().next()));}catch(PackageManager.NameNotFoundException|RuntimeException ignored){}
@@ -287,8 +287,35 @@ public final class PackManagerActivity extends AppCompatActivity {
         summary.addView(WorkspaceUi.label(this,getString(m.generation.isEmpty()?R.string.uxm02_publication_unknown:R.string.uxm02_published),13,true));
         hero.addView(WorkspaceUi.header(this,icon,summary,compact));
         int[] names={R.string.mod03_overview,R.string.mod03_configure,R.string.mod03_logs,R.string.mod03_versions};
-        for(int i:new int[]{1,0,2,3}){final int next=i;MaterialButton b=WorkspaceUi.tab(this,getString(names[i])+(tab==i?" · "+getString(R.string.mod03_selected):""),tab==i,()->{if(!busy&&tab!=next){tab=next;render(m);workspaceScroll.scrollTo(0,0);}});b.setTag("uxm02:tab:"+i);tabs.addView(b,new LinearLayout.LayoutParams(-2,-2));buttons.add(b);}
-        tabStrip.post(()->{for(int i=0;i<tabs.getChildCount();i++){View v=tabs.getChildAt(i);if(v.isSelected())tabStrip.smoothScrollTo(Math.max(0,v.getLeft()),0);}});
+        boolean initial=tabs.getChildCount()==0;
+        for(int i:new int[]{1,0,2,3}){
+            final int next=i;String tag="uxm02:tab:"+i;
+            String label=getString(names[i])+(tab==i?" · "+getString(R.string.mod03_selected):"");
+            MaterialButton b=tabs.findViewWithTag(tag);
+            if(b==null){
+                b=WorkspaceUi.tab(this,label,tab==i,()->{
+                    Model currentModel=latest;
+                    if(visible&&alive()&&!busy&&currentModel!=null&&tab!=next){tab=next;render(currentModel);workspaceScroll.scrollTo(0,0);}
+                });
+                b.setTag(tag);tabs.addView(b,new LinearLayout.LayoutParams(-2,-2));
+            }else WorkspaceUi.bindTab(b,label,tab==i);
+            b.setEnabled(!busy);buttons.add(b);
+        }
+        // A recreated Activity may start on an offscreen tab. Reveal it once,
+        // synchronously at first layout, never enqueue scrolling on model refresh.
+        if(initial){
+            final int first=tab;
+            tabStrip.addOnLayoutChangeListener(new View.OnLayoutChangeListener(){
+                @Override public void onLayoutChange(View view,int l,int t,int rr,int b,int ol,int ot,int orr,int ob){
+                    if(view.getWidth()<=0)return;
+                    view.removeOnLayoutChangeListener(this);
+                    if(tab==first&&alive()){
+                        View selected=tabs.findViewWithTag("uxm02:tab:"+first);
+                        if(selected!=null)selected.requestRectangleOnScreen(new android.graphics.Rect(0,0,selected.getWidth(),selected.getHeight()),true);
+                    }
+                }
+            });
+        }
     }
     private void logs(Model m,HookSdk.ModuleDescriptor module){
         DiagnosticTimeline.Filter filter=new DiagnosticTimeline.Filter();Set<String> ids=new HashSet<>();for(HookSdk.HookDescriptor h:CatalogHolder.INSTANCE.descriptors(module.id))ids.add(h.id);filter.groupHooks=ids;

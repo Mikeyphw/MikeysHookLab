@@ -50,3 +50,13 @@ def hook_detail(samples, cap):
     return {**result, 'median_target_ns': 1_000_000_000,
             'absolute_ceiling_ns': 2_000_000_000,
             'pass': result['median_ns'] <= 1_000_000_000 and result['max_ns'] <= 2_000_000_000}
+
+
+def session_remove(samples, cap):
+    """HF21 owner-approved expanded secure-dialog journey, not direct removal."""
+    require(type(cap) is int and cap == 450_000_000, 'Session removal predecessor cap drift')
+    result = evaluate(samples, cap)
+    return {**result, 'policy': 'hooklab.uxm.timing.session-remove.hf21.v1',
+            'comparison_kind': 'expanded-journey', 'median_target_ns': 1_200_000_000,
+            'absolute_ceiling_ns': 1_800_000_000,
+            'pass': result['median_ns'] <= 1_200_000_000 and result['max_ns'] <= 1_800_000_000}

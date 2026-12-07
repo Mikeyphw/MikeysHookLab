@@ -140,7 +140,7 @@ WORKSPACE_PHASES = frozenset(('WORKSPACE_SETUP','WORKSPACE_WRITE', *(f'WORKSPACE
 
 
 M01_OPS = ('apps-open', 'apps-search', 'apps-empty', 'apps-clear', 'apps-recreate', 'settings-open', 'settings-back')
-M01_PHASES = frozenset(('M01_SETUP','M01_WRITE', *(f'M01_{i}_{op.replace("-","_").upper()}_{step}' for i in range(1,9) for op in M01_OPS for step in ('ACTION','READY','FRAME'))))
+M01_PHASES = frozenset(('M01_SETUP','M01_WRITE', *(f'M01_{i}_{step}' for i in range(1,9) for step in ('HOME_ACTION','HOME_READY','MODULES_ACTION','MODULES_READY')), *(f'M01_{i}_{op.replace("-","_").upper()}_{step}' for i in range(1,9) for op in M01_OPS for step in ('ACTION','READY','FRAME'))))
 M01_TEST = 'com.mikeyphw.hooklab.qa.UxmM01PerformanceTest#'
 
 

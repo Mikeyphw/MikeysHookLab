@@ -28,10 +28,16 @@ public final class WorkspaceUi {
         line.addView(icon,new LinearLayout.LayoutParams(size,size));summary.setPadding(dp(context,12),0,0,0);line.addView(summary,new LinearLayout.LayoutParams(0,-2,1));return line;
     }
     public static com.google.android.material.button.MaterialButton tab(Context c,CharSequence label,boolean selected,Runnable open){
-        var button=new com.google.android.material.button.MaterialButton(c);FlatUi.button(button);button.setText(label);button.setSelected(selected);button.setMinimumHeight(dp(c,50));
+        var button=new com.google.android.material.button.MaterialButton(c);FlatUi.button(button);button.setMinimumHeight(dp(c,50));
+        bindTab(button,label,selected);button.setOnClickListener(v->open.run());return button;
+    }
+    /** Update presentation without replacing the navigation target or its listener. */
+    public static void bindTab(com.google.android.material.button.MaterialButton button,CharSequence label,boolean selected){
+        if(!label.toString().contentEquals(button.getText()))button.setText(label);
+        button.setSelected(selected);
         int fill=MaterialColors.getColor(button,selected?androidx.appcompat.R.attr.colorPrimary:com.google.android.material.R.attr.colorSurfaceContainer);
         int ink=MaterialColors.getColor(button,selected?com.google.android.material.R.attr.colorOnPrimary:com.google.android.material.R.attr.colorOnSurface);
-        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(fill));button.setTextColor(ink);button.setOnClickListener(v->open.run());return button;
+        button.setBackgroundTintList(android.content.res.ColorStateList.valueOf(fill));button.setTextColor(ink);
     }
     public static com.google.android.material.dialog.MaterialAlertDialogBuilder preview(Context c,int title,CharSequence message){
         return new com.google.android.material.dialog.MaterialAlertDialogBuilder(c).setTitle(title).setMessage(message).setNegativeButton(android.R.string.cancel,null);

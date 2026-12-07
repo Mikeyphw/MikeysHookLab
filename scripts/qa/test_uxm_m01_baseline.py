@@ -158,7 +158,11 @@ class M01Baseline(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, patch.object(n,'clear_failure_checkpoint'), patch.object(n,'failure_checkpoint') as query, patch.object(c.subprocess,'run',return_value=subprocess.CompletedProcess([],0,terminal,'')) as child:
             c.instrument(method,Path(folder),IDENT,APP,TEST)
             self.assertIn(name,child.call_args.args[0]); query.assert_not_called()
-        self.assertEqual(len(c.M01_PHASES),170)
+        legacy_phases={'M01_SETUP','M01_WRITE'}|{f'M01_{i}_{op.replace("-","_").upper()}_{step}' for i in range(1,9) for op in c.M01_OPS for step in ('ACTION','READY','FRAME')}
+        setup_phases={f'M01_{i}_{step}' for i in range(1,9) for step in ('HOME_ACTION','HOME_READY','MODULES_ACTION','MODULES_READY')}
+        self.assertEqual(len(legacy_phases),170)
+        self.assertEqual(len(setup_phases),32)
+        self.assertEqual(c.M01_PHASES,legacy_phases|setup_phases)
         self.assertIn('M01_3_SETTINGS_BACK_FRAME',c.M01_PHASES)
         java=c.ROOT/'app/src/androidTest/java/com/mikeyphw/hooklab/qa'
         evidence=(java/'QaFailureEvidence.java').read_text()

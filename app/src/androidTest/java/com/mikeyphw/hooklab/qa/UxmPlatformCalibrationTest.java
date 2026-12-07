@@ -95,7 +95,7 @@ public final class UxmPlatformCalibrationTest {
             box(a,12,220,w-12,221,0,3);label(a,"Confirmed",16,247,15,8,false);label(a,"Pending",16,273,15,9,false);label(a,"Failed",16,299,15,10,false);box(a,12,320,w-12,372,16,6);label(a,"Review changes",24,352,15,7,true);a.restore();}
     }
     interface Ready { boolean check(View root); }
-    private static <T extends View> T find(View v,Class<T> type){
+    static <T extends View> T find(View v,Class<T> type){
         if(type.isInstance(v))return type.cast(v);
         if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){T found=find(g.getChildAt(i),type);if(found!=null)return found;}}
         return null;
@@ -445,6 +445,14 @@ public final class UxmPlatformCalibrationTest {
         var target=allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(Button.class),withTagValue(is((Object)("uxm02:tab:"+workspaceIndex(label)))),androidx.test.espresso.matcher.ViewMatchers.withText(label));
         TransitionActions.scrollClickReady(target,null,null,TransitionReadiness.Operation.WORKSPACE_TAB);
     }
+    private static java.util.List<View> workspaceTabs(ActivityScenario<PackManagerActivity> s){
+        java.util.List<View> result=new java.util.ArrayList<>();
+        s.onActivity(a->{for(int i=0;i<4;i++){View button=workspaceTagged(a.getWindow().getDecorView(),"uxm02:tab:"+i);assertNotNull(button);result.add(button);}});
+        return result;
+    }
+    private static void sameWorkspaceTabs(ActivityScenario<PackManagerActivity> s,java.util.List<View> expected){
+        java.util.List<View> actual=workspaceTabs(s);for(int i=0;i<4;i++)assertSame("Workspace tab replaced during ordinary render",expected.get(i),actual.get(i));
+    }
     @Test public void workspacePerformance()throws Exception{
         phase="WORKSPACE_SETUP";
         try{
@@ -456,11 +464,13 @@ public final class UxmPlatformCalibrationTest {
                         phase="WORKSPACE_"+i+"_"+module.toUpperCase(java.util.Locale.ROOT)+"_OPEN_ACTION";long start=SystemClock.elapsedRealtimeNanos();
                         try(ActivityScenario<PackManagerActivity> s=ActivityScenario.launch(PackManagerActivity.appsIntent(app(),module))){
                             workspaceElapsed(data,i,module+"-open",s,expected,R.string.mod03_overview,start);
-                            workspaceAction(data,i,module+"-configure",s,expected,R.string.mod03_configure,()->workspaceTab(R.string.mod03_configure));
+                            var beforeTabs=workspaceTabs(s);
+                            workspaceAction(data,i,module+"-configure",s,expected,R.string.mod03_configure,()->workspaceTab(R.string.mod03_configure));sameWorkspaceTabs(s,beforeTabs);
                             workspaceAction(data,i,module+"-recreate",s,expected,R.string.mod03_configure,s::recreate);
-                            workspaceAction(data,i,module+"-logs",s,expected,R.string.mod03_logs,()->workspaceTab(R.string.mod03_logs));
-                            workspaceAction(data,i,module+"-versions",s,expected,R.string.mod03_versions,()->workspaceTab(R.string.mod03_versions));
-                            workspaceAction(data,i,module+"-overview",s,expected,R.string.mod03_overview,()->workspaceTab(R.string.mod03_overview));
+                            var recreatedTabs=workspaceTabs(s);for(int j=0;j<4;j++)assertNotSame(beforeTabs.get(j),recreatedTabs.get(j));
+                            workspaceAction(data,i,module+"-logs",s,expected,R.string.mod03_logs,()->workspaceTab(R.string.mod03_logs));sameWorkspaceTabs(s,recreatedTabs);
+                            workspaceAction(data,i,module+"-versions",s,expected,R.string.mod03_versions,()->workspaceTab(R.string.mod03_versions));sameWorkspaceTabs(s,recreatedTabs);
+                            workspaceAction(data,i,module+"-overview",s,expected,R.string.mod03_overview,()->workspaceTab(R.string.mod03_overview));sameWorkspaceTabs(s,recreatedTabs);
                         }
                     }
                 }

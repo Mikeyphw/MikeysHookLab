@@ -84,11 +84,13 @@ public final class UxmM01PerformanceTest {
     /** Same real destination predicates and two stable observations as the
      * legacy witness. Poll the main thread directly instead of waiting for
      * unrelated global idleness and sleeping 200ms while IME animates. */
-    private static View ready(ActivityScenario<MainActivity> s,Ready predicate){
+    private static View ready(ActivityScenario<MainActivity> s,Ready predicate){return ready(s,predicate,null);}
+    private static View ready(ActivityScenario<MainActivity> s,Ready predicate,java.util.function.Function<View,java.util.EnumSet<TransitionReadiness.Condition>> diagnostic){
         android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
         // The scenario owns exactly one real resumed MainActivity throughout
         // the campaign, including its replacement after recreate().
-        return M01StableObservation.await(10_000,SystemClock::elapsedRealtime,SystemClock::sleep,deadline->{
+        var missing=new java.util.concurrent.atomic.AtomicReference<>(java.util.EnumSet.of(TransitionReadiness.Condition.ACTIVITY));
+        try{return M01StableObservation.await(10_000,SystemClock::elapsedRealtime,SystemClock::sleep,deadline->{
             final View[] observed={null};
             java.util.concurrent.CountDownLatch done=new java.util.concurrent.CountDownLatch(1);
             java.util.concurrent.atomic.AtomicReference<Throwable> error=new java.util.concurrent.atomic.AtomicReference<>();
@@ -96,12 +98,21 @@ public final class UxmM01PerformanceTest {
                 try{
                     var resumed=androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
                         .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED);
-                    if(resumed.size()!=1)return;
+                    if(resumed.size()!=1){missing.set(java.util.EnumSet.of(TransitionReadiness.Condition.ACTIVITY));return;}
                     android.app.Activity activity=resumed.iterator().next();
-                    if(!(activity instanceof MainActivity)||activity.isFinishing()||activity.isDestroyed())return;
+                    if(!(activity instanceof MainActivity)||activity.isFinishing()||activity.isDestroyed()){missing.set(java.util.EnumSet.of(TransitionReadiness.Condition.ACTIVITY));return;}
                     View root=activity.getWindow().getDecorView();
-                    if(root.isAttachedToWindow()&&root.hasWindowFocus()&&root.isHardwareAccelerated()
-                            &&root.getWidth()>0&&root.getHeight()>0&&predicate.check(root))observed[0]=root;
+                    var failed=java.util.EnumSet.noneOf(TransitionReadiness.Condition.class);
+                    if(!root.isAttachedToWindow())failed.add(TransitionReadiness.Condition.ATTACHED);
+                    if(!root.hasWindowFocus())failed.add(TransitionReadiness.Condition.FOCUSED);
+                    if(!root.isHardwareAccelerated())failed.add(TransitionReadiness.Condition.HARDWARE);
+                    if(root.getWidth()<=0||root.getHeight()<=0)failed.add(TransitionReadiness.Condition.SIZE);
+                    if(!predicate.check(root)){
+                        if(diagnostic!=null)failed.addAll(diagnostic.apply(root));
+                        failed.add(TransitionReadiness.Condition.DESTINATION);
+                    }
+                    missing.set(failed.isEmpty()?java.util.EnumSet.of(TransitionReadiness.Condition.STABLE):failed);
+                    if(failed.isEmpty())observed[0]=root;
                 }catch(RuntimeException|AssertionError|LinkageError failure){error.set(failure);}
                 finally{done.countDown();}
             };
@@ -116,7 +127,22 @@ public final class UxmM01PerformanceTest {
             }
             if(error.get()!=null)throw new AssertionError("M01 readiness observation failed",error.get());
             return observed[0];
-        });
+        });}catch(M01StableObservation.Timeout timeout){throw new TransitionReadiness.Failure(TransitionReadiness.Operation.M01_DESTINATION,missing.get(),timeout);}
+    }
+    private static java.util.EnumSet<TransitionReadiness.Condition> initialDestination(View root,int menu,int title,boolean catalog){
+        var failed=java.util.EnumSet.noneOf(TransitionReadiness.Condition.class);
+        com.google.android.material.navigation.NavigationBarView nav=root.findViewById(R.id.hooklab_primary_navigation);
+        if(nav==null||nav.getSelectedItemId()!=menu)failed.add(TransitionReadiness.Condition.SELECTED);
+        var toolbar=find(root,com.google.android.material.appbar.MaterialToolbar.class);
+        if(toolbar==null||!root.getContext().getString(title).contentEquals(toolbar.getTitle()==null?"":toolbar.getTitle()))failed.add(TransitionReadiness.Condition.TITLE);
+        if(catalog){
+            android.widget.EditText field=root.findViewById(R.id.hooklab_catalog_search);
+            if(field==null||!field.isAttachedToWindow()||!field.isShown()||!field.isEnabled()||field.getWidth()<=0||field.getHeight()<Math.round(48*root.getResources().getDisplayMetrics().density)||field.getText().length()!=0)failed.add(TransitionReadiness.Condition.SEARCH);
+            var insets=androidx.core.view.ViewCompat.getRootWindowInsets(root);
+            if(insets==null||insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()))failed.add(TransitionReadiness.Condition.IME);
+            if(nav==null||!nav.isShown())failed.add(TransitionReadiness.Condition.NAVIGATION);
+        }
+        return failed;
     }
     private void timed(Map<String,JSONArray> rows,int i,String op,ActivityScenario<MainActivity> s,Action action,Ready predicate)throws Exception{
         timed(rows,i,op,s,action,predicate,null);
@@ -142,7 +168,9 @@ public final class UxmM01PerformanceTest {
                 for(int i=1;i<=8;i++){
                     phase="M01_SETUP";SharedPreferences.Editor edit=prefs.edit();for(String k:CATALOG_KEYS)edit.remove(k);assertTrue(edit.commit());
                     try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
-                        ready(s,r->route(r,201,R.string.app_name));nav(s,202);ready(s,r->catalog(r,"",false,false));
+                        phase="M01_"+i+"_HOME_READY";ready(s,r->route(r,201,R.string.app_name),r->initialDestination(r,201,R.string.app_name,false));
+                        phase="M01_"+i+"_MODULES_ACTION";nav(s,202);
+                        phase="M01_"+i+"_MODULES_READY";ready(s,r->catalog(r,"",false,false),r->initialDestination(r,202,R.string.uxm_modules,true));
                         timed(rows,i,"apps-open",s,()->nav(s,204),r->apps(r,"",false,false,true,true));
                         // First observed search is retained separately; seven later trials
                         // retain the complete user tap, keyboard, result and frame path.
@@ -169,7 +197,7 @@ public final class UxmM01PerformanceTest {
                         timed(rows,i,"apps-empty",s,()->onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(EMPTY)),r->apps(r,EMPTY,true,true,false,false));
                         timed(rows,i,"apps-clear",s,()->{onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(""));closeSoftKeyboard();},r->apps(r,"",false,true,true,true));
                         timed(rows,i,"apps-recreate",s,s::recreate,r->apps(r,"",false,true,true,true));
-                        phase="M01_SETUP";nav(s,201);ready(s,r->route(r,201,R.string.app_name));
+                        phase="M01_"+i+"_HOME_ACTION";nav(s,201);phase="M01_"+i+"_HOME_READY";ready(s,r->route(r,201,R.string.app_name),r->initialDestination(r,201,R.string.app_name,false));
                         timed(rows,i,"settings-open",s,()->nav(s,205),r->route(r,205,R.string.settings)&&r.findViewWithTag("r04:action:"+R.string.r03_theme)!=null);
                         timed(rows,i,"settings-back",s,()->androidx.test.espresso.Espresso.pressBack(),r->route(r,201,R.string.app_name));
                     }
