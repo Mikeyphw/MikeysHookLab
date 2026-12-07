@@ -17,12 +17,12 @@ public final class HookGroupCatalogTest {
             spec("mcc.diamond.control", "br.art.code.meucronogramacapilar"),
             spec("neostore.obtainx.manual", "com.machiav3lli.fdroid"),
             spec("droidify.obtainx.manual", "com.looker.droidify"),
-            spec("wordmaster.night.filter", "com.fugo.wowsolitaire"),
+            spec("chatgpt.codeblock.termux.handoff", "com.openai.chatgpt"),
             spec("chatgpt.codeblock.copy.probe", "com.openai.chatgpt"));
     }
     @Test public void allFiveRegisteredHooksAssignedExactlyOnce() {
         List<HookGroupCatalog.Group> groups = HookGroupCatalog.groups(five());
-        assertEquals(4, groups.size());
+        assertEquals(3, groups.size());
         java.util.Set<String> ids = new java.util.HashSet<>();
         for (HookGroupCatalog.Group group : groups)
             for (TweakSpec hook : group.members)
@@ -36,7 +36,7 @@ public final class HookGroupCatalogTest {
         List<TweakSpec> synthetic = new ArrayList<>(five());
         synthetic.set(2, spec("droidify.obtainx.manual", "com.machiav3lli.fdroid"));
         Map<String,List<TweakSpec>> packages = HookGroupCatalog.byPackage(synthetic);
-        assertEquals(4, packages.size());
+        assertEquals(3, packages.size());
         assertEquals(2, packages.get("com.machiav3lli.fdroid").size());
         assertEquals("droidify.obtainx.manual", HookGroupCatalog.byId(synthetic,
                 "droidify.obtainx.manual").id);

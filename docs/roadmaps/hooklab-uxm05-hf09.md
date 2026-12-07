@@ -1,0 +1,8 @@
+# UX-M05-HF09 — UI stabilization and module retirement
+
+Owner-directed successor to HF08. The previous design and acquisition receipts remain historical evidence, not the current module roster. No visual, device, or release approval is implied.
+
+- Retire the WordMaster hook, app scope, typed configuration, UI provider, pack production and dedicated regression journeys. Preserve ChatGPT, ObtainX and MCC behavior. Keep only narrow fail-closed compatibility handling for old signed metadata and installed selections; do not load retired code. Old remote generations require explicit reviewed publication. Previously published assets are not deleted; a successor index revokes their retired digests.
+- Preserve original historical predecessor receipts and their verification. The retired M03 acquisition workflow and executable test-only insertion fixtures are removed; verification reads original pinned Git bytes. Live browser reference successors exclude the retired module.
+- Defer CI24 on automatic events while `config/ci24-ui-stabilization.json` is present. All other applicable gates still run. An automatic receipt with deferred CI24 is `UI_STABILIZATION_NOT_FULLY_QUALIFIED`, never a full PASS. Standalone CI24 and manual full Android CI remain available; delete the policy marker to restore automatic scheduling after stabilization. Full release qualification still requires a fresh exact-source manual full run with all 24 shards.
+- HF09 cold search and recreation optimizations preserve the original 1,000 ms and 400 ms limits and record exact search phase timings. Hosted Android compilation and UI measurement remain necessary.

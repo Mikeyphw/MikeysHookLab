@@ -1,10 +1,10 @@
-#!/usr/bin/env python3
 """M4 source guard; hosted build, lint and APK inspection remain separate gates."""
 import hashlib
 import pathlib
 import subprocess
-import xml.etree.ElementTree as ET
+import sys
 import tomllib
+import xml.etree.ElementTree as ET
 
 r = pathlib.Path(__file__).resolve().parents[1]
 def read(p): return (r/p).read_text(encoding='utf-8')
@@ -22,8 +22,8 @@ query_list = root.findall('queries')
 check(len(query_list)==1 and all(x.tag=='package' for x in query_list[0])
       and [x.get(ns+'name') for x in query_list[0]]==[
           'br.art.code.meucronogramacapilar','com.machiav3lli.fdroid',
-          'com.looker.droidify','com.fugo.wowsolitaire','com.openai.chatgpt','dev.bikram.obtainx','com.termux'],
-      'exact MCC/Neo Store/Droid-ify/Word Master/ChatGPT/ObtainX visibility only')
+          'com.looker.droidify','com.openai.chatgpt','dev.bikram.obtainx','com.termux'],
+      'exact MCC/Neo Store/Droid-ify/ChatGPT/ObtainX visibility only')
 check(app.get(ns+'allowBackup')=='false' and app.get(ns+'name')=='.HookLabApp', 'lifecycle application')
 act = {a.get(ns+'name'):a for a in app.findall('activity')}
 check(len(app.findall('activity'))==5 and set(act)=={'.ui.MainActivity','.mcc.MccControlActivity','.termux.TermuxBridgeActivity','.packs.PackManagerActivity','.packs.RepositoryActivity'}
@@ -58,9 +58,9 @@ check("version '9.1.1'" in read('build.gradle') and 'version = release(37)' in r
       and 'compileSdk 37' not in read('app/build.gradle')
       and 'targetSdk 36' in read('app/build.gradle'), 'supported AGP/API37 while preserving targetSdk36')
 # The optional SDK cache must preserve the exact official installer inputs.
-import sys
 sys.path.insert(0,str(r/'scripts/qa'))
 from sdk_cache import PACKAGES
+
 sdk_action=read('.github/actions/hooklab-sdk-cache/action.yml')
 sdk_source=read('scripts/qa/sdk_cache.py')
 check(PACKAGES['build']==('platforms;android-37.0','build-tools;36.0.0')
@@ -87,7 +87,7 @@ meta = r/'app/src/main/resources/META-INF/xposed'
 check((meta/'java_init.list').read_text().strip()=='com.mikeyphw.hooklab.hook.HookLabModule'
       and (meta/'scope.list').read_text(encoding='utf-8').splitlines()==[
           'br.art.code.meucronogramacapilar','com.machiav3lli.fdroid',
-          'com.looker.droidify','com.fugo.wowsolitaire','com.openai.chatgpt'],
+          'com.looker.droidify','com.openai.chatgpt'],
       'modern entry identity and exact recommended host scope')
 check((meta/'module.prop').read_text().splitlines()==[
       'minApiVersion=102','targetApiVersion=102','staticScope=false',
@@ -268,7 +268,6 @@ subprocess.run(['python3','-B',str(r/'scripts/check_signing_contract.py')],check
 subprocess.run(['python3','-B',str(r/'scripts/test_signing.py')],check=True)
 
 # WM01: new Unity night appearance remains opt-in and scene-level proof requires device.
-subprocess.run(['python3','-B',str(r/'scripts/check_wordmaster_contract.py')],check=True)
 subprocess.run(['python3','-B',str(r/'scripts/check_cgt01_probe_contract.py')],check=True)
 
 # MCC source/negative tests run in CI. APK binary is independently verified off-CI.
@@ -287,7 +286,7 @@ check('BuiltinRegistry.current()' in read('app/src/main/java/com/mikeyphw/hookla
 main_source = read('app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java')
 check(all(hook in group_source for hook in (
     'mcc.diamond.control', 'neostore.obtainx.manual', 'droidify.obtainx.manual',
-    'wordmaster.night.filter', 'chatgpt.codeblock.copy.probe')),
+    'chatgpt.codeblock.copy.probe')),
     'UI-04 every reviewed registered hook grouped')
 check('selectedHookId = entry.spec.id' in main_source
     and 'HookDetailRoute.hook(environment.all(), selectedHookId)' in main_source
@@ -295,9 +294,17 @@ check('selectedHookId = entry.spec.id' in main_source
     and 'HookDetailRoute.hook(environment.all(), requested) != null' in main_source
     and (r/'app/src/test/java/com/mikeyphw/hooklab/core/HookDetailRouteTest.java').is_file(),
     'UI-04/UI-05 independent hook-ID routing and invalid-selection rejection')
-check('appearance.edit().putInt(UI04_VIEW_KEY, mode).putInt("catalog.scroll",0).apply()' in main_source
-    and 'appearance.edit().putString(UI04_QUERY_KEY, catalogQuery).remove("catalog.search.collapsed").apply()' in main_source
-    and 'HookGroupCatalog.groups(environment.all())' in main_source,
+catalog_save=main_source.split('private void saveCatalogState(int route)',1)[1].split('private void loadCatalogState(int route)',1)[0]
+check(all(token in catalog_save for token in (
+    'queryKey=catalogKey(route,"query")', 'scrollKey=catalogKey(route,"scroll")', 'filterKey=catalogKey(route,"filter")',
+    'appearance.edit().putString(queryKey,saved.query).putInt(scrollKey,saved.scroll)',
+    '.putString(filterKey,saved.filter.name()).apply()', 'catalogStates.put(route,saved)',
+    'saved.query.equals(appearance.getString(queryKey,""))', 'saved.scroll==appearance.getInt(scrollKey,0)',
+    'saved.filter.name().equals(appearance.getString(filterKey,"INSTALLED"))'))
+    and catalog_save.index('catalogStates.put(route,saved)') < catalog_save.index('if(saved.query.equals') < catalog_save.index('appearance.edit()')
+    and 'unifiedCatalog.searchModules(catalogQuery' in main_source
+    and 'unifiedCatalog.searchApps(catalogQuery' in main_source
+    and 'route==APPS?"apps":"modules"' in main_source,
     'UI-04 local group/app persistence and catalog discovery')
 check((r/'app/src/test/java/com/mikeyphw/hooklab/core/HookGroupCatalogTest.java').is_file(),
     'UI-04 pure Java catalog invariants tested in hosted CI')
@@ -308,10 +315,12 @@ main_ui05 = read('app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java')
 store_ui05 = read('app/src/main/java/com/mikeyphw/hooklab/ui/FrameworkStateStore.java')
 check('HookDetailRoute.hook(environment.all(), selectedHookId)' in main_ui05
       and 'HookDetailRoute.group(HookGroupCatalog.groups(environment.all()), selectedGroupId)' in main_ui05
-      and 'page == APP_DETAIL || page == APPS || page == GROUP_DETAIL || page==PACKAGE_DETAIL ? NAV_APPS' in main_ui05,
+      and 'CatalogNavigation.itemForRoute(page)' in main_ui05
+      and 'unifiedCatalog.target(UnifiedCatalog.Kind.APP,pkg)' in main_ui05
+      and 'workspaceIntent(this,module.descriptor.id)' in main_ui05,
       'UI-05 exact hook/group identity and Hooks nav')
-check('group.packages' in main_ui05 and 'removeScope(expected, pkg)' in main_ui05
-      and 'requestScope(expected, pkg)' in main_ui05
+check('group.packages' in main_ui05 and 'removeScope(expected,pkg)' in main_ui05
+      and 'requestScope(expected,pkg)' in main_ui05
       and 'confirmSafetyLock(s, spec.id, !lock)' in main_ui05,
       'UI-05 independent per-target scope and per-hook safety control')
 check('prefs!=null&&prefs.edit().putBoolean(key, value).commit()' in store_ui05
@@ -319,7 +328,8 @@ check('prefs!=null&&prefs.edit().putBoolean(key, value).commit()' in store_ui05
       and 'environment.app.frameworkCommandsChanged();' in store_ui05 and 'frameworkObserver = ' in main_ui05 and 'stateStore.refresh()' in main_ui05,
       'UI-05 framework remote preference commit/readback source contract')
 check('showGroup(HookGroupCatalog.Group group)' in main_ui05
-      and 'goTo(GROUP_DETAIL,true)' in main_ui05
+      and 'openCatalogGroup(group)' in main_ui05
+      and 'openModule(unifiedCatalog.group(group.id))' in main_ui05
       and 'selectedHookId = entry.spec.id' in main_ui05
       and 'HookDetailRoute.hook(environment.all(), requested) != null' in main_ui05
       and 'new androidx.appcompat.app.AlertDialog.Builder(this)' in main_ui05,
@@ -365,8 +375,8 @@ check('HomeDashboardModel.project(' in home_activity
       and 'diagnosticsStore()' in home_activity
       and 'summary.latestImported == null' in home_activity
       and 'R.string.ui06_import_warning' in home_activity
-      and 'goTo(DIAGNOSTICS)' in home_activity
-      and 'goTo(APPS)' in home_activity,
+      and 'goTo(diagnosticTab)' in home_activity
+      and 'goTo(MODULES)' in home_activity,
       'UI-06 real Home routes and explicit imported-event provenance')
 check('capturePage()' in home_activity and 'R.string.dx02_capture' in home_activity
       and (r/'app/src/test/java/com/mikeyphw/hooklab/ui/HomeDashboardModelTest.java').is_file(),
@@ -456,7 +466,7 @@ check('getPackageInfo(' in ui07_main and 'GET_SIGNING_CERTIFICATES' in ui07_main
       'UI-07 P03 runtime app identity, signing fingerprint, privacy and native Help')
 check('case HELP: helpPage(); break;' in ui07_main
       and 'out.putInt("page", page)' in ui07_main
-      and 'if(page<HOME||page>PRIVACY)page=HOME' in ui07_main
+      and 'if(page<HOME||page>APPS)page=HOME' in ui07_main
       and 'out.putInt("helpReturnPage", helpReturnPage)' in ui07_main
       and 'status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE)' in ui07_mcc
       and (r/'app/src/test/java/com/mikeyphw/hooklab/ui/Ui07ScopeModelTest.java').is_file()

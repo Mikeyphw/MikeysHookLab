@@ -24,20 +24,6 @@
           "state": {}
         },
         {
-          "action": "module:wordmaster",
-          "id": "module:wordmaster#1",
-          "label": "W Word Master Effect unconfirmed",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Word Master#1",
-          "label": "Word Master",
-          "role": "heading",
-          "state": {}
-        },
-        {
           "action": "module:obtainx",
           "id": "module:obtainx#1",
           "label": "O ObtainX integration Scope required",
@@ -213,20 +199,6 @@
           "state": {}
         },
         {
-          "action": "module:wordmaster",
-          "id": "module:wordmaster#1",
-          "label": "W Word Master Night filter · 1 hook Effect unconfirmed",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Word Master#1",
-          "label": "Word Master",
-          "role": "heading",
-          "state": {}
-        },
-        {
           "action": "module:obtainx",
           "id": "module:obtainx#1",
           "label": "O ObtainX integration Manual download handoff · 2 hooks Scope required",
@@ -321,7 +293,7 @@
           "label": "Search modules or hooks",
           "role": "textbox",
           "state": {
-            "value": "Word Master"
+            "value": "ObtainX"
           }
         },
         {
@@ -353,16 +325,16 @@
           "state": {}
         },
         {
-          "action": "module:wordmaster",
-          "id": "module:wordmaster#1",
-          "label": "W Word Master Night filter · 1 hook Effect unconfirmed",
+          "action": "module:obtainx",
+          "id": "module:obtainx#1",
+          "label": "O ObtainX integration Manual download handoff · 2 hooks Scope required",
           "role": "button",
           "state": {}
         },
         {
           "action": null,
-          "id": "h3:Word Master#1",
-          "label": "Word Master",
+          "id": "h3:ObtainX integration#1",
+          "label": "ObtainX integration",
           "role": "heading",
           "state": {}
         },
@@ -675,20 +647,6 @@
           "state": {}
         },
         {
-          "action": "module:wordmaster",
-          "id": "module:wordmaster#1",
-          "label": "W Word Master Night filter · 1 hook Effect unconfirmed",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Word Master#1",
-          "label": "Word Master",
-          "role": "heading",
-          "state": {}
-        },
-        {
           "action": "module:obtainx",
           "id": "module:obtainx#1",
           "label": "O ObtainX integration Manual download handoff · 2 hooks Scope required",
@@ -829,20 +787,6 @@
           "state": {}
         },
         {
-          "action": "module:wordmaster",
-          "id": "module:wordmaster#1",
-          "label": "W Word Master Night filter · 1 hook Effect unconfirmed",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Word Master#1",
-          "label": "Word Master",
-          "role": "heading",
-          "state": {}
-        },
-        {
           "action": "module:obtainx",
           "id": "module:obtainx#1",
           "label": "O ObtainX integration Manual download handoff · 2 hooks Scope required",
@@ -930,20 +874,6 @@
           "action": null,
           "id": "h3:ChatGPT#1",
           "label": "ChatGPT",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": "app:wordmaster",
-          "id": "app:wordmaster#1",
-          "label": "W Word Master Word Master · Scope granted",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Word Master#1",
-          "label": "Word Master",
           "role": "heading",
           "state": {}
         },
@@ -1680,160 +1610,6 @@
         }
       ],
       "id": "chatgpt-hook-independent",
-      "theme": "dark",
-      "viewport": [
-        390,
-        844
-      ]
-    },
-    {
-      "components": [
-        {
-          "action": "back",
-          "id": "back#1",
-          "label": "Back",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": "theme",
-          "id": "theme#1",
-          "label": "Toggle theme",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": "more",
-          "id": "more#1",
-          "label": "More actions",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h1:Night filter#1",
-          "label": "Night filter",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h2:Activation#1",
-          "label": "Activation",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "label:Enable hook\n\nThis does not prove runtime execution.#1",
-          "label": "Enable hook This does not prove runtime execution.",
-          "role": "group",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Enable hook#1",
-          "label": "Enable hook",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": "flag:wordmaster:night",
-          "id": "flag:wordmaster:night#1",
-          "label": "Enable hook",
-          "role": "switch",
-          "state": {
-            "checked": true
-          }
-        },
-        {
-          "action": null,
-          "id": "h2:Manage#1",
-          "label": "Manage",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": "module:wordmaster",
-          "id": "module:wordmaster#1",
-          "label": "Module tweaks Configure shared profile and options",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Module tweaks#1",
-          "label": "Module tweaks",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": "activity:wordmaster",
-          "id": "activity:wordmaster#1",
-          "label": "Runtime evidence View module-specific activity",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Runtime evidence#1",
-          "label": "Runtime evidence",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": "safety:wordmaster:night",
-          "id": "safety:wordmaster:night#1",
-          "label": "Safety and compatibility Inspect simulated state",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Safety and compatibility#1",
-          "label": "Safety and compatibility",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "summary:Technical details#1",
-          "label": "Technical details",
-          "role": "disclosure",
-          "state": {}
-        },
-        {
-          "action": "nav:home",
-          "id": "nav:home#1",
-          "label": "Home",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": "nav:modules",
-          "id": "nav:modules#1",
-          "label": "Modules",
-          "role": "button",
-          "state": {
-            "aria-current": "page"
-          }
-        },
-        {
-          "action": "nav:apps",
-          "id": "nav:apps#1",
-          "label": "Apps",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": "nav:settings",
-          "id": "nav:settings#1",
-          "label": "Settings",
-          "role": "button",
-          "state": {}
-        }
-      ],
-      "id": "wordmaster-hook",
       "theme": "dark",
       "viewport": [
         390,
@@ -3894,549 +3670,6 @@
         },
         {
           "action": null,
-          "id": "h1:Word Master#1",
-          "label": "Word Master",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "Module sections#1",
-          "label": "Module sections",
-          "role": "tablist",
-          "state": {}
-        },
-        {
-          "action": "tab:Tweaks",
-          "id": "tab:Tweaks#1",
-          "label": "Tweaks",
-          "role": "tab",
-          "state": {
-            "aria-selected": "true"
-          }
-        },
-        {
-          "action": "tab:Apps",
-          "id": "tab:Apps#1",
-          "label": "Apps",
-          "role": "tab",
-          "state": {
-            "aria-selected": "false"
-          }
-        },
-        {
-          "action": "tab:Activity",
-          "id": "tab:Activity#1",
-          "label": "Activity",
-          "role": "tab",
-          "state": {
-            "aria-selected": "false"
-          }
-        },
-        {
-          "action": "tab:About",
-          "id": "tab:About#1",
-          "label": "About",
-          "role": "tab",
-          "state": {
-            "aria-selected": "false"
-          }
-        },
-        {
-          "action": null,
-          "id": "h2:Hooks#1",
-          "label": "Hooks",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "div:Night filter\n\nEnabled preference · Details#1",
-          "label": "Night filter Enabled preference · Details",
-          "role": "group",
-          "state": {}
-        },
-        {
-          "action": "hook:wordmaster:night",
-          "id": "hook:wordmaster:night#1",
-          "label": "Night filter Enabled preference · Details",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Night filter#1",
-          "label": "Night filter",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": "flag:wordmaster:night",
-          "id": "flag:wordmaster:night#1",
-          "label": "Enable Night filter",
-          "role": "switch",
-          "state": {
-            "checked": true
-          }
-        },
-        {
-          "action": null,
-          "id": "div:Editing profile\nActive: Default\nDefault#1",
-          "label": "Editing profile Active: Default Default",
-          "role": "group",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Editing profile#1",
-          "label": "Editing profile",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": "edit:wordmaster",
-          "id": "edit:wordmaster#1",
-          "label": "Editing profile",
-          "role": "combobox",
-          "state": {
-            "value": "Default"
-          }
-        },
-        {
-          "action": "profiles:wordmaster",
-          "id": "profiles:wordmaster#1",
-          "label": "Manage profiles",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h2:Night filter#1",
-          "label": "Night filter",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "label:Custom filter\n\nUse your configured color and opacity.#1",
-          "label": "Custom filter Use your configured color and opacity.",
-          "role": "group",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Custom filter#1",
-          "label": "Custom filter",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": "value:wordmaster:custom",
-          "id": "value:wordmaster:custom#1",
-          "label": "Custom filter",
-          "role": "switch",
-          "state": {
-            "checked": true
-          }
-        },
-        {
-          "action": null,
-          "id": "h3:Opacity#1",
-          "label": "Opacity",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "out-opacity#1",
-          "label": "84",
-          "role": "status",
-          "state": {}
-        },
-        {
-          "action": "wordmaster:opacity:",
-          "id": "wordmaster:opacity:#1",
-          "label": "Opacity",
-          "role": "slider",
-          "state": {
-            "value": "84"
-          }
-        },
-        {
-          "action": null,
-          "id": "div:Tone\nFilter color\nnavy\nneutral\nwarm#1",
-          "label": "Tone Filter color navy neutral warm",
-          "role": "group",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Tone#1",
-          "label": "Tone",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": "value:wordmaster:tone",
-          "id": "value:wordmaster:tone#1",
-          "label": "Filter tone",
-          "role": "combobox",
-          "state": {
-            "value": "navy"
-          }
-        },
-        {
-          "action": null,
-          "id": "div:Illustrative filter preview\nWord Master\nW O R D S#1",
-          "label": "Illustrative filter preview Word Master W O R D S",
-          "role": "group",
-          "state": {}
-        },
-        {
-          "action": "nav:home",
-          "id": "nav:home#1",
-          "label": "Home",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": "nav:modules",
-          "id": "nav:modules#1",
-          "label": "Modules",
-          "role": "button",
-          "state": {
-            "aria-current": "page"
-          }
-        },
-        {
-          "action": "nav:apps",
-          "id": "nav:apps#1",
-          "label": "Apps",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": "nav:settings",
-          "id": "nav:settings#1",
-          "label": "Settings",
-          "role": "button",
-          "state": {}
-        }
-      ],
-      "id": "wordmaster-tweaks",
-      "theme": "dark",
-      "viewport": [
-        390,
-        844
-      ]
-    },
-    {
-      "components": [
-        {
-          "action": "back",
-          "id": "back#1",
-          "label": "Back",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": "theme",
-          "id": "theme#1",
-          "label": "Toggle theme",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": "more",
-          "id": "more#1",
-          "label": "More actions",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h1:Word Master#1",
-          "label": "Word Master",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "Module sections#1",
-          "label": "Module sections",
-          "role": "tablist",
-          "state": {}
-        },
-        {
-          "action": "tab:Tweaks",
-          "id": "tab:Tweaks#1",
-          "label": "Tweaks",
-          "role": "tab",
-          "state": {
-            "aria-selected": "true"
-          }
-        },
-        {
-          "action": "tab:Apps",
-          "id": "tab:Apps#1",
-          "label": "Apps",
-          "role": "tab",
-          "state": {
-            "aria-selected": "false"
-          }
-        },
-        {
-          "action": "tab:Activity",
-          "id": "tab:Activity#1",
-          "label": "Activity",
-          "role": "tab",
-          "state": {
-            "aria-selected": "false"
-          }
-        },
-        {
-          "action": "tab:About",
-          "id": "tab:About#1",
-          "label": "About",
-          "role": "tab",
-          "state": {
-            "aria-selected": "false"
-          }
-        },
-        {
-          "action": null,
-          "id": "h2:Hooks#1",
-          "label": "Hooks",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "div:Night filter\n\nEnabled preference · Details#1",
-          "label": "Night filter Enabled preference · Details",
-          "role": "group",
-          "state": {}
-        },
-        {
-          "action": "hook:wordmaster:night",
-          "id": "hook:wordmaster:night#1",
-          "label": "Night filter Enabled preference · Details",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Night filter#1",
-          "label": "Night filter",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": "flag:wordmaster:night",
-          "id": "flag:wordmaster:night#1",
-          "label": "Enable Night filter",
-          "role": "switch",
-          "state": {
-            "checked": true
-          }
-        },
-        {
-          "action": null,
-          "id": "div:Editing profile\nActive: Default\nDefault#1",
-          "label": "Editing profile Active: Default Default",
-          "role": "group",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Editing profile#1",
-          "label": "Editing profile",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": "edit:wordmaster",
-          "id": "edit:wordmaster#1",
-          "label": "Editing profile",
-          "role": "combobox",
-          "state": {
-            "value": "Default"
-          }
-        },
-        {
-          "action": "profiles:wordmaster",
-          "id": "profiles:wordmaster#1",
-          "label": "Manage profiles",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h2:Night filter#1",
-          "label": "Night filter",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "label:Custom filter\n\nUse your configured color and opacity.#1",
-          "label": "Custom filter Use your configured color and opacity.",
-          "role": "group",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Custom filter#1",
-          "label": "Custom filter",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": "value:wordmaster:custom",
-          "id": "value:wordmaster:custom#1",
-          "label": "Custom filter",
-          "role": "switch",
-          "state": {
-            "checked": true
-          }
-        },
-        {
-          "action": null,
-          "id": "h3:Opacity#1",
-          "label": "Opacity",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "out-opacity#1",
-          "label": "110",
-          "role": "status",
-          "state": {}
-        },
-        {
-          "action": "wordmaster:opacity:",
-          "id": "wordmaster:opacity:#1",
-          "label": "Opacity",
-          "role": "slider",
-          "state": {
-            "value": "110"
-          }
-        },
-        {
-          "action": null,
-          "id": "div:Tone\nFilter color\nnavy\nneutral\nwarm#1",
-          "label": "Tone Filter color navy neutral warm",
-          "role": "group",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Tone#1",
-          "label": "Tone",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": "value:wordmaster:tone",
-          "id": "value:wordmaster:tone#1",
-          "label": "Filter tone",
-          "role": "combobox",
-          "state": {
-            "value": "warm"
-          }
-        },
-        {
-          "action": null,
-          "id": "div:Illustrative filter preview\nWord Master\nW O R D S#1",
-          "label": "Illustrative filter preview Word Master W O R D S",
-          "role": "group",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Unsaved changes#1",
-          "label": "Unsaved changes",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": "discard:wordmaster",
-          "id": "discard:wordmaster#1",
-          "label": "Discard",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": "review:wordmaster",
-          "id": "review:wordmaster#1",
-          "label": "Review changes",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": "nav:home",
-          "id": "nav:home#1",
-          "label": "Home",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": "nav:modules",
-          "id": "nav:modules#1",
-          "label": "Modules",
-          "role": "button",
-          "state": {
-            "aria-current": "page"
-          }
-        },
-        {
-          "action": "nav:apps",
-          "id": "nav:apps#1",
-          "label": "Apps",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": "nav:settings",
-          "id": "nav:settings#1",
-          "label": "Settings",
-          "role": "button",
-          "state": {}
-        }
-      ],
-      "id": "wordmaster-preview",
-      "theme": "dark",
-      "viewport": [
-        390,
-        844
-      ]
-    },
-    {
-      "components": [
-        {
-          "action": "back",
-          "id": "back#1",
-          "label": "Back",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": "theme",
-          "id": "theme#1",
-          "label": "Toggle theme",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": "more",
-          "id": "more#1",
-          "label": "More actions",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
           "id": "h1:ChatGPT#1",
           "label": "ChatGPT",
           "role": "heading",
@@ -4884,20 +4117,6 @@
           "id": "update:chatgpt#1",
           "label": "Review",
           "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "div:W\nWord Master\n\n1.1.0\n\nCurrent#1",
-          "label": "W Word Master 1.1.0 Current",
-          "role": "group",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Word Master#1",
-          "label": "Word Master",
-          "role": "heading",
           "state": {}
         },
         {
@@ -5385,20 +4604,6 @@
           "state": {}
         },
         {
-          "action": "activity:wordmaster",
-          "id": "activity:wordmaster#1",
-          "label": "Effect unconfirmed Illustrative warning · enabled preference is not execution proof",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Effect unconfirmed#1",
-          "label": "Effect unconfirmed",
-          "role": "heading",
-          "state": {}
-        },
-        {
           "action": "nav:home",
           "id": "nav:home#1",
           "label": "Home",
@@ -5456,20 +4661,6 @@
           "action": null,
           "id": "h2:Needs attention#1",
           "label": "Needs attention",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": "module:wordmaster",
-          "id": "module:wordmaster#1",
-          "label": "W Word Master Effect unconfirmed",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Word Master#1",
-          "label": "Word Master",
           "role": "heading",
           "state": {}
         },
@@ -5649,20 +4840,6 @@
           "state": {}
         },
         {
-          "action": "module:wordmaster",
-          "id": "module:wordmaster#1",
-          "label": "W Word Master Night filter · 1 hook Effect unconfirmed",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Word Master#1",
-          "label": "Word Master",
-          "role": "heading",
-          "state": {}
-        },
-        {
           "action": "module:obtainx",
           "id": "module:obtainx#1",
           "label": "O ObtainX integration Manual download handoff · 2 hooks Scope required",
@@ -5799,20 +4976,6 @@
           "action": null,
           "id": "h3:ChatGPT#1",
           "label": "ChatGPT",
-          "role": "heading",
-          "state": {}
-        },
-        {
-          "action": "module:wordmaster",
-          "id": "module:wordmaster#1",
-          "label": "W Word Master Night filter · 1 hook Effect unconfirmed",
-          "role": "button",
-          "state": {}
-        },
-        {
-          "action": null,
-          "id": "h3:Word Master#1",
-          "label": "Word Master",
           "role": "heading",
           "state": {}
         },

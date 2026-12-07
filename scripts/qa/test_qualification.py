@@ -1,13 +1,24 @@
 """Real Git-tree and negative qualification regressions, without Gradle/ADB."""
-import copy, json, os, subprocess, sys, tempfile, unittest, zipfile
+import copy
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
-import qualification as q
+
+# Native forward validation imports this module from the repository root.
+qa_path=str(Path(__file__).resolve().parent)
+if qa_path not in sys.path:sys.path.insert(0,qa_path)
 import adaptive_matrix as a
-import native_smoke as n
 import functional_ui as f
-import shared_native_apks as shared
+import native_smoke as n
+import qualification as q
 from go_qualification import run as go_run
+
 ROOT=Path(__file__).resolve().parents[2]
 POLICY=json.loads((ROOT/q.POLICY).read_text())
 RUNTIME=next(iter(POLICY['runtime_only']))
@@ -60,6 +71,18 @@ class GitPlanTests(unittest.TestCase):
         write(self.root,'README.md','divergent');other=commit(self.root);q.git(self.root,'checkout','--detach',self.base);p=self.plan({'README.md':'other'},base=other);self.assertEqual(required(p),q.FULL);self.assertIn('Divergent',p['full_reason'])
     def test_manual_full(self):
         p=self.plan(event='workflow_dispatch');self.assertEqual(required(p),q.FULL);self.assertIsNotNone(p['full_reason'])
+    def test_ui_stabilization_defers_but_never_qualifies_ci24(self):
+        policy='config/ci24-ui-stabilization.json'
+        value=json.dumps({'schema':'hooklab.ci24-ui-stabilization.v1','automatic':'defer','manual_full_required':True})
+        p=self.plan({policy:value,RUNTIME:'changed'})
+        self.assertTrue(p['gates']['ci24']['required']);self.assertEqual(p['ci24_execution'],'manual-deferred')
+        with self.assertRaises(ValueError):q.aggregate(p,p,jobs(p))
+        result=q.aggregate(p,p,{**jobs(p),'ci24':'skipped'})
+        self.assertEqual(result['gates']['ci24']['verdict'],'DEFERRED_MANUAL')
+        self.assertEqual(result['overall'],'UI_STABILIZATION_NOT_FULLY_QUALIFIED')
+        self.assertFalse(result['release_qualified'])
+        manual=self.plan(event='workflow_dispatch');self.assertNotIn('ci24_execution',manual)
+        self.assertEqual(q.aggregate(manual,manual,jobs(manual))['gates']['ci24']['verdict'],'PASS')
     def test_overlay_minimums_widen(self):
         p=self.plan({'config/qualification-intents/MOD-03.json':json.dumps({'schema':'hooklab.qualification.intent.v1','overlay':'MOD-03'}),'README.md':'after'});self.assertEqual(required(p),q.FULL);self.assertEqual(p['overlays'],['MOD-03'])
     def test_wrong_intent_refused(self):
@@ -100,9 +123,9 @@ class GitPlanTests(unittest.TestCase):
 class GateTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name)
-    def test_priority_partition_preserves_all_ten_cases_and_exact_results(self):
+    def test_priority_partition_preserves_all_seven_phone_cases_and_exact_results(self):
         cases=list(q.CASES);priority,remaining=q.split_adaptive_cases(cases)
-        self.assertEqual(set(priority),{'api36-landscape','api36-compact'});self.assertEqual(len(remaining),8)
+        self.assertEqual(set(priority),{'api36-landscape','api36-compact'});self.assertEqual(len(remaining),5)
         self.assertEqual(set(priority)|set(remaining),set(cases));self.assertFalse(set(priority)&set(remaining))
         p={'adaptive_cases':cases,'gates':{'adaptive':{'required':True}}}
         outputs=q.adaptive_outputs(p,True);self.assertEqual(outputs['adaptive_priority'],'true')

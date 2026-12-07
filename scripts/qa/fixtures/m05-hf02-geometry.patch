@@ -1,0 +1,37 @@
+--- before
++++ after
+@@ -122,6 +122,11 @@
+                         ||v instanceof androidx.appcompat.view.menu.ActionMenuItemView||v instanceof android.widget.ImageButton
+                         ||PrimaryNavigationReadiness.primary(v.getId())
+                         ||(v.getTag() instanceof String&&((String)v.getTag()).startsWith("r04:action:"))){
++                        int minimum=Math.round(48*density);
++                        if(v.getMeasuredWidth()<minimum||v.getMeasuredHeight()<minimum){
++                            try{recordTargetGeometryFailure(v,minimum);}
++                            catch(Exception evidenceFailure){android.util.Log.w("HookLabAdaptiveQa","target geometry witness unavailable");}
++                        }
+                         assertTrue("minimum action width",v.getMeasuredWidth()>=Math.round(48*density));
+                         assertTrue("minimum action height",v.getMeasuredHeight()>=Math.round(48*density));
+                         AccessibilityNodeInfo node=v.createAccessibilityNodeInfo();assertTrue("action node enabled",node.isEnabled());node.recycle();
+@@ -143,6 +148,22 @@
+                 row.put("rail",nav instanceof com.google.android.material.navigationrail.NavigationRailView);
+             }
+         }catch(Exception failure){throw new AssertionError("ADAPTIVE_GEOMETRY_"+name,failure);}
++    }
++    /** Source-bound witness at the assertion itself, including offscreen measured targets.
++     * Never export text, content descriptions, tags, view dumps or host state. */
++    private void recordTargetGeometryFailure(View v,int minimum)throws Exception{
++        String kind=v.getClass().getName();
++        if(!kind.matches("(?:android|androidx|com\\.android\\.internal|com\\.google\\.android\\.material|com\\.mikeyphw\\.hooklab)\\.[A-Za-z0-9_.$]{1,180}"))return;
++        Rect bounds=new Rect();boolean visible=v.getGlobalVisibleRect(bounds);
++        JSONObject record=new JSONObject().put("schema","hooklab.uxr04.target-geometry-failure.v1")
++            .put("source",InstrumentationRegistry.getArguments().getString("uxr04_source", ""))
++            .put("test",activeTest).put("phase",phase).put("id",v.getId()).put("class",kind)
++            .put("width_px",v.getMeasuredWidth()).put("height_px",v.getMeasuredHeight())
++            .put("visible_width_px",visible?bounds.width():0).put("visible_height_px",visible?bounds.height():0)
++            .put("minimum_px",minimum);
++        File tmp=new File(folder,"target-geometry-failure.tmp"),target=new File(folder,"target-geometry-failure.json");
++        Files.write(tmp.toPath(),record.toString().getBytes(StandardCharsets.UTF_8));
++        Files.move(tmp.toPath(),target.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+     }
+     private void homeTargetGeometry(ActivityScenario<MainActivity> scenario)throws Exception {
+         // Capture only safe numeric geometry and class/resource identities, not text.

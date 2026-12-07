@@ -1,16 +1,45 @@
 package com.mikeyphw.hooklab.core;
+
 import com.mikeyphw.hooklab.runtime.BuiltinRegistry;
 import com.mikeyphw.hooklab.runtime.BuiltinRegistry.RegistryGeneration;
 import com.mikeyphw.hooklab.sdk.HookSdk.HookDescriptor;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.junit.Test;
 import static org.junit.Assert.*;
+
 public final class ModularCoreTest {
     @Test public void realCatalogMatchesAllManifestMembers(){
-        BuiltinRegistry registry=BuiltinRegistry.current();assertEquals(6,TweakCatalog.entries().size());
+        BuiltinRegistry registry=BuiltinRegistry.current();
+        List<String> expected=List.of("mcc.diamond.control", "neostore.obtainx.manual",
+                "droidify.obtainx.manual", "chatgpt.codeblock.copy.probe", "chatgpt.codeblock.termux.handoff");
+        assertEquals(expected, registry.hooks().stream().map(h->h.id).toList());
+        assertEquals(expected, TweakCatalog.entries().stream().map(e->e.spec.id).toList());
         for(TweakEngine.Entry<HookContext> e:TweakCatalog.entries()){
-            HookDescriptor h=registry.hook(e.spec.id);assertNotNull(h);assertEquals(h.packageName,e.spec.packageName);assertEquals(h.minVersion,e.spec.minVersion);assertEquals(h.maxVersion,e.spec.maxVersion);assertEquals(h.title,e.title);assertEquals(h.description,e.description);
+            HookDescriptor h=registry.hook(e.spec.id);
+            assertNotNull(h);
+            assertEquals(h.packageName,e.spec.packageName);
+            assertEquals(h.minVersion,e.spec.minVersion);
+            assertEquals(h.maxVersion,e.spec.maxVersion);
+            assertEquals(h.title,e.title);
+            assertEquals(h.description,e.description);
         }
-        assertEquals(4,HookGroupCatalog.groups(TweakCatalog.all()).size());
+        Map<String,List<String>> expectedGroups=Map.of(
+                "group.obtainx",List.of("neostore.obtainx.manual","droidify.obtainx.manual"),
+                "group.chatgpt_termux",List.of("chatgpt.codeblock.copy.probe","chatgpt.codeblock.termux.handoff"),
+                "group.mcc",List.of("mcc.diamond.control"));
+        Map<String,List<String>> actualGroups=new LinkedHashMap<>();
+        Set<String> assigned=new HashSet<>();
+        for(HookGroupCatalog.Group group:HookGroupCatalog.groups(TweakCatalog.all())){
+            List<String> members=group.members.stream().map(h->h.id).toList();
+            assertNull("duplicate group: "+group.id, actualGroups.put(group.id,members));
+            for(String id:members) assertTrue("duplicate hook: "+id,assigned.add(id));
+        }
+        assertEquals(expectedGroups,actualGroups);
+        assertEquals(new HashSet<>(expected),assigned);
     }
     @Test public void staleAndUnavailableGenerationsRefused(){
         String generation=BuiltinRegistry.current().generation;

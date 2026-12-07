@@ -178,7 +178,7 @@ The tables below preserve the original planned promises; current implementation 
 
 | Promise ID | Outcome | Production implementation plan | Required proof / negative paths |
 |---|---|---|---|
-| UXR04-P01 | Small-width adaptive layouts | 320/360/390/393dp phone, 600/840dp tablet and landscape; scroll instead of clipping; navigation rail as appropriate | Bounds, screenshot, keyboard and no invisible actions; both orientations. |
+| UXR04-P01 | Small-width adaptive layouts | 320/360/390/393dp phone and phone landscape; tablet optional diagnostic only; scroll instead of clipping; navigation rail as appropriate | Bounds, screenshot, keyboard and no invisible actions; both orientations. |
 | UXR04-P02 | Large text and scaling | 100/160/200% font, wrapping rather than shrinking core text; all safety warnings reachable | All critical routes at small + large fonts; no ellipsis on mandatory information, scroll to actions. |
 | UXR04-P03 | Accessibility semantics | Native headings, meaningful content descriptions, traversal, selected/expanded/checked state, accessible announcements | Espresso accessibility checks + UIAutomator hierarchy, real TalkBack manual acceptance separately. |
 | UXR04-P04 | Touch and focus | 48dp interaction targets, distinct hit regions, keyboard/DPAD focus, IME safe area | Tap edges, keyboard traversal, focus restoration, no overlapping actions. |
@@ -205,7 +205,7 @@ The tables below preserve the original planned promises; current implementation 
 | UXR05-P03 | Native golden admission | Human approve exact native candidates only after design fidelity and interactions pass; bind golden to reference/reviewer/source/environment | Separate explicit review PR; altered or unapproved golden/mask/threshold rejected. |
 | UXR05-P04 | Strict native regression | Compare actual same-environment captures to immutable approved native PNGs and semantic contracts | Calibrated SSIM, changed-pixel ratio and regional checks; meaningful injected regressions fail. |
 | UXR05-P05 | Full functional journeys | All navigation, diagnostics, settings and configuration safety tests run, including clean real Activity launch | Expected vs started/passed IDs exactly; no skip, retry-to-green or substituted mocks. |
-| UXR05-P06 | Extended device matrix | Run API29/36, compact/tablet/landscape, 160/200% font and themes with explicit per-case coverage | Matrix receipts, per-shard status; missing shard fails corresponding qualification. |
+| UXR05-P06 | Extended device matrix | Run API29/36, compact/phone landscape, 160/200% font and themes with explicit per-case coverage | Matrix receipts, per-shard status; missing shard fails corresponding qualification. |
 | UXR05-P07 | Required PR enforcement | Always-run exact-head design + native aggregate checks; owner-authorized ruleset/branch protection with readback | Failing test blocks merge; skipped/cancelled/not-run/stale check cannot qualify; verify protection independently. |
 | UXR05-P08 | Independent source-bound evidence | Verify SHA/tree, APK pair and installed identity, run/attempt, tests, screenshot hashes/geometry, reference and golden revisions | Reject forged, stale, partial or inconsistent receipt; publish sanitized report even on failure. |
 | UXR05-P09 | Physical device UX and runtime QA | Android 16 real device, TalkBack, font/IME, system back, actual installed icons; real LSPosed scope/readback and imported evidence | Manual signed receipt by case, actual device/version/source; fixture results not runtime proof. |
@@ -292,7 +292,7 @@ Use injection at actual state/transport boundaries, not a test Activity or copie
 | API36 typical | 393dp / 100% | Additional real-native chrome regression |
 | API36 small | 320dp / 160% | Navigation, capture, scope, MCC, warnings |
 | API36 large text | 360 and 393dp / 200% | Full critical routes, IME, accessible controls |
-| API36 tablet | 600 and 840dp / 100% | Adaptive columns and rail, landscape |
+| API36 tablet (optional diagnostic only) | 600 and 840dp / 100% | Outside required phone-only qualification |
 | API36 themes | 390dp / 100% | Light/AMOLED/system/dynamic with controlled inputs |
 | API29 minimum | 360dp / 100% | Core launch/navigation/config and API fallbacks |
 | Android 16 physical | Actual device metrics/font settings | Final visual, real installed icons, TalkBack, LSPosed and evidence QA |
@@ -308,7 +308,7 @@ At [Cinderbox exact source](https://github.com/Mikeyphw/Cinderbox-Companion/tree
 | Existing `.github/workflows/android.yml` | PR/main | Preserve source contract, unit, lint, debug APK and provenance; build test APK on hosted job or integrated native build; do not expose signing credentials |
 | `hooklab-design-contract.yml` | PR/main | Reference hashes, browser geometry/interaction replay, roster/tokens, comparator negative tests |
 | `hooklab-native-ui.yml` | PR/main | Exact checkout, build or retrieve source-bound APK pair, emulator shards, production Activity, design fidelity, native regression and independent aggregate verifier |
-| `hooklab-ui-extended.yml` | Schedule/manual; exact candidate at R05 | API29/36, tablet, landscape, large fonts, themes, lifecycle, performance and evidence verifier |
+| `hooklab-ui-extended.yml` | Schedule/manual; exact candidate at R05 | API29/36, phone landscape, large fonts, themes, lifecycle, performance and evidence verifier; optional tablet diagnostics |
 | `hooklab-ui-reference-review.yml` | Explicit manual review | Produce candidate references/goldens only, no automatic commits or approval; separate review PR |
 
 Hosted sequence: checkout exact PR head (record actual SHA; separately test merge queue SHA if configured), validate source reference, build/test APK on GitHub with `assembleDebug` + `assembleDebugAndroidTest`, signer verification, check KVM/disk/system image, boot bounded emulator, require emulator serial and API, disable animations, verify no stale install and offline/isolated network, install exact APK pair, verify installed base hash, run named instrumentation suite, capture expected screenshots and safe hierarchy, compare, independently validate complete receipt, publish allowlisted artifacts always. Source job may fetch dependencies; app execution offline. Use `contents: read`, persist-credentials false, pin third-party actions, no `pull_request_target` execution of untrusted source, no privileged release secrets. Prefer artifact IDs/digest verified against same run/attempt; do not trust filenames alone. Android API29 shard requires appropriate compatible runner/system image. Capture actual APK from app not fabricated UI; verify instrumented package and real component before screenshot. Use fail-closed aggregate job `if: always()` inspecting all required needs and manifest; missing/cancelled/skipped checks fail. During staged rollout only admitted cases are required, but missing future cases visible, no full acceptance until R05. Ruleset authorization/readback independent; cannot claim configured until verified.

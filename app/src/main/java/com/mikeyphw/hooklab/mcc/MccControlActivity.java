@@ -1,23 +1,16 @@
 package com.mikeyphw.hooklab.mcc;
 
 import android.os.Bundle;
-import android.os.Build;
+import android.view.View;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
-import android.widget.FrameLayout;
 import androidx.appcompat.app.AppCompatDelegate;
-import com.google.android.material.color.DynamicColors;
 import com.mikeyphw.hooklab.R;
-import android.view.View;
-import android.widget.ScrollView;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
 import com.google.android.material.color.MaterialColors;
 import com.mikeyphw.hooklab.ui.FlatUi;
+import com.mikeyphw.hooklab.ui.RemainingSurfaceUi;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.mikeyphw.hooklab.ui.UiLayoutPolicy;
-import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
@@ -44,32 +37,10 @@ public final class MccControlActivity extends AppCompatActivity {
         }
         getDelegate().setLocalNightMode(night);
         super.onCreate(state);
-        if (Build.VERSION.SDK_INT >= 31 &&
-                appearance.getInt("night", AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM) != 100 &&
-                appearance.getBoolean("dynamicColors", true)) {
-            try { DynamicColors.applyToActivityIfAvailable(this); }
-            catch (RuntimeException ignored) { /* Preserve the bundled palette. */ }
-        }
-        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        RemainingSurfaceUi.palette(this,appearance);
         LinearLayout root=new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(FlatUi.canvas(this));
-        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
-            Insets i = insets.getInsets(WindowInsetsCompat.Type.systemBars()
-                | WindowInsetsCompat.Type.displayCutout());
-            v.setPadding(i.left, i.top, i.right, i.bottom);
-            return insets;
-        });
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        int widthDp = getResources().getConfiguration().screenWidthDp;
-        int gutter = UiLayoutPolicy.contentInsetDp(widthDp);
-        content.setPadding(dp(gutter),dp(8),dp(gutter),dp(24));
-        scroll.addView(content, new ScrollView.LayoutParams(-1,-2));
-        FrameLayout centered = new com.mikeyphw.hooklab.ui.AdaptiveContentFrame(this,720);
-        centered.addView(scroll, new FrameLayout.LayoutParams(
-            -1, -1, android.view.Gravity.CENTER_HORIZONTAL));
         MaterialToolbar bar=new MaterialToolbar(this);
         FlatUi.toolbar(bar);
         bar.setTitle(R.string.r03_manual_control);
@@ -77,10 +48,10 @@ public final class MccControlActivity extends AppCompatActivity {
         bar.setNavigationContentDescription(R.string.ui_back);
         bar.setNavigationOnClickListener(v -> getOnBackPressedDispatcher().onBackPressed());
         root.addView(bar,new LinearLayout.LayoutParams(-1,-2));
-        root.addView(centered, new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout content=RemainingSurfaceUi.content(this,root,UiLayoutPolicy.MAX_CONTENT_WIDTH_DP);
         TextView title=new TextView(this);
         title.setText(R.string.ui07_mcc_heading);
-        title.setTextSize(com.mikeyphw.hooklab.ui.DesignTokens.HERO_SP);
+        title.setTextSize(26);
         title.setTypeface(title.getTypeface(), Typeface.BOLD);
         title.setTextColor(MaterialColors.getColor(title, com.google.android.material.R.attr.colorOnSurface));
         title.setAccessibilityHeading(true);
@@ -91,18 +62,20 @@ public final class MccControlActivity extends AppCompatActivity {
         description.setTextColor(MaterialColors.getColor(description,
             com.google.android.material.R.attr.colorOnSurfaceVariant));
         content.addView(description);
+        LinearLayout actions=RemainingSurfaceUi.panel(content);
         inspect=new MaterialButton(this);
         inspect.setText(R.string.ui07_mcc_inspect);
         FlatUi.button(inspect);
-        content.addView(inspect,new LinearLayout.LayoutParams(-1,-2));
+        actions.addView(inspect,new LinearLayout.LayoutParams(-1,-2));
         rootInspect=new MaterialButton(this);
         rootInspect.setText(R.string.root_platform_inspect);
         FlatUi.button(rootInspect);
-        content.addView(rootInspect,new LinearLayout.LayoutParams(-1,-2));
+        actions.addView(rootInspect,new LinearLayout.LayoutParams(-1,-2));
         setNine=new MaterialButton(this);
+        setNine.setId(R.id.hooklab_mcc_write);
         setNine.setText(R.string.ui07_mcc_write);
         FlatUi.button(setNine);
-        content.addView(setNine,new LinearLayout.LayoutParams(-1,-2));
+        actions.addView(setNine,new LinearLayout.LayoutParams(-1,-2));
         status=new TextView(this);
         status.setPadding(0,dp(16),0,0);
         status.setText(R.string.ui07_mcc_idle);
@@ -114,19 +87,20 @@ public final class MccControlActivity extends AppCompatActivity {
         TextView stateHeading=new TextView(this);stateHeading.setText(R.string.r03_manual_state);stateHeading.setTextSize(17);FlatUi.sectionHeading(stateHeading);stateContent.addView(stateHeading);
         stateContent.addView(status,new LinearLayout.LayoutParams(-1,-2));statePanel.addView(stateContent);content.addView(statePanel,new LinearLayout.LayoutParams(-1,-2));
         setContentView(root);
+        RemainingSurfaceUi.insets(this,root);
         inspect.setOnClickListener(v -> operation(true));
-        rootInspect.setOnClickListener(v -> new androidx.appcompat.app.AlertDialog.Builder(this)
+        rootInspect.setOnClickListener(v -> RemainingSurfaceUi.review(new MaterialAlertDialogBuilder(this)
             .setTitle(R.string.root_platform_inspect)
             .setMessage(R.string.root_platform_confirmation)
             .setNegativeButton(android.R.string.cancel,null)
             .setPositiveButton(R.string.root_platform_start,(dialog,which) -> inspectRootPlatform())
-            .show());
-        setNine.setOnClickListener(v -> new androidx.appcompat.app.AlertDialog.Builder(this)
+            .create()));
+        setNine.setOnClickListener(v -> RemainingSurfaceUi.review(new MaterialAlertDialogBuilder(this)
             .setTitle(R.string.ui07_mcc_confirm_title)
             .setMessage(R.string.ui07_mcc_confirm_body)
             .setNegativeButton(android.R.string.cancel,null)
             .setPositiveButton("Set to 9",(dialog,which) -> operation(false))
-            .show());
+            .create()));
     }
 
     /** Never initiate a root worker from Activity lifecycle methods. */

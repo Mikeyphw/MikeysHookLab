@@ -43,7 +43,7 @@ public final class DiagnosticFixtureTest {
         var receipt=app.diagnostics().importStream(new ByteArrayInputStream(fixture.getBytes(StandardCharsets.UTF_8)),"LSPOSED_MODULE");
         assertEquals(3,receipt.accepted);assertEquals(3,app.diagnostics().size());
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
-            onView(withId(203)).perform(click());
+            onView(androidx.test.espresso.matcher.ViewMatchers.withTagValue(org.hamcrest.Matchers.is((Object)("r04:action:"+R.string.ui06_open_diagnostics)))).perform(scrollTo(),click());
             scenario.onActivity(a->{View root=a.getWindow().getDecorView();
                 assertEquals(MainActivity.class,a.getClass());assertNull(app.currentService());
                 assertTrue(hasText(root,"NEO_HOOK_INSTALLED",true));assertTrue(hasText(root,"DROID_TOOLBAR_MISSING",true));

@@ -5,6 +5,7 @@ raster metrics from the original images. The host rehashes both receipts and
 all inputs without requiring Pillow, NumPy or Playwright on Termux.
 """
 from __future__ import annotations
+
 import argparse
 import hashlib
 import math
@@ -13,8 +14,9 @@ import statistics
 import subprocess
 import sys
 from pathlib import Path
-from qualification import canonical, require, strict_json, git
+
 import uxm_contract as u
+from qualification import canonical, git, require, strict_json
 
 ROOT = Path(__file__).resolve().parents[2]
 REL = u.REL + 'review-candidates/'
@@ -87,8 +89,8 @@ def regions(key):
 
 
 def browser_capture(out, executable=None):
-    from playwright.sync_api import sync_playwright, expect
-    s, ex, _ = spec()
+    from playwright.sync_api import expect, sync_playwright
+    _s, ex, _ = spec()
     out.mkdir(parents=True, exist_ok=False)
     folder = ROOT / REL
     with sync_playwright() as p:
@@ -124,7 +126,7 @@ def identity():
 
 def browser_pair(out, executable=None):
     out.mkdir(parents=True,exist_ok=False);browser_capture(out/'first',executable);browser_capture(out/'second',executable)
-    s,ex,_=spec();records=browser_records(out/'first',ex);require(records==browser_records(out/'second',ex),'Browser calibration repeat drift')
+    _s,ex,_=spec();records=browser_records(out/'first',ex);require(records==browser_records(out/'second',ex),'Browser calibration repeat drift')
     write(out/'binding.json',{'identity':None if executable else identity(),'engine':'LOCAL_BROWSER_OVERRIDE' if executable else 'PINNED_PLAYWRIGHT','spec_sha256':sha(ROOT/REL/'calibration-manifest.json'),'records':records})
     print('UXM_CALIBRATION_BROWSER_PASS',len(records),flush=True)
 
@@ -133,18 +135,25 @@ SWATCH_PHASES = frozenset(('SETUP', *(f'SWATCH_{theme.upper()}_{w}' for theme in
 PERFORMANCE_PHASES = frozenset(('SETUP','WRITE_PERFORMANCE', *(f'PERF_{i}_{op.replace("-","_").upper()}_{step}' for i in range(1,4) for op in OPS for step in ('ACTION','READY','FRAME'))))
 
 
-WORKSPACE_OPS = tuple(module+'-'+op for module in ('chatgpt','wordmaster') for op in ('open','configure','recreate','logs','versions','overview'))
+WORKSPACE_OPS = tuple(module+'-'+op for module in ('chatgpt',) for op in ('open','configure','recreate','logs','versions','overview'))
 WORKSPACE_PHASES = frozenset(('WORKSPACE_SETUP','WORKSPACE_WRITE', *(f'WORKSPACE_{i}_{op.replace("-","_").upper()}_{step}' for i in range(1,4) for op in WORKSPACE_OPS for step in ('ACTION','READY','FRAME'))))
 
 
+M01_OPS = ('apps-open', 'apps-search', 'apps-empty', 'apps-clear', 'apps-recreate', 'settings-open', 'settings-back')
+M01_PHASES = frozenset(('M01_SETUP','M01_WRITE', *(f'M01_{i}_{step}' for i in range(1,9) for step in ('HOME_ACTION','HOME_READY','MODULES_ACTION','MODULES_READY')), *(f'M01_{i}_{op.replace("-","_").upper()}_{step}' for i in range(1,9) for op in M01_OPS for step in ('ACTION','READY','FRAME'))))
+M01_TEST = 'com.mikeyphw.hooklab.qa.UxmM01PerformanceTest#'
+
+
+M02_PHASES = frozenset(("M02_SETUP","M02_CATALOG_SETUP","M02_CATALOG_TO_CONFIGURE","M02_HOOK_DETAIL","M02_SCOPE_FIXTURE","M02_PREFERENCE_FIXTURE",*(f"M02_SCOPE_{i}_{op}" for i in range(1,8) for op in ("INITIAL","GRANT","REMOVE")),*(f"M02_{i}_{op}" for i in range(1,8) for op in ("CATALOG_SETUP","CATALOG_TO_CONFIGURE","HOOK_DETAIL"))))
+
 def instrument(method, out, ident, app_hash, test_hash):
     import native_smoke as n
-    phases={'pairedSwatches':SWATCH_PHASES,'realActivityPerformance':PERFORMANCE_PHASES,'workspacePerformance':WORKSPACE_PHASES}
+    phases={'pairedSwatches':SWATCH_PHASES,'realActivityPerformance':PERFORMANCE_PHASES,'workspacePerformance':WORKSPACE_PHASES,'m01CandidatePerformance':M01_PHASES,'m02CandidatePerformance':M02_PHASES}
     require(method in phases,'Unknown calibration instrumentation test')
-    name=TEST+method;output='';rc=None;reason='CHECKPOINT_CLEAR_FAILED'
+    name=(M01_TEST if method=='m01CandidatePerformance' else TEST)+method;output='';rc=None;reason='CHECKPOINT_CLEAR_FAILED'
     try:
         n.clear_failure_checkpoint();reason='TRANSPORT_FAILED'
-        result=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',name,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=300)
+        result=subprocess.run(['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',name,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],check=False,capture_output=True,text=True,timeout=600 if method in ('m01CandidatePerformance','m02CandidatePerformance') else 300)
         rc=result.returncode;output=result.stdout
         require(rc==0,'Calibration instrumentation transport failed');reason='TEST_FAILED'
         n.parse_instrumentation(output,name)
@@ -197,7 +206,7 @@ def native_records(folder,ident,environment):
 
 
 def binding(root,browser,native,baseline,ident):
-    s,ex,p=spec(root);roster(browser,['first','second','binding.json']);roster(native,['binding.json','performance.json',*(k+suffix for k in CAL for suffix in ('.json','.png'))]);records=browser_records(browser/'first',ex);require(records==browser_records(browser/'second',ex),'Browser repeat drift');spec_sha=sha(root/REL/'calibration-manifest.json')
+    _s,ex,_p=spec(root);roster(browser,['first','second','binding.json']);roster(native,['binding.json','performance.json',*(k+suffix for k in CAL for suffix in ('.json','.png'))]);records=browser_records(browser/'first',ex);require(records==browser_records(browser/'second',ex),'Browser repeat drift');spec_sha=sha(root/REL/'calibration-manifest.json')
     require(obj(browser/'binding.json')=={'identity':ident,'engine':'PINNED_PLAYWRIGHT','spec_sha256':spec_sha,'records':records},'Browser hosted binding drift')
     nr=obj(baseline/'receipt.json');require(all(nr[k]==v for k,v in ident.items()),'Legacy native source/run mismatch');b=obj(native/'binding.json');env=b['environment'];require(sha(baseline/'environment.json')==nr['environment_sha256'] and env==obj(baseline/'environment.json'),'Calibration renderer differs from native baseline');actual,perf=native_records(native,ident,env)
     require(b=={'identity':ident,'environment':env,'apk_sha256':nr['app_apk_sha256'],'test_apk_sha256':nr['android_test_apk_sha256'],'records':actual,'performance_sha256':sha(native/'performance.json'),'performance_summary':perf},'Native calibration binding drift')

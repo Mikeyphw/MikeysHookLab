@@ -77,6 +77,29 @@ public final class FrameworkSnapshotTest {
         try { value.flags.clear(); fail("Flags should be immutable"); }
         catch (UnsupportedOperationException expected) { /* pass */ }
     }
+    @Test public void appsScopeProjectionIgnoresUnrelatedFrameworkChanges() {
+        var packages = Arrays.asList(SPEC.packageName, "com.example.other");
+        FrameworkSnapshot loading = FrameworkSnapshot.loading(), disconnected = FrameworkSnapshot.disconnected();
+        assertTrue(loading.sameCatalogScope(disconnected, packages));
+        assertTrue(disconnected.sameCatalogScope(FrameworkSnapshot.unavailable(), packages));
+        assertTrue(disconnected.sameCatalogScope(FrameworkSnapshot.unsupported(82), packages));
+        FrameworkSnapshot partial = FrameworkSnapshot.connected("LSPosed", "1.0", 102,
+                null, Collections.emptyMap(), null);
+        assertTrue(partial.sameCatalogScope(loading, packages));
+        assertNull(partial.catalogScope(SPEC.packageName));
+        FrameworkSnapshot approved = connected(true, false, 1304L, true);
+        assertTrue(approved.sameCatalogScope(connected(false, true, 1305L, true), packages));
+        assertFalse(approved.sameCatalogScope(loading, packages));
+        assertFalse(loading.sameCatalogScope(approved, packages));
+        assertFalse(approved.sameCatalogScope(connected(true, false, 1304L, false), packages));
+        assertFalse(loading.sameCatalogScope(connected(true, false, 1304L, false), packages));
+        assertEquals(Boolean.TRUE, approved.catalogScope(SPEC.packageName));
+        assertEquals(Boolean.FALSE, approved.catalogScope("com.example.other"));
+        FrameworkSnapshot extra = FrameworkSnapshot.connected("LSPosed", "2.0", 103,
+                new HashSet<>(Arrays.asList(SPEC.packageName,"com.example.unrelated")), Collections.emptyMap(), true);
+        assertTrue(approved.sameCatalogScope(extra, packages));
+        assertFalse(approved.sameCatalogScope(extra, Arrays.asList("com.example.unrelated")));
+    }
     @Test public void equivalentSnapshotsDoNotTriggerRedundantRender() {
         assertEquals(connected(true, false, 1304L, true),
                 connected(true, false, 1304L, true));

@@ -65,9 +65,14 @@ public final class FrameworkStateStore {
         long ticket = ++generation;
         UiEnvironment.Port bound = environment.currentService();
         publishedPort = null;
+        if(readTimeout!=null){main.removeCallbacks(readTimeout);readTimeout=null;}
+        // A missing binder is an already-known observation, not pending I/O.
+        // An observer notification handles a subsequent connection transition.
+        if(bound==null&&environment.currentService()==null){
+            settledGeneration=ticket;publish(FrameworkSnapshot.disconnected());return;
+        }
         publish(FrameworkSnapshot.loading());
         // A stuck framework binder must not leave the UI spinning forever.
-        if(readTimeout!=null)main.removeCallbacks(readTimeout);
         readTimeout=()-> {
             if (!closed && observer != null && ticket == generation && settledGeneration != ticket)
                 publish(FrameworkSnapshot.unavailable());

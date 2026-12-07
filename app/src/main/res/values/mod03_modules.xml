@@ -3,10 +3,10 @@
     <string name="mod03_all_modules">All modules</string>
     <string name="mod03_installed">Installed modules</string>
     <string name="mod03_publisher">Publisher trust and import</string>
-    <string name="mod03_overview">Overview</string>
-    <string name="mod03_configure">Configure</string>
-    <string name="mod03_logs">Logs</string>
-    <string name="mod03_versions">Versions</string>
+    <string name="mod03_overview">Apps</string>
+    <string name="mod03_configure">Tweaks</string>
+    <string name="mod03_logs">Activity</string>
+    <string name="mod03_versions">About</string>
     <string name="mod03_selected">Selected</string>
     <string name="mod03_builtin">Built-in available; no signed archive selected</string>
     <string name="mod03_selected_version">Selected archive version %1$s</string>
@@ -28,7 +28,6 @@
     <string name="mod03_current_archive">Verified selected archive</string>
     <string name="mod03_previous_archive">Verified retained previous archive</string>
     <string name="mod03_config_review">Review configuration before applying</string>
-    <string name="mod03_restart_config">Only reviewed configuration values are saved. Restart Word Master to apply; this does not enable the hook or alter scope.</string>
     <string name="mod03_config_unavailable">Verified framework configuration unavailable. Refresh before editing.</string>
     <string name="mod03_config_unsupported">This selected runtime does not support the new configuration schema. Use a verified compatible runtime.</string>
     <string name="mod03_config_import">Review configuration import</string>
@@ -39,11 +38,6 @@
     <string name="mod03_edit_profile">Profile to edit</string>
     <string name="mod03_active_profile">Active profile</string>
     <string name="mod03_inherit_profile">Use active profile</string>
-    <string name="mod03_app_override">Word Master app override</string>
-    <string name="mod03_custom_filter">Customize filter appearance</string>
-    <string name="mod03_opacity">Filter opacity (40–128 of 255)</string>
-    <string name="mod03_tone">Filter tone</string>
-    <string name="mod03_preview">Preview filter color</string>
     <string name="mod03_new_profile">Create named profile</string>
     <string name="mod03_profile_hint">Lowercase name, letters/digits/underscore/hyphen</string>
     <string name="mod03_profile_invalid">Invalid or duplicate profile name.</string>

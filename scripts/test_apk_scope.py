@@ -1,11 +1,20 @@
-#!/usr/bin/env python3
-"""APK ZIP regression checks for the current M8+WM01 libxposed scope."""
+"""APK ZIP regression checks for the current libxposed scope."""
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 
-from check_apk import EXPECTED_PROPS, EXPECTED_SCOPE, ENTRY, PREFIX, verify, REGISTRY_MEMBER, REGISTRY_PATH
+from check_apk import (
+    ENTRY,
+    EXPECTED_PROPS,
+    EXPECTED_SCOPE,
+    PREFIX,
+    REGISTRY_MEMBER,
+    REGISTRY_PATH,
+    verify,
+)
+
+DEFAULT_REGISTRY = REGISTRY_PATH.read_bytes()
 
 
 class ApkScopeContractTest(unittest.TestCase):
@@ -15,7 +24,7 @@ class ApkScopeContractTest(unittest.TestCase):
         self.apk = Path(self.directory.name) / "synthetic.apk"
 
     def packaged(self, *, scope=EXPECTED_SCOPE, entry=ENTRY, props=None,
-                 legacy=False, dex=True, duplicate_scope=False, registry=REGISTRY_PATH.read_bytes()):
+                 legacy=False, dex=True, duplicate_scope=False, registry=DEFAULT_REGISTRY):
         if props is None:
             props = EXPECTED_PROPS
         with zipfile.ZipFile(self.apk, "w", compression=zipfile.ZIP_DEFLATED) as z:
@@ -48,16 +57,13 @@ class ApkScopeContractTest(unittest.TestCase):
         self.reject(scope=EXPECTED_SCOPE + b"dev.bikram.obtainx\n")
 
     def test_reordered_scope_refused(self):
-        self.reject(scope=b"com.fugo.wowsolitaire\n" +
-                          b"com.looker.droidify\n" +
-                          b"com.machiav3lli.fdroid\n" +
-                          b"br.art.code.meucronogramacapilar\n")
+        self.reject(scope=b"".join(reversed(EXPECTED_SCOPE.splitlines(keepends=True))))
 
     def test_missing_chatgpt_refused(self):
         self.reject(scope=EXPECTED_SCOPE.replace(b"com.openai.chatgpt\n", b""))
 
-    def test_missing_word_master_refused(self):
-        self.reject(scope=EXPECTED_SCOPE.replace(b"com.fugo.wowsolitaire\n", b""))
+    def test_retired_scope_injection_refused(self):
+        self.reject(scope=EXPECTED_SCOPE + b"com.fugo.wowsolitaire\n")
 
     def test_duplicate_scope_refused(self):
         self.reject(scope=EXPECTED_SCOPE + b"com.looker.droidify\n")

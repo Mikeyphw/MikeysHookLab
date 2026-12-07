@@ -78,6 +78,14 @@ public final class FrameworkSnapshot {
     }
     public boolean ready() { return connection == Connection.CONNECTED; }
     public Boolean inScope(String pkg) { return scope == null ? null : scope.contains(pkg); }
+    /** The Apps catalog displays only verified scope, not hook flags or connection metadata. */
+    public Boolean catalogScope(String pkg) { return ready() ? inScope(pkg) : null; }
+    public boolean sameCatalogScope(FrameworkSnapshot next, Iterable<String> packages) {
+        Objects.requireNonNull(next);
+        for (String pkg : packages)
+            if (!Objects.equals(catalogScope(pkg), next.catalogScope(pkg))) return false;
+        return true;
+    }
     public Flag flag(String id) { return flags.get(id); }
     public TweakCompatibility.State eligibility(TweakSpec spec) {
         if (connection == Connection.LOADING || connection == Connection.UNAVAILABLE)

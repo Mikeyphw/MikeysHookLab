@@ -123,7 +123,7 @@ public final class FrameworkFixtureTest {
         if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)result+=count(g.getChildAt(i),p);}
         return result;
     }
-    private static void await(ActivityScenario<MainActivity> s,Predicate<View> condition)throws Exception{
+    private static void await(ActivityScenario<? extends android.app.Activity> s,Predicate<View> condition)throws Exception{
         long until=android.os.SystemClock.elapsedRealtime()+12000;
         do {final boolean[] ok={false};s.onActivity(a->ok[0]=find(a.getWindow().getDecorView(),condition)!=null);if(ok[0])return;Thread.sleep(50);}while(android.os.SystemClock.elapsedRealtime()<until);
         fail("Production view condition did not settle");
@@ -142,6 +142,65 @@ public final class FrameworkFixtureTest {
     private static android.graphics.Bitmap iconPixels(android.graphics.drawable.Drawable drawable){
         android.graphics.Bitmap image=android.graphics.Bitmap.createBitmap(64,64,android.graphics.Bitmap.Config.ARGB_8888);
         drawable.setBounds(0,0,64,64);drawable.draw(new android.graphics.Canvas(image));return image;
+    }
+    private static void m02Flag(ActivityScenario<com.mikeyphw.hooklab.packs.PackManagerActivity> s,String id,boolean expected)throws Exception{
+        await(s,v->v instanceof MaterialSwitch&&("uxm02:preference:"+id).equals(v.getTag())&&v.isEnabled()&&((MaterialSwitch)v).isChecked()==expected);
+    }
+    public static void m02WorkspacePreferences()throws Exception{
+        HookLabApp app=(HookLabApp)InstrumentationRegistry.getInstrumentation().getTargetContext().getApplicationContext();assertNull(app.currentService());
+        FakePort port=new FakePort(app,"m02-preferences");FixtureEnvironment env=new FixtureEnvironment(app,port);
+        try(AutoCloseable lease=UiEnvironmentFactory.installInstrumentationFixture(env);
+            ActivityScenario<com.mikeyphw.hooklab.packs.PackManagerActivity> s=ActivityScenario.launch(com.mikeyphw.hooklab.packs.PackManagerActivity.workspaceIntent(app,"obtainx"))){
+            m02Flag(s,NEO,false);m02Flag(s,DROID,false);assertEquals(0,port.writes.get());
+            var neo=withTagValue(org.hamcrest.Matchers.is((Object)("uxm02:preference:"+NEO)));
+            s.onActivity(a->{View root=a.getWindow().getDecorView();assertEquals(1,count(root,v->("uxm02:preference:"+NEO).equals(v.getTag())));assertEquals(1,count(root,v->("uxm02:detail:"+NEO).equals(v.getTag())));});
+            onView(neo).perform(scrollTo(),click());m02Flag(s,NEO,true);m02Flag(s,DROID,false);
+            assertTrue(port.flags.getBoolean(TweakKeys.enabled(NEO),false));assertFalse(port.flags.getBoolean(TweakKeys.enabled(DROID),false));
+            port.denyWrite=true;onView(neo).perform(scrollTo(),click());
+            await(s,v->v instanceof TextView&&((TextView)v).getText().toString().contains(app.getString(R.string.uxm02_write_unconfirmed)));
+            m02Flag(s,NEO,true);assertTrue(port.flags.getBoolean(TweakKeys.enabled(NEO),false));assertEquals(2,port.writes.get());port.denyWrite=false;
+            int writes=port.writes.get();onView(withTagValue(org.hamcrest.Matchers.is((Object)"uxm02:tab:0"))).perform(scrollTo(),click());
+            s.onActivity(a->{View r=a.getWindow().getDecorView();assertEquals(0,count(r,v->v instanceof MaterialSwitch));});
+            onView(withTagValue(org.hamcrest.Matchers.is((Object)"uxm02:tab:1"))).perform(scrollTo(),click());m02Flag(s,NEO,true);m02Flag(s,DROID,false);
+            s.recreate();m02Flag(s,NEO,true);assertEquals(writes,port.writes.get());
+            onView(withTagValue(org.hamcrest.Matchers.is((Object)("uxm02:detail:"+NEO)))).perform(scrollTo(),click());
+            onView(withText(R.string.ui_tweak_setting)).check(matches(isDisplayed()));assertEquals(writes,port.writes.get());
+            androidx.test.espresso.Espresso.pressBack();m02Flag(s,NEO,true);
+            env.port=null;app.frameworkCommandsChanged();await(s,v->v instanceof TextView&&((TextView)v).getText().toString().contains(app.getString(R.string.uxm02_preference_unknown)));
+            s.onActivity(a->assertEquals(0,count(a.getWindow().getDecorView(),v->v instanceof MaterialSwitch)));
+            assertEquals(writes,port.writes.get());assertTrue(port.scope.isEmpty());assertEquals(0,port.scopeCalls.get());assertNull(port.pending.get());
+        }finally{assertTrue(port.flags.edit().clear().commit());assertTrue(port.safety.edit().clear().commit());assertTrue(port.registry.edit().clear().commit());assertNull(app.currentService());}
+    }
+    private static void m02ScopeFrame(ActivityScenario<MainActivity> s,HookLabApp app,int expected)throws Exception{
+        String label=app.getString(expected);
+        com.mikeyphw.hooklab.qa.ActivityFrameWitness.await(s,r->find(r,v->v instanceof TextView&&label.contentEquals(((TextView)v).getText())&&v.isEnabled()),com.mikeyphw.hooklab.qa.TransitionReadiness.Operation.M02_SCOPE_FRAME);
+    }
+    /** Uses only the existing instrumentation fixture port, not a real LSPosed authorization. */
+    public static void m02MeasureScope(Map<String,JSONArray> samples,java.util.function.Consumer<String> checkpoint)throws Exception{
+        HookLabApp app=(HookLabApp)InstrumentationRegistry.getInstrumentation().getTargetContext().getApplicationContext();assertNull(app.currentService());
+        FakePort port=new FakePort(app,"m02-timing");FixtureEnvironment env=new FixtureEnvironment(app,port);
+        Throwable primary=null;
+        try(AutoCloseable lease=UiEnvironmentFactory.installInstrumentationFixture(env)){
+            for(int i=1;i<=7;i++){
+                Intent intent=MainActivity.appIntent(app,PKG).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try(ActivityScenario<MainActivity> s=ActivityScenario.launch(intent)){
+                    assertTrue(port.scope.isEmpty());assertNull(port.pending.get());int calls=port.scopeCalls.get();
+                    checkpoint.accept("M02_SCOPE_"+i+"_INITIAL");m02ScopeFrame(s,app,R.string.scope_add);onView(withText(R.string.scope_add)).perform(scrollTo());
+                    checkpoint.accept("M02_SCOPE_"+i+"_GRANT");long start=android.os.SystemClock.elapsedRealtimeNanos();onView(withText(R.string.scope_add)).perform(click());awaitPending(port);
+                    assertTrue(port.scope.isEmpty());port.answer(true);m02ScopeFrame(s,app,R.string.scope_remove);
+                    assertEquals(Collections.singleton(PKG),port.scope);assertEquals(calls+1,port.scopeCalls.get());assertNull(port.pending.get());
+                    samples.computeIfAbsent("app-scope-grant-confirm",k->new JSONArray()).put(android.os.SystemClock.elapsedRealtimeNanos()-start);
+                    onView(withText(R.string.scope_remove)).perform(scrollTo());checkpoint.accept("M02_SCOPE_"+i+"_REMOVE");start=android.os.SystemClock.elapsedRealtimeNanos();
+                    onView(withText(R.string.scope_remove)).perform(click());com.mikeyphw.hooklab.qa.TransitionActions.clickReady(org.hamcrest.Matchers.allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(android.widget.Button.class),withText(android.R.string.ok)),androidx.test.espresso.matcher.RootMatchers.isDialog(),androidx.test.espresso.matcher.ViewMatchers.hasDescendant(withText(R.string.scope_remove)),com.mikeyphw.hooklab.qa.TransitionReadiness.Operation.M02_SCOPE_FRAME);m02ScopeFrame(s,app,R.string.scope_add);
+                    assertTrue(port.scope.isEmpty());assertEquals(calls+2,port.scopeCalls.get());assertEquals(0,port.writes.get());assertNull(port.pending.get());
+                    samples.computeIfAbsent("app-scope-remove-confirm",k->new JSONArray()).put(android.os.SystemClock.elapsedRealtimeNanos()-start);
+                }
+            }
+        }catch(Exception|AssertionError|LinkageError failure){primary=failure;throw failure;}finally{
+            try{assertNull(app.currentService());assertTrue(port.scope.isEmpty());assertNull(port.pending.get());assertEquals(0,port.writes.get());
+            assertTrue(port.flags.edit().clear().commit());assertTrue(port.safety.edit().clear().commit());assertTrue(port.registry.edit().clear().commit());}
+            catch(Exception|AssertionError|LinkageError cleanup){if(primary==null)throw cleanup;primary.addSuppressed(cleanup);}
+        }
     }
     private static void press(int id){onView(withText(id)).perform(scrollTo(),click());}
     /** Connected candidate screenshots use full real catalog and synthetic framework
@@ -163,18 +222,18 @@ public final class FrameworkFixtureTest {
             readyText(s,app,R.string.r03_connected);
             s.onActivity(a->{View root=a.getWindow().getDecorView();assertTrue(count(root,v->v instanceof TextView&&a.getString(R.string.ui06_counts,fixture.all().size(),HookGroupCatalog.groups(fixture.all()).size(),HookGroupCatalog.byPackage(fixture.all()).size()).contentEquals(((TextView)v).getText()))==1);});
             com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"connected-home",201,R.string.app_name);
-            stage="R03_SETTINGS";onView(withId(100)).perform(click());readyText(s,app,R.string.r03_theme);
-            com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"settings",201,R.string.settings);
+            stage="R03_SETTINGS";onView(withId(205)).perform(click());readyText(s,app,R.string.r03_theme);
+            com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"settings",205,R.string.settings);
             // Explicit theme chooser: cancellation and local preference changes are independent of framework commands.
             press(R.string.r03_theme);onView(withText(android.R.string.cancel)).perform(click());assertEquals(androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES,prefs.getInt("night",0));
             stage="R03_SCOPE";press(R.string.r03_scope);readyText(s,app,R.string.scope_remove);
-            com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"scope",201,R.string.r03_scope);
+            com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"scope",205,R.string.r03_scope);
             press(R.string.scope_remove);onView(withText(android.R.string.cancel)).perform(click());assertEquals(Set.of(PKG),fake.scope);assertEquals(0,fake.scopeCalls.get());
             androidx.test.espresso.Espresso.pressBack();
             stage="R03_ABOUT";press(R.string.about);s.onActivity(a->{String source=a.getString(R.string.hooklab_build_source);assertTrue(source.matches("[0-9a-f]{40}"));assertTrue(count(a.getWindow().getDecorView(),v->v instanceof TextView&&a.getString(R.string.r03_source,source).contentEquals(((TextView)v).getText()))==1);});
-            com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"about",201,R.string.about);
-            stage="R03_HELP";press(R.string.ui07_open_help);com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"help",201,R.string.r03_help_bar);
-            stage="R03_PRIVACY";press(R.string.r03_privacy);com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"privacy",201,R.string.r03_privacy);
+            com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"about",205,R.string.about);
+            stage="R03_HELP";press(R.string.ui07_open_help);com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"help",205,R.string.r03_help_bar);
+            stage="R03_PRIVACY";press(R.string.r03_privacy);com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"privacy",205,R.string.r03_privacy);
             s.recreate();readyText(s,app,R.string.r03_privacy_heading);
             androidx.test.espresso.Espresso.pressBack();readyText(s,app,R.string.ui07_help_setup_title);
             androidx.test.espresso.Espresso.pressBack();readyText(s,app,R.string.ui07_about_identity);
@@ -186,7 +245,7 @@ public final class FrameworkFixtureTest {
             androidx.test.espresso.Espresso.pressBack();readyText(s,app,R.string.r03_connected);
             com.mikeyphw.hooklab.qa.NativeBaselineTest.capture(s,"light-home",201,R.string.app_name);
             // AMOLED ignores dynamic palette; prove persistence on real Activity recreation.
-            onView(withId(100)).perform(click());press(R.string.r03_theme);onView(withText(R.string.ui_amoled_theme)).perform(click());
+            onView(withId(205)).perform(click());press(R.string.r03_theme);onView(withText(R.string.ui_amoled_theme)).perform(click());
             await(s,v->v instanceof TextView&&app.getString(R.string.ui_amoled_theme).contentEquals(((TextView)v).getText()));
             s.recreate();s.onActivity(a->{assertEquals(0xff000000,FlatUi.canvas(a));assertEquals(100,prefs.getInt("night",0));});
             assertEquals(0,fake.writes.get());assertEquals(0,fake.scopeCalls.get());assertNull(fake.pending.get());assertNull(app.currentService());
@@ -222,7 +281,8 @@ public final class FrameworkFixtureTest {
             stage="FRAMEWORK_GROUP";
             // Actual native group page uses the supplied presentation catalog.
             int beforeNavigation=replacement.writes.get(),beforeScope=replacement.scopeCalls.get();
-            press(R.string.ui_group_obtainx);
+            androidx.test.espresso.Espresso.pressBack();onView(withId(204)).perform(click());
+            onView(withTagValue(org.hamcrest.Matchers.is((Object)("r02:open:"+PKG)))).perform(scrollTo(),click());
             assertEquals(2,env.entries().size());assertEquals(1,HookGroupCatalog.groups(env.all()).get(0).packages.size());
             await(s,v->v instanceof TextView&&((TextView)v).getText().toString().contains(PKG));
             s.onActivity(a->{View root=a.getWindow().getDecorView();
@@ -247,11 +307,26 @@ public final class FrameworkFixtureTest {
                 }catch(android.content.pm.PackageManager.NameNotFoundException absent){throw new AssertionError(absent);}
                 assertEquals(AppIconProvider.Availability.NOT_INSTALLED,icons.load(PKG).availability);
                 assertEquals(AppIconProvider.Availability.UNKNOWN,icons.load("com.hooklab.unreviewed.fixture").availability);
+                AppIconProvider.Retained retained=new AppIconProvider.Retained();
+                AppIconProvider initialProvider=new AppIconProvider(a,Set.of(a.getPackageName(),PKG),retained,"theme-a");
+                AppIconProvider.Entry initialIcon=initialProvider.load(a.getPackageName());
+                assertEquals(AppIconProvider.Availability.AVAILABLE,initialIcon.availability);
+                assertEquals(1,retained.cache.size());
+                AppIconProvider successor=new AppIconProvider(a,Set.of(a.getPackageName(),PKG),retained,"theme-a");
+                assertEquals(1,retained.cache.size());
+                AppIconProvider.Entry successorIcon=successor.load(a.getPackageName());
+                assertNotSame(initialIcon.drawable,successorIcon.drawable);
+                assertTrue(iconPixels(initialIcon.drawable).sameAs(iconPixels(successorIcon.drawable)));
+                successor.load(PKG);successor.load("com.hooklab.unreviewed.fixture");assertEquals(1,retained.cache.size());
+                new AppIconProvider(a,Set.of(a.getPackageName()),retained,"theme-b");assertEquals(0,retained.cache.size());
+                AppIconProvider changedTheme=new AppIconProvider(a,Set.of(a.getPackageName()),retained,"theme-b");
+                changedTheme.load(a.getPackageName());assertEquals(1,retained.cache.size());
+                android.content.res.Configuration changed=new android.content.res.Configuration(a.getResources().getConfiguration());
+                changed.fontScale+=0.1f;retained.prepare(changed,"theme-b");assertEquals(0,retained.cache.size());
             });
             stage="R02_CATALOG_ROUTES";
             androidx.test.espresso.Espresso.pressBack();
-            onView(withId(202)).perform(click());
-            press(R.string.ui_by_app);
+            onView(withId(204)).perform(click());
             // The catalog may restore a scroll offset from the previous route.
             // Interact with the real stable input, not its hint or an offscreen field.
             stage="R02_CATALOG_SEARCH_REVEAL";
@@ -262,16 +337,16 @@ public final class FrameworkFixtureTest {
             stage="R02_CATALOG_SEARCH_IME";
             onView(withId(R.id.hooklab_catalog_search)).perform(closeSoftKeyboard());
             stage="R02_CATALOG_SEARCH_RESULT";
-            onView(withContentDescription(org.hamcrest.Matchers.startsWith(PKG+", "))).perform(scrollTo(),click());
+            onView(withTagValue(org.hamcrest.Matchers.is((Object)("r02:open:"+PKG)))).perform(scrollTo(),click());
             s.onActivity(a->{View root=a.getWindow().getDecorView();for(TweakEngine.Entry<HookContext> e:env.entries())assertEquals(1,count(root,v->v instanceof TextView&&e.title.contentEquals(((TextView)v).getText())));});
             s.recreate();
             s.onActivity(a->{View root=a.getWindow().getDecorView();for(TweakEngine.Entry<HookContext> e:env.entries())assertEquals(1,count(root,v->v instanceof TextView&&e.title.contentEquals(((TextView)v).getText())));});
             androidx.test.espresso.Espresso.pressBack();
-            onView(withHint(R.string.ui_search_hooks)).check(androidx.test.espresso.assertion.ViewAssertions.matches(withText("Neo Store")));
+            onView(withHint(R.string.uxm_search_apps)).check(androidx.test.espresso.assertion.ViewAssertions.matches(withText("Neo Store")));
             assertEquals(beforeNavigation,replacement.writes.get());assertEquals(beforeScope,replacement.scopeCalls.get());assertEquals(Collections.singleton(PKG),replacement.scope);assertNull(replacement.pending.get());
             stage="HEALTH_EXACT_ROUTE";
             int beforeHealth=replacement.writes.get();
-            onView(withId(203)).perform(click());press(R.string.r01_health);
+            onView(withId(201)).perform(click());onView(withTagValue(org.hamcrest.Matchers.is((Object)("r04:action:"+R.string.ui06_open_diagnostics)))).perform(scrollTo(),click());press(R.string.r01_health);
             for(TweakEngine.Entry<HookContext> e:env.entries()){
                 onView(withText(e.title)).perform(scrollTo(),click());
                 // Only the selected exact hook owns the report and setup route.

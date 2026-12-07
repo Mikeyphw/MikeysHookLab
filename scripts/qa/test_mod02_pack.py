@@ -1,5 +1,16 @@
 """Cross-language exact signed archive and adversarial corpus, no Android SDK."""
-import hashlib, json, os, pathlib, platform, struct, subprocess, sys, tempfile, unittest, zipfile, zlib
+import hashlib
+import json
+import pathlib
+import platform
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+import zlib
+
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 
 def fixture_dex(name=b'Lcom/mikeyphw/hooklab/modules/probe/ProbeEntrypoint;', *extra):
@@ -36,7 +47,7 @@ class PackInterop(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             p=pathlib.Path(t);classes=p/'classes';classes.mkdir();key=p/'test-key.pem';private=p/'test-key.der';public=p/'test-public.der';cli=p/'hooklabctl'
             def run(*args,ok=True,cwd=ROOT):
-                r=subprocess.run(list(map(str,args)),cwd=cwd,capture_output=True,text=True,timeout=120)
+                r=subprocess.run(list(map(str,args)),cwd=cwd,check=False,capture_output=True,text=True,timeout=120)
                 self.assertEqual(r.returncode==0,ok,r.stdout+r.stderr);return r.stdout
             run('openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:3072','-out',key)
             run('openssl','pkcs8','-topk8','-nocrypt','-in',key,'-outform','DER','-out',private);private.chmod(0o600)
@@ -51,10 +62,10 @@ class PackInterop(unittest.TestCase):
             self.assertEqual(a.read_bytes(),b.read_bytes());self.assertIn('HOOKPACK_SIGNATURE_VERIFIED_NOT_ACTIVATED',run(cli,'module','verify',a,public));self.assertIn('JAVA_PACK_VERIFIED probe 1.0.0',run('java','-cp',classes,'Mod02PackChecks',a,public))
             self.assertEqual(json.loads(run(cli,'module','inspect',a,public))['archive_sha256'],hashlib.sha256(a.read_bytes()).hexdigest())
             before=a.read_bytes()
-            result=subprocess.run(list(map(str,[cli,'module','pack',manifest,provenance,dex,private,a])),cwd=ROOT,capture_output=True,text=True,timeout=120)
+            result=subprocess.run(list(map(str,[cli,'module','pack',manifest,provenance,dex,private,a])),cwd=ROOT,check=False,capture_output=True,text=True,timeout=120)
             self.assertEqual(result.returncode,2);self.assertIn('stage=publish category=already_exists',result.stderr);self.assertEqual(a.read_bytes(),before);self.assertNotIn(str(p),result.stderr)
             if sys.platform=='linux' and platform.machine()=='x86_64' and not hasattr(sys,'getandroidapilevel'):
-                probe=subprocess.run([sys.executable,'-B','-c',DENY_LINKS,sys.executable,'-B','-c','import os,sys; os.link(sys.argv[1],sys.argv[2])',str(a),str(p/'forbidden-link')],capture_output=True,text=True,timeout=30)
+                probe=subprocess.run([sys.executable,'-B','-c',DENY_LINKS,sys.executable,'-B','-c','import os,sys; os.link(sys.argv[1],sys.argv[2])',str(a),str(p/'forbidden-link')],check=False,capture_output=True,text=True,timeout=30)
                 self.assertNotEqual(probe.returncode,0);self.assertIn('PermissionError',probe.stderr)
                 restricted=p/'restricted.hookpack'
                 run(sys.executable,'-B','-c',DENY_LINKS,cli,'module','pack',manifest,provenance,dex,private,restricted)
@@ -93,8 +104,9 @@ class PackInterop(unittest.TestCase):
                 resources.write_text(json.dumps(value));run(cli,'module','pack',manifest,provenance,dex,private,p/f'bad-ui-{i}.hookpack','--ui-resources',resources,ok=False)
             ui.write_bytes(fixture_dex(b'Lcom/mikeyphw/hooklab/modules/probe/ProbeEntrypoint;'));run(cli,'module','pack',manifest,provenance,dex,private,p/'bad-role.hookpack','--ui-dex',ui,ok=False)
             print('MOD03_UI_PACK_INTEROP_PASS signed optional payloads and negative namespace/type/signature fixtures')
-            from mod02_hosted_packs import verify_artifacts, TEST, sha
-            from module_sources import ROSTER, manifest as module_manifest, settings_schema
+            from mod02_hosted_packs import TEST, sha, verify_artifacts
+            from module_sources import ROSTER, settings_schema
+            from module_sources import manifest as module_manifest
             from qualification import canonical
             ident={'source_sha':'c'*40,'source_tree':'d'*40,'run_id':123,'run_attempt':2}
             signed=p/'signed';personal=p/'personal';signed.mkdir();personal.mkdir();(signed/'publisher-test.der').write_bytes(public.read_bytes())
@@ -106,7 +118,7 @@ class PackInterop(unittest.TestCase):
                 provfile=p/'fixture-provenance.json';provfile.write_bytes(canonical(prov))
                 (mp/'provenance.json').write_bytes(canonical({**prov,'channel':'personal'}))
                 args=[]
-                if module in ('wordmaster','chatgpt'):
+                if module in ('chatgpt',):
                     (mp/'ui.dex').write_bytes(fixture_dex(('Lcom/mikeyphw/hooklab/moduleui/'+module+'/Provider;').encode()))
                     (mp/'ui-resources.json').write_bytes((ROOT/'modules'/module/'ui/resources.json').read_bytes())
                     args=['--ui-dex',mp/'ui.dex','--ui-resources',mp/'ui-resources.json']
@@ -116,9 +128,9 @@ class PackInterop(unittest.TestCase):
             evidence=p/'art-fixture.json';evidence.write_bytes(canonical({'schema':'hooklab.mod02.art.v1',**ident,'status':'ART_LOAD_PASS_NOT_VECTOR_ACCEPTANCE','test':TEST,'pack_receipt_sha256':sha(signed/'receipt.json')}))
             verify_artifacts(signed,personal,evidence,ident,cli)
             with self.assertRaises(ValueError):verify_artifacts(signed,personal,evidence,{**ident,'run_attempt':3},cli)
-            dexfile=personal/'wordmaster/classes.dex';dexfile.write_bytes(dexfile.read_bytes()+b'!')
+            dexfile=personal/'chatgpt/classes.dex';dexfile.write_bytes(dexfile.read_bytes()+b'!')
             # Even a recomputed unsigned receipt cannot authorize different DEX bytes.
-            receipt=json.loads((personal/'receipt.json').read_text());receipt['files']['wordmaster/classes.dex']=sha(dexfile);(personal/'receipt.json').write_bytes(canonical(receipt))
+            receipt=json.loads((personal/'receipt.json').read_text());receipt['files']['chatgpt/classes.dex']=sha(dexfile);(personal/'receipt.json').write_bytes(canonical(receipt))
             with self.assertRaisesRegex(ValueError,'personal DEX differs'):verify_artifacts(signed,personal,evidence,ident,cli)
             print('MOD02_ARTIFACT_VERIFIER_FIXTURE_PASS not real ART evidence')
 
@@ -126,10 +138,10 @@ class PackInterop(unittest.TestCase):
             # Real deterministic signed migrated payloads exercise production registry.
             registry=ROOT/'runtime/src/main/resources/META-INF/hooklab/builtin-registry.json'
             rows=json.loads(registry.read_text())['hooks']
-            entry='com.mikeyphw.hooklab.modules.wordmaster.Entrypoint'
-            d={'schema':'hooklab.module.manifest.v1','module_id':'wordmaster','version':'1.0.0','sdk_min':1,'sdk_max':1,'api':102,'entrypoint':entry,'hooks':[{k:r[k] for k in ('id','package','min_version','max_version')} for r in rows if r['module']=='wordmaster']}
+            entry='com.mikeyphw.hooklab.modules.chatgpt.Entrypoint'
+            d={'schema':'hooklab.module.manifest.v1','module_id':'chatgpt','version':'1.0.0','sdk_min':1,'sdk_max':1,'api':102,'entrypoint':entry,'hooks':[{k:r[k] for k in ('id','package','min_version','max_version')} for r in rows if r['module']=='chatgpt']}
             dex.write_bytes(fixture_dex(('L'+entry.replace('.','/')+';').encode()))
-            wa=p/'word-a.hookpack';wb=p/'word-b.hookpack';wc=p/'wrong-key.hookpack'
+            wa=p/'chat-a.hookpack';wb=p/'chat-b.hookpack';wc=p/'wrong-key.hookpack'
             manifest.write_text(json.dumps(d));run(cli,'module','pack',manifest,provenance,dex,private,wa)
             d['version']='1.1.0';manifest.write_text(json.dumps(d));run(cli,'module','pack',manifest,provenance,dex,private,wb)
             other=p/'other.pem';otherpriv=p/'other.der';otherpub=p/'other-public.der'
@@ -140,7 +152,7 @@ class PackInterop(unittest.TestCase):
             # Build real signed successive versions to exercise the bounded store.
             versions=[]
             for minor in range(2,18):
-                d['version']=f'1.{minor}.0';manifest.write_text(json.dumps(d));version=p/f'word-{minor}.hookpack'
+                d['version']=f'1.{minor}.0';manifest.write_text(json.dumps(d));version=p/f'chat-{minor}.hookpack'
                 run(cli,'module','pack',manifest,provenance,dex,private,version);versions.append(version)
             output=run('java','-cp',f'{classes}:{ROOT/"runtime/src/main/resources"}','Mod02RegistryChecks',p/'store',public,otherpub,wa,wb,wc,*versions)
             self.assertIn('MOD02_REGISTRY_CHECKS_PASS',output);print(output.strip())
@@ -148,11 +160,11 @@ class PackInterop(unittest.TestCase):
             output=run('java','-cp',f'{classes}:{ROOT/"runtime/src/main/resources"}','Mod02HookTransactionChecks')
             self.assertIn('MOD02_HOOK_TRANSACTION_CHECKS_PASS',output);print(output.strip())
     def test_reviewed_source_projection_is_deterministic(self):
-        from module_sources import project, manifest, ROSTER
+        from module_sources import ROSTER, manifest, project
         roster=set()
         for module in ROSTER:
             a=project(module);self.assertEqual(a,project(module));self.assertIn('Entrypoint.java',a)
             self.assertTrue(all('io.github.libxposed' not in v for v in a.values()))
             self.assertEqual({r['id'] for r in manifest(module)['hooks']},set(ROSTER[module]['install']))
             roster.update(ROSTER[module]['install'])
-        self.assertEqual(len(roster),5);self.assertFalse(any('mcc' in x for x in roster))
+        self.assertEqual(len(roster),4);self.assertFalse(any('mcc' in x for x in roster))

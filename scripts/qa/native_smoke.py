@@ -1,10 +1,20 @@
-#!/usr/bin/env python3
 """Source-bound baseline on a disposable hosted Android API36 emulator only."""
 from __future__ import annotations
-import argparse, hashlib, json, os, re, subprocess, sys, time
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
 from pathlib import Path
+
 PKG='com.mikeyphw.hooklab'; SERIAL='emulator-5554'
-from visual_routes import NAV as ROUTES, DISCONNECTED, THEME
+from visual_routes import DISCONNECTED, THEME
+from visual_routes import NAV as ROUTES
+
 TEST='com.mikeyphw.hooklab.qa.NativeBaselineTest#realActivityOfflineNavigation'
 FIXTURE='com.mikeyphw.hooklab.qa.DiagnosticFixtureTest#importedFixtureProjectionAndFilter'
 FRAMEWORK_TEST='com.mikeyphw.hooklab.ui.FrameworkFixtureTest#connectedCommandsStaleCallbackAndClock'
@@ -43,14 +53,14 @@ def guard(api=36):
 
 def install_apk(apk):
     # adb may emit its install-mode heading before the final Success line.
-    result=subprocess.run(['adb','-s',SERIAL,'install','--no-incremental','-t',str(apk)],capture_output=True,text=True,timeout=180)
+    result=subprocess.run(['adb','-s',SERIAL,'install','--no-incremental','-t',str(apk)],check=False,capture_output=True,text=True,timeout=180)
     require(result.returncode==0,'APK installation command failed rc='+str(result.returncode))
     output=result.stdout.strip().splitlines()
     require(not result.stderr.strip() and output in (['Success'],['Performing Streamed Install','Success'],['Performing Push Install','Success']),'APK installation did not report unambiguous success')
 
 def installed_path(package):
     require(package in OWNED_PACKAGES,'unexpected package identity')
-    result=subprocess.run(['adb','-s',SERIAL,'shell','-T','pm','path','--user','0',package],capture_output=True,text=True,timeout=30)
+    result=subprocess.run(['adb','-s',SERIAL,'shell','-T','pm','path','--user','0',package],check=False,capture_output=True,text=True,timeout=30)
     require(result.returncode==0 and not result.stderr.strip(),'installed package path query failed '+package)
     path=result.stdout.strip()
     require(re.fullmatch(r'package:/data/app/(?:~~[A-Za-z0-9_+=-]+/)?'+re.escape(package)+r'-[A-Za-z0-9_+=-]+/base\.apk',path) is not None,'unexpected installed APK path or splits '+package)
@@ -62,9 +72,9 @@ def installed_digest(package, expected):
     require(re.fullmatch('[a-f0-9]{64}',expected) is not None,'invalid expected APK digest')
     path=installed_path(package)
     def checksum(prefix):
-        return subprocess.run(['adb','-s',SERIAL,'shell','-T',*prefix,'sha256sum',path],capture_output=True,text=True,timeout=90)
+        return subprocess.run(['adb','-s',SERIAL,'shell','-T',*prefix,'sha256sum',path],check=False,capture_output=True,text=True,timeout=90)
     result=checksum([]);method='shell'
-    if result.returncode!=0 and re.search(r'permission denied|operation not permitted',result.stderr+'\n'+result.stdout,re.I):
+    if result.returncode!=0 and re.search(r'permission denied|operation not permitted',result.stderr+'\n'+result.stdout,re.IGNORECASE):
         # Debug/test APK owner may read its own installed APK when shell cannot.
         # No root, no chmod, and never retry a successfully computed mismatch.
         result=checksum(['run-as',package]);method='run-as'
@@ -89,7 +99,7 @@ def verify(out,expected):
     for k in ('app_apk_sha256','android_test_apk_sha256','debug_certificate_sha256','installed_apk_sha256','installed_test_apk_sha256'):
         require(re.fullmatch('[a-f0-9]{64}',receipt.get(k,'')),'invalid identity '+k)
     validate_receipt_files(out,receipt)
-    from visual import metrics,strict_regression,native_controls
+    from visual import native_controls, strict_regression
     tolerances={'bounds_dp':2,'font_sp':1,'rgb_delta':0,'native_ssim_min':.99,'native_changed_pixel_max':.01}
     repeat={}
     for name in ROUTES:
@@ -102,9 +112,12 @@ def verify(out,expected):
     require(repeat==receipt['repeat_calibration'],'native repeat calibration drift')
     return receipt
 
-def validate_geometry(g,route):
-    require(set(g)=={'route','selected_menu','real_activity','disconnected','density','width_dp','font_scale','insets_px','views','semantic_controls','build_source','theme','framework_fixture','body_controls','palette'},'unexpected native hierarchy metadata')
-    require(g['route']==route and g['selected_menu']==ROUTES[route] and g['real_activity'] is True and g['disconnected'] is DISCONNECTED[route] and g['framework_fixture'] is (not DISCONNECTED[route]) and g['theme']==THEME[route] and re.fullmatch('[0-9a-f]{40}',g['build_source']) and g['width_dp']==390 and g['density']==2 and g['font_scale']==1 and 10<len(g['views'])<=4000,'wrong native geometry')
+def validate_geometry(g,route,root=None):
+    from visual_routes import native_policy
+    expected={'route','selected_menu','real_activity','disconnected','density','width_dp','font_scale','insets_px','views','semantic_controls','build_source','theme','framework_fixture','body_controls','palette'}
+    require(set(g) in (expected,expected|{'navigation_schema'}),'unexpected native hierarchy metadata')
+    menu,_,_,_,_=native_policy(g,route,require_source=True,root=root)
+    require(g['route']==route and g['selected_menu']==menu and g['real_activity'] is True and g['disconnected'] is DISCONNECTED[route] and g['framework_fixture'] is (not DISCONNECTED[route]) and g['theme']==THEME[route] and re.fullmatch('[0-9a-f]{40}',g['build_source']) and g['width_dp']==390 and g['density']==2 and g['font_scale']==1 and 10<len(g['views'])<=4000,'wrong native geometry')
     insets=g['insets_px'];require(isinstance(insets,list) and len(insets)==4 and all(type(x) is int and 0<=x<=200 for x in insets),'invalid system insets')
     for row in g['views']:
         keys={'class','clickable','enabled','focusable','heading','bounds_px','width_dp','height_dp'}
@@ -116,10 +129,10 @@ def validate_geometry(g,route):
     from visual import native_controls
     native_controls(g,route)
 
-def validate_receipt_files(out,receipt):
+def validate_receipt_files(out,receipt,root=None):
     from release_isolation import verify as verify_release
     expected_files={'receipt.json','fixture.json','framework-fixture.json','release-isolation.json','environment.json'}|{n+s for n in ROUTES for s in ('.png','.json','-repeat.png','-repeat.json')}
-    require(set(p.name for p in out.iterdir())==expected_files and all(p.is_file() and not p.is_symlink() for p in out.iterdir()),'unexpected native evidence files')
+    require({p.name for p in out.iterdir()}==expected_files and all(p.is_file() and not p.is_symlink() for p in out.iterdir()),'unexpected native evidence files')
     for name,expected in [('fixture',FIXTURE_EVIDENCE),('framework-fixture',FRAMEWORK_EVIDENCE)]:
         p=out/(name+'.json');require(p.stat().st_size<=4096 and json.loads(p.read_text())==expected and receipt.get(name.replace('-','_')+'_sha256')==digest(p),'fixture evidence mismatch '+name)
     require(re.fullmatch('[a-f0-9]{64}',receipt.get('probe_target_apk_sha256','')) and receipt['probe_target_apk_sha256']==receipt.get('installed_probe_target_apk_sha256'),'owned probe target APK drift')
@@ -129,7 +142,7 @@ def validate_receipt_files(out,receipt):
         seen=set();records={}
         for route in ROUTES:
             image=out/(route+suffix+'.png');geo=out/(route+suffix+'.json');require(0<image.stat().st_size<=12*1024*1024 and 0<geo.stat().st_size<=2*1024*1024,'invalid evidence size');h=digest(image);require(h not in seen,'duplicate screenshot');seen.add(h)
-            geometry=json.loads(geo.read_text());validate_geometry(geometry,route);require(geometry['build_source']==receipt['source_sha'],'installed build source drift');records[route]={'png':h,'geometry':digest(geo)}
+            geometry=json.loads(geo.read_text());validate_geometry(geometry,route,root);require(geometry['build_source']==receipt['source_sha'],'installed build source drift');records[route]={'png':h,'geometry':digest(geo)}
         require(records==receipt[field],'native screenshot hash drift')
     require(set(receipt['repeat_calibration'])==set(ROUTES),'repeat calibration missing')
     for result in receipt['repeat_calibration'].values():require(result['ssim']>=.99 and result['changed_pixel_ratio']<=.01,'native repeat not within strict thresholds')
@@ -146,7 +159,7 @@ def parse_instrumentation(output,test_id):
 
 # SDK metadata is read-only. Do not invoke a second emulator process while the
 # hosted runner owns the live AVD (F02 failed with emulator -version exit 127).
-SDK_REVISION=re.compile(r'[0-9]+(?:\.[0-9]+){0,3}(?:[- ](?:rc|beta|alpha|preview)[- ]?[0-9]+)?',re.I)
+SDK_REVISION=re.compile(r'[0-9]+(?:\.[0-9]+){0,3}(?:[- ](?:rc|beta|alpha|preview)[- ]?[0-9]+)?',re.IGNORECASE)
 SDK_PACKAGES={'emulator_version':'emulator','platform_tools_revision':'platform-tools','system_image_revision':'system-images/android-36/google_apis/x86_64'}
 
 def sdk_revision(sdk,package):
@@ -244,7 +257,7 @@ def failure_details(output,test_id,ordinal,completed,rc,reason,roster=None):
 
 FAILURE_CHECKS=frozenset(('TouchTargetSizeCheck','TextContrastCheck','DuplicateSpeakableTextCheck','SpeakableTextPresentCheck','RedundantDescriptionCheck','EditableContentDescCheck','ClickableSpanCheck','ImageContrastCheck','TraversalOrderCheck','AccessibilityViewCheckException'))
 FAILURE_CAUSE_CLASS=re.compile(r'(?:java\.lang|androidx\.test\.espresso(?:\.[a-z]+)*|com\.google\.android\.apps\.common\.testing\.accessibility\.framework(?:\.[a-z]+)*)\.[A-Za-z0-9_$]+')
-FAILURE_CAUSE_FRAME=re.compile(r'com\.mikeyphw\.hooklab\.(?:(?:qa|ui)\.[A-Za-z0-9_$]+|packs\.ChatGptProfileFixture)\.[A-Za-z0-9_$]+\([A-Za-z0-9_]+\.java:[1-9][0-9]{0,4}\)')
+FAILURE_CAUSE_FRAME=re.compile(r'com\.mikeyphw\.hooklab\.(?:(?:qa|ui)\.[A-Za-z0-9_$]+|packs\.(?:ChatGptProfileFixture|UxmM03ConfigurationFixture(?:\$[A-Za-z0-9_$]+)?))\.[A-Za-z0-9_$]+\([A-Za-z0-9_]+\.java:[1-9][0-9]{0,4}\)')
 def clear_failure_checkpoint():
     adb('shell','run-as',PKG,'rm','-f','files/uxr04-adaptive/failure-detail.json','files/uxr04-adaptive/failure-detail.tmp')
 def failure_checkpoint(source,test_id,phases):
@@ -252,10 +265,21 @@ def failure_checkpoint(source,test_id,phases):
         data=raw('exec-out','run-as',PKG,'cat','files/uxr04-adaptive/failure-detail.json')
         if not 0<len(data)<=16384:return None
         row=json.loads(data)
-        if set(row)!={'schema','source','test','phase','exception_classes','accessibility_checks','source_frames'} or row['schema']!='hooklab.qa.failure.v1' or row['source']!=source or row['test']!=test_id.split('#')[-1] or row['phase'] not in phases:return None
+        required={'schema','source','test','phase','exception_classes','accessibility_checks','source_frames'}
+        if set(row) not in (required,required|{'readiness'}) or row['schema']!='hooklab.qa.failure.v1' or row['source']!=source or row['test']!=test_id.split('#')[-1] or row['phase'] not in phases:return None
         for key,limit,matcher in [('exception_classes',8,lambda x:FAILURE_CAUSE_CLASS.fullmatch(x)),('accessibility_checks',10,lambda x:x in FAILURE_CHECKS),('source_frames',32,lambda x:FAILURE_CAUSE_FRAME.fullmatch(x))]:
             values=row[key]
             if not isinstance(values,list) or len(values)>limit or any(not isinstance(x,str) or not matcher(x) for x in values) or len(set(values))!=len(values):return None
+        if 'readiness' in row:
+            readiness=row['readiness']
+            operations={'M01_DESTINATION','M02_SCOPE_FRAME','M02_ROUTE_FRAME','CALIBRATION_FRAME','M03_POPUP','M03_FRAME','M03_TAB','M03_CONTROL','M03_DIALOG','M03_CONFLICT_RELOAD','M03_LATEST_USE','M03_USE_CANCEL','M03_USE_CONFIRM','M04_DIALOG','WORKSPACE_TAB','WORKSPACE_DESTINATION'}
+            conditions={'TARGET','ATTACHED','FOCUSED','SHOWN','ENABLED','CLICKABLE','VISIBLE','TITLE','STABLE','HARDWARE','SIZE','SELECTED','HEADING','DISPATCH','ACTIVITY','DESTINATION','SEARCH','IME','NAVIGATION','OBSERVER','FRAME'}
+            if not isinstance(readiness,dict) or set(readiness)!={'operation','missing'} or readiness['operation'] not in operations:return None
+            operation=readiness['operation']
+            expected_tests={'M01':{'m01CandidatePerformance'},'M02':{'m02CandidatePerformance'},'CALIBRATION':{'pairedSwatches','realActivityPerformance','fullComposition'},'M03':{'m03CandidatePerformance','m03CandidateDraftStage','m03CandidateDraftRestore'},'M04':{'candidateRepositoryPerformance'},'WORKSPACE':{'workspacePerformance'}}
+            if row['test'] not in expected_tests[operation.split('_',1)[0]]:return None
+            missing=readiness['missing']
+            if not isinstance(missing,list) or not 0<len(missing)<=len(conditions) or any(not isinstance(x,str) or x not in conditions for x in missing) or len(set(missing))!=len(missing):return None
         return row
     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
 
@@ -263,7 +287,7 @@ def run_instrumentation(out,ident,test_id,completed,roster=None):
     ordinal=len(completed)+1;reason='TRANSPORT_FAILED';output='';rc=None
     try:
         if test_id==FRAMEWORK_TEST:clear_failure_checkpoint()
-        result=subprocess.run(['adb','-s',SERIAL,'shell','am','instrument','-w','-r','-e','class',test_id,PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=480 if test_id==TEST else 240)
+        result=subprocess.run(['adb','-s',SERIAL,'shell','am','instrument','-w','-r','-e','class',test_id,PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],check=False,capture_output=True,text=True,timeout=480 if test_id==TEST else 240)
         rc=result.returncode;output=result.stdout
         require(rc==0,'instrumentation child failed '+test_id)
         reason='TEST_FAILED';parse_instrumentation(output,test_id)
@@ -284,7 +308,7 @@ def run_instrumentation(out,ident,test_id,completed,roster=None):
 
 def compare_native_repeats(out,ident,completed,records,repeat_records):
     from PIL import Image
-    from visual import strict_regression,native_controls,metrics,compare_controls
+    from visual import compare_controls, metrics, native_controls, strict_regression
     repeat={};failures=[];repeat_details={};tolerances={'bounds_dp':2,'font_sp':1,'rgb_delta':0,'native_ssim_min':.99,'native_changed_pixel_max':.01}
     for name in ROUTES:
         try:
@@ -308,7 +332,7 @@ def run(out,probe_dir):
     ident=expected_identity();require(not out.exists(),'fresh output required');out.mkdir(parents=True);(out/'receipt.json').write_text(json.dumps({**ident,'status':'IN_PROGRESS','completed_tests':[]}));guard()
     configured_renderer=configure_renderer()
     for name in OWNED_PACKAGES:
-        res=subprocess.run(['adb','-s',SERIAL,'shell','pm','path',name],capture_output=True,text=True,timeout=20);require(not res.stdout.strip(),'preexisting app refused')
+        res=subprocess.run(['adb','-s',SERIAL,'shell','pm','path',name],check=False,capture_output=True,text=True,timeout=20);require(not res.stdout.strip(),'preexisting app refused')
     app=one('app/build/outputs/apk/debug/*.apk');test=one('app/build/outputs/apk/androidTest/debug/*.apk')
     cert=subprocess.check_output([str(Path(os.environ['ANDROID_HOME'])/'build-tools/36.0.0/apksigner'),'verify','--print-certs',str(app)],text=True,timeout=30)
     m=re.search(r'Signer #1 certificate SHA-256 digest: ([0-9a-fA-F]{64})',cert);require(m is not None,'debug signer unavailable')

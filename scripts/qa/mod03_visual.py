@@ -1,30 +1,44 @@
 """Hosted candidate-only browser and native module evidence; not visual approval."""
-import argparse, hashlib, json, os, re, subprocess, sys
-import native_smoke as n
+import argparse
+import hashlib
+import json
+import re
+import subprocess
+import sys
 from pathlib import Path
-from mod02_hosted_packs import identity, sha, run
+
+import native_smoke as n
+from mod02_hosted_packs import identity, run, sha
+from native_smoke import (
+    PKG,
+    SERIAL,
+    guard,
+    installed_digest,
+    one,
+    parse_instrumentation,
+    raw,
+)
 from qualification import canonical, require, strict_json
-from native_smoke import guard, PKG, SERIAL, raw, installed_digest, one, parse_instrumentation
+
 ROOT=Path(__file__).resolve().parents[2]
-REFERENCE=ROOT/'design/hooklab/01_REFERENCE/mod03-module-reference.html'
-CONTRACT=ROOT/'design/hooklab/02_CONTRACT/mod03-module-contract.json'
 TEST='com.mikeyphw.hooklab.qa.Mod03ModuleUiTest#realModuleScreensAndExplicitProvider'
 ROUTES=('overview','configure','logs','versions')
-REFERENCES={'':REFERENCE,'chatgpt-':ROOT/'design/hooklab/01_REFERENCE/mod03-chatgpt-reference.html'}
-CONTRACTS={'':CONTRACT,'chatgpt-':ROOT/'design/hooklab/02_CONTRACT/mod03-chatgpt-contract.json'}
+REFERENCES={'chatgpt-':ROOT/'design/hooklab/01_REFERENCE/mod03-chatgpt-reference.html'}
+CONTRACTS={'chatgpt-':ROOT/'design/hooklab/02_CONTRACT/mod03-chatgpt-contract.json'}
 def contract():
     values={}
     for prefix,path in CONTRACTS.items():
         value=strict_json(path.read_bytes())
         require(value=={'schema':'hooklab.mod03.visual-candidate.v1','status':'CANDIDATE_NOT_APPROVED','reference_sha256':sha(REFERENCES[prefix]),'routes':list(ROUTES),'browser_widths':[320,390,840],'minimum_touch_dp':48,'native_dimensions':[780,1688],'historical_contract_unchanged':True},'module reference contract drift')
-        values[prefix or 'wordmaster']={'contract_sha256':sha(path),'reference_sha256':sha(REFERENCES[prefix])}
+        values[prefix.rstrip('-')]={'contract_sha256':sha(path),'reference_sha256':sha(REFERENCES[prefix])}
     return values
 
 def validate_images(out, hosted=False):
     from verify_ui_artifacts import png
-    if hosted:from PIL import Image
+    if hosted:
+        from PIL import Image
     expected={f'native-{prefix}{r}.png':(780,1688) for prefix in REFERENCES for r in ROUTES}|{f'browser-{prefix}{w}-{r}.png':(w,844) for prefix in REFERENCES for w in (320,390,840) for r in ROUTES}
-    require(set(p.name for p in out.glob('*.png'))==set(expected),'module screenshot roster')
+    require({p.name for p in out.glob('*.png')}==set(expected),'module screenshot roster')
     for name,dimensions in expected.items():
         p=out/name;require(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=12*1024*1024,'invalid screenshot')
         png(p,dimensions)
@@ -33,13 +47,13 @@ def validate_images(out, hosted=False):
                 require(any(lo!=hi for lo,hi in im.convert('RGB').getextrema()),'blank screenshot')
     return {name:sha(out/name) for name in sorted(expected)}
 
-MODULE_PHASES=frozenset(('SETUP','RUNTIME_UNCHANGED','CHATGPT_EDITOR','REPOSITORY')+tuple(module+'_'+phase for module in ('WORDMASTER','CHATGPT') for phase in ('ADMISSION','LAUNCH','OVERVIEW','CONFIGURE','CANCEL','ADMIT','CONTENT','CLOSE','READMIT','RECREATE','LOGS','VERSIONS')))
+MODULE_PHASES=frozenset(('SETUP','RUNTIME_UNCHANGED','CHATGPT_EDITOR','REPOSITORY')+tuple(module+'_'+phase for module in ('CHATGPT',) for phase in ('ADMISSION','LAUNCH','OVERVIEW','CONFIGURE','CANCEL','ADMIT','CONTENT','CLOSE','READMIT','RECREATE','LOGS','VERSIONS')))
 
 def run_module_instrumentation(out,ident,app_hash,test_hash):
     output='';rc=None;reason='TRANSPORT_FAILED'
     try:
         n.clear_failure_checkpoint()
-        result=subprocess.run(['adb','-s',SERIAL,'shell','am','instrument','-w','-r','-e','class',TEST,PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=240)
+        result=subprocess.run(['adb','-s',SERIAL,'shell','am','instrument','-w','-r','-e','class',TEST,PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],check=False,capture_output=True,text=True,timeout=240)
         rc=result.returncode;output=result.stdout
         require(rc==0,'module instrumentation transport failed')
         reason='TEST_FAILED';parse_instrumentation(output,TEST)
@@ -60,10 +74,10 @@ def run_module_instrumentation(out,ident,app_hash,test_hash):
 
 def capture(out,fixture):
     ident=identity();contract();guard();require(not out.exists(),'fresh evidence directory required');out.mkdir(parents=True)
-    require({p.name for p in fixture.iterdir()}=={'publisher.der','wordmaster.hookpack','chatgpt.hookpack'},'private fixture inventory')
+    require({p.name for p in fixture.iterdir()}=={'publisher.der','chatgpt.hookpack'},'private fixture inventory')
     app_hash=sha(one('app/build/outputs/apk/debug/*.apk'));test_hash=sha(one('app/build/outputs/apk/androidTest/debug/*.apk'))
     installed_digest(PKG,app_hash);installed_digest(PKG+'.test',test_hash)
-    for name in ('publisher.der','wordmaster.hookpack','chatgpt.hookpack'):
+    for name in ('publisher.der','chatgpt.hookpack'):
         with (fixture/name).open('rb') as source:run('adb','-s',SERIAL,'shell','-T','run-as',PKG,'sh','-c',f"'mkdir -p files/mod03-test && cat > files/mod03-test/{name}'",stdin=source)
         require(hashlib.sha256(raw('exec-out','run-as',PKG,'cat','files/mod03-test/'+name)).hexdigest()==sha(fixture/name),'UI fixture digest mismatch')
     run_module_instrumentation(out,ident,app_hash,test_hash)

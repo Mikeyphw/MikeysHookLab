@@ -1,9 +1,9 @@
-#!/usr/bin/env python3
 """UI-03 source checks: binder reads run off UI thread; no activation claims."""
 from __future__ import annotations
-from pathlib import Path
+
 import re
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 def read(path: str) -> str:
@@ -18,9 +18,19 @@ ui = read("app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java")
 # A JavaSyntaxCheck parser does not resolve Android SDK imports.
 # Guard the verified CI regression from run 44973294781 before Gradle compiles.
 icons = read("app/src/main/java/com/mikeyphw/hooklab/ui/AppIconProvider.java")
+# HF05 uses a render-local Entry to avoid repeated package-manager lookups.
+# Keep the original SDK-import/failure-path guard and verify both real callers
+# reach the drawable renderer, including the reused catalog entry.
 check("import android.content.pm.PackageManager;" in icons
-      and "PackageManager.NameNotFoundException" in icons
-      and "icons.load(pkg).drawable" in ui,
+      and "manager.getApplicationIcon(app)" in icons
+      and "catch(PackageManager.NameNotFoundException failure)" in icons
+      and "return fallback(pkg,Availability.NOT_INSTALLED);" in icons
+      and re.search(r"private ImageView hostIcon\(String pkg\)\s*\{\s*return hostIcon\(icons\.load\(pkg\)\);\s*\}", ui) is not None
+      and re.search(r"private ImageView hostIcon\(AppIconProvider\.Entry entry\)\s*\{\s*ImageView icon=new ImageView\(this\);\s*icon\.setImageDrawable\(entry\.drawable\);", ui) is not None
+      and "ImageView icon=hostIcon(pkg);" in ui
+      and "ImageView icon=hostIcon(appIcon);" in ui
+      and "apps.computeIfAbsent(pkg,icons::load)" in ui
+      and "v->openCatalogApp(pkg),app);" in ui,
       "android_package_manager_import_for_host_icon")
 
 store = read("app/src/main/java/com/mikeyphw/hooklab/ui/FrameworkStateStore.java")

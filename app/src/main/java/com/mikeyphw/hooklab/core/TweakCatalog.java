@@ -5,7 +5,6 @@ import com.mikeyphw.hooklab.mcc.MccIds;
 import com.mikeyphw.hooklab.obtainx.ObtainXIds;
 import com.mikeyphw.hooklab.obtainx.NeoStoreHook;
 import com.mikeyphw.hooklab.obtainx.DroidifyHook;
-import com.mikeyphw.hooklab.wordmaster.WordMasterNightHook;
 import com.mikeyphw.hooklab.chatgpt.ChatGptCodeProbe;
 import com.mikeyphw.hooklab.chatgpt.ChatGptTermuxHandoff;
 import com.mikeyphw.hooklab.runtime.BuiltinRegistry;
@@ -26,7 +25,7 @@ public final class TweakCatalog {
     }
     private static List<TweakEngine.Entry<HookContext>> create(BuiltinRegistry registry) {
         Set<String> expected = new HashSet<>(Arrays.asList(MccIds.DIAMOND_MANUAL,
-                ObtainXIds.NEO_TWEAK, ObtainXIds.DROIDIFY_TWEAK, WordMasterNightHook.TWEAK_ID,
+                ObtainXIds.NEO_TWEAK, ObtainXIds.DROIDIFY_TWEAK,
                 ChatGptCodeProbe.TWEAK_ID, ChatGptTermuxHandoff.TWEAK_ID));
         List<TweakEngine.Entry<HookContext>> entries = new ArrayList<>();
         for (HookDescriptor hook : registry.hooks()) {
@@ -56,7 +55,6 @@ public final class TweakCatalog {
             case MccIds.DIAMOND_MANUAL: return bounds(hook,MccIds.PACKAGE,1L,Long.MAX_VALUE);
             case ObtainXIds.NEO_TWEAK: return bounds(hook,ObtainXIds.NEO,ObtainXIds.NEO_CODE, ObtainXIds.NEO_CODE);
             case ObtainXIds.DROIDIFY_TWEAK: return bounds(hook,ObtainXIds.DROIDIFY,ObtainXIds.DROIDIFY_CODE, ObtainXIds.DROIDIFY_CODE);
-            case WordMasterNightHook.TWEAK_ID: return bounds(hook,WordMasterNightHook.PACKAGE,WordMasterNightHook.VERSION_CODE, WordMasterNightHook.VERSION_CODE);
             case ChatGptCodeProbe.TWEAK_ID:
             case ChatGptTermuxHandoff.TWEAK_ID: return bounds(hook,ChatGptCodeProbe.PACKAGE,ChatGptCodeProbe.VERSION_CODE, ChatGptCodeProbe.VERSION_CODE);
             default: return false;
@@ -70,7 +68,6 @@ public final class TweakCatalog {
             case MccIds.DIAMOND_MANUAL: return MccDiamondUi::install;
             case ObtainXIds.NEO_TWEAK: return NeoStoreHook::install;
             case ObtainXIds.DROIDIFY_TWEAK: return DroidifyHook::install;
-            case WordMasterNightHook.TWEAK_ID: return WordMasterNightHook::install;
             case ChatGptCodeProbe.TWEAK_ID: return ChatGptCodeProbe::install;
             case ChatGptTermuxHandoff.TWEAK_ID: return ChatGptTermuxHandoff::install;
             default: throw new IllegalArgumentException("unknown built-in adapter");

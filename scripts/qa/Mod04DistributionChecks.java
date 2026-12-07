@@ -1,5 +1,8 @@
 import com.mikeyphw.hooklab.runtime.distribution.DistributionIndex;
 import com.mikeyphw.hooklab.runtime.pack.PackStore;
+import com.mikeyphw.hooklab.runtime.pack.PackPublication;
+import com.mikeyphw.hooklab.runtime.pack.PackSnapshot;
+import com.mikeyphw.hooklab.packs.RepositoryPresentation;
 import com.mikeyphw.hooklab.runtime.pack.HookPack;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -7,6 +10,10 @@ import java.util.Map;
 import java.util.TreeMap;
 import com.mikeyphw.hooklab.packs.distribution.GithubRepository;
 import java.nio.charset.StandardCharsets;
+import com.mikeyphw.hooklab.ui.CatalogUpdates;
+import com.mikeyphw.hooklab.ui.UnifiedCatalog;
+import com.mikeyphw.hooklab.core.TweakSpec;
+import com.mikeyphw.hooklab.runtime.BuiltinRegistry;
 
 /** Independent verifier of the exact signed release bytes and store transaction fixtures. */
 public final class Mod04DistributionChecks {
@@ -36,25 +43,64 @@ public final class Mod04DistributionChecks {
         for(String fault:java.util.List.of("none","job","partition","digest","publisher")) {
             GithubRepository.Transport transport=(u,a,c,e,m)->{check(u.getHost().equals("api.github.com"));String path=u.getPath().substring(("/repos/"+repo).length())+(u.getQuery()==null?"":"?"+u.getQuery());Object f=routes.get(path);check(f instanceof String);byte[] b=Files.readAllBytes(root.resolve((String)f));if(fault.equals("job")&&path.contains("/jobs?"))b=new String(b,StandardCharsets.UTF_8).replace("success","failure").getBytes(StandardCharsets.UTF_8);if(fault.equals("partition")&&path.contains("/jobs?"))b=new String(b,StandardCharsets.UTF_8).replace("visual / Exact visual calibration partition aggregate","visual / unregistered partition").getBytes(StandardCharsets.UTF_8);if(fault.equals("digest")&&path.endsWith("/102/zip"))b[0]^=1;return new GithubRepository.Reply(200,b,null,null);};
             try(GithubRepository api=new GithubRepository(repo,null,transport)){
-                if(fault.equals("none")){GithubRepository.TestCandidate c=api.testing(123,key);check(c.packs.size()==3&&c.artifact==102&&c.source.equals("a".repeat(40)));}
+                if(fault.equals("none")){GithubRepository.TestCandidate c=api.testing(123,key);check(c.packs.size()==2&&c.artifact==102&&c.source.equals("a".repeat(40)));}
                 else refused(()->api.testing(123,fault.equals("publisher")?new byte[]{1}:key));
             }
         }
     }
+    private static void qualificationProfiles(Path root,String repo)throws Exception{
+        String source="a".repeat(40),tree="b".repeat(40);
+        for(String name:java.util.List.of("phone","legacy"))
+            DistributionIndex.qualification(bytes(root.resolve(name+".json")),repo,source,tree,123,1);
+        for(String name:java.util.List.of("missing","unmarked","wide","unknown","null","duplicate"))
+            refused(()->DistributionIndex.qualification(bytes(root.resolve(name+".json")),repo,source,tree,123,1));
+    }
     public static void main(String[] args)throws Exception{
+        if("profiles".equals(args[0])){qualificationProfiles(Path.of(args[1]),args[2]);return;}
         if("testing".equals(args[0])){testing(Path.of(args[1]),bytes(Path.of(args[2])),args[3]);return;}
         byte[] key=bytes(Path.of(args[2]));Path inputs=Path.of(args[4]);DistributionIndex first=verify(Path.of(args[1]),key,args[3],inputs);
         if("verify".equals(args[0])){if(args.length>5)first.successor(DistributionIndex.verify(bytes(Path.of(args[5])),key,args[3]));System.out.println("MOD04_EXACT_DISTRIBUTION_VERIFIED_NOT_RELEASED");return;}
         check("fixture".equals(args[0]));DistributionIndex next=verify(Path.of(args[5]),key,args[3],inputs);next.successor(first);refused(()->first.successor(next));
         check(first.fresh(first.issuedAt));check(!first.fresh(first.expiresAt));check(!first.fresh(first.issuedAt-1));
         for(int n=6;n<9;n++){DistributionIndex bad=verify(Path.of(args[n]),key,args[3],inputs);refused(()->bad.successor(next));}
-        Map<String,Long> targets=Map.of("com.openai.chatgpt",2632128L,"com.fugo.wowsolitaire",56240403L);
+        Map<String,Long> targets=Map.of("com.openai.chatgpt",2632128L,"com.machiav3lli.fdroid",1304L,"com.looker.droidify",780L);
         check(first.newest("chatgpt",targets,null,null)!=null);check(first.newest("chatgpt",Map.of(),null,null)==null);check(first.newest("chatgpt",targets,"1.2.0",null)==null);check(next.newest("chatgpt",targets,"1.2.0","1.2.0")==null);
+        java.util.List<TweakSpec> specs=new java.util.ArrayList<>();
+        for(var hook:BuiltinRegistry.current().hooks())specs.add(new TweakSpec(hook.id,hook.packageName,hook.minVersion,hook.maxVersion));
+        UnifiedCatalog catalog=new UnifiedCatalog(specs);var chat=catalog.module("chatgpt");
+        check(CatalogUpdates.state(first,first.issuedAt,chat,targets,"1.1.0",null)==UnifiedCatalog.Update.AVAILABLE);
+        check(CatalogUpdates.state(first,first.issuedAt,chat,targets,"1.2.0",null)==UnifiedCatalog.Update.NONE);
+        check(CatalogUpdates.state(first,first.expiresAt,chat,targets,"1.1.0",null)==UnifiedCatalog.Update.UNKNOWN);
+        check(CatalogUpdates.state(first,first.issuedAt,chat,Map.of(),"1.1.0",null)==UnifiedCatalog.Update.UNKNOWN);
+        check(CatalogUpdates.state(first,first.issuedAt,chat,targets,null,null)==UnifiedCatalog.Update.UNKNOWN);
+        check(CatalogUpdates.state(next,next.issuedAt,chat,targets,"1.2.0","1.2.0")==UnifiedCatalog.Update.NONE);
         byte[] changed=first.encoded();changed[changed.length/2]^=1;refused(()->DistributionIndex.verify(changed,key,args[3]));
         PackStore store=new PackStore(Path.of(args[9]));store.trust(key,HookPack.signerFingerprint(key),"personal");String initial=store.state().reviewDigest();Map<String,byte[]> original=payloads(first,inputs);store.installBatch(original,initial);check(store.catalog().current.size()==2);refused(()->store.installBatch(original,initial));
         String reviewed=store.state().reviewDigest();store.pin("chatgpt",true,reviewed);Map<String,byte[]> newer=new TreeMap<>();for(DistributionIndex.Entry e:next.entries)if(e.module.equals("chatgpt")&&e.version.equals("1.2.1"))newer.put(e.sha256,bytes(inputs.resolve(e.sha256+".hookpack")));
         refused(()->store.installBatch(newer,store.state().reviewDigest()));store.pin("chatgpt",false,store.state().reviewDigest());String before=store.state().reviewDigest();Map<String,byte[]> invalid=new TreeMap<>(newer);invalid.put("f".repeat(64),new byte[]{1,2,3});refused(()->store.installBatch(invalid,before));check(before.equals(store.state().reviewDigest()));
         store.installBatch(newer,before);check(store.catalog().current.get("chatgpt").version.equals("1.2.1"));store.rollback("chatgpt");check(store.catalog().current.get("chatgpt").version.equals("1.2.0"));check(store.state().modes().values().stream().noneMatch("pack"::equals));
+        check(RepositoryPresentation.matches("ChatGPT Chat tools","  cHaTgPt ",false,false));
+        check(RepositoryPresentation.matches("ChatGPT Chat tools","TOOLS",true,true));
+        check(!RepositoryPresentation.matches("ObtainX","chatgpt",false,true));
+        check(!RepositoryPresentation.matches("ChatGPT","",true,false));
+        String stale=store.state().reviewDigest();store.pin("chatgpt",true,stale);String pinned=store.state().reviewDigest();
+        refused(()->store.rollbackReviewed("chatgpt",stale));refused(()->store.removeReviewed("chatgpt",stale));
+        String hook="chatgpt.codeblock.copy.probe";refused(()->store.selectReviewed(hook,true,stale));refused(()->store.disableReviewed(hook,stale));
+        refused(()->store.revokeReviewed(HookPack.signerFingerprint(key),stale));
+        PackPublication.Remote untouched=new PackPublication.Remote(){
+            public Map<String,?> state(){throw new AssertionError("stale review remote read");}
+            public java.util.Set<String> scope(){throw new AssertionError("stale review remote scope");}
+            public void write(String name,byte[] data){throw new AssertionError("stale review remote write");}
+            public byte[] read(String name){throw new AssertionError("stale review remote read");}
+            public void commit(PackSnapshot snapshot){throw new AssertionError("stale review remote commit");}
+            public void safeMode(){throw new AssertionError("stale review remote stop");}
+        };
+        refused(()->PackPublication.publishReviewed(store,untouched,stale));check(pinned.equals(store.state().reviewDigest()));
+        store.pin("chatgpt",false,pinned);String current=store.state().reviewDigest();
+        check(current.equals(stale));store.rollbackReviewed("chatgpt",current);check(store.catalog().current.get("chatgpt").version.equals("1.2.1"));
+        String changedReview=store.state().reviewDigest();refused(()->store.rollbackReviewed("chatgpt",current));
+        store.rollbackReviewed("chatgpt",changedReview);check(store.state().reviewDigest().equals(current));
+        refused(()->store.selectReviewed(hook,false,current));check(store.state().reviewDigest().equals(current));
         network(first,key,args[3],Path.of(args[9]).resolve("cache"),inputs);
         System.out.println("MOD04_DISTRIBUTION_FIXTURE_PASS");
     }

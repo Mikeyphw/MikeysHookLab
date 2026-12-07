@@ -1,6 +1,9 @@
 """Real production SDK and diagnostics JVM checks; no Gradle/ADB."""
-import subprocess,tempfile,unittest
+import subprocess
+import tempfile
+import unittest
 from pathlib import Path
+
 ROOT=Path(__file__).resolve().parents[2]
 
 class Mod03ConfigTest(unittest.TestCase):
@@ -11,8 +14,7 @@ class Mod03ConfigTest(unittest.TestCase):
             result=subprocess.run(['java','-cp',str(classes)+':'+str(ROOT/'runtime/src/main/resources'),'Mod03ConfigChecks'],check=True,capture_output=True,text=True,timeout=30)
             self.assertIn('MOD03_CONFIG_CHECKS_PASS=',result.stdout);print(result.stdout.strip())
     def test_projected_config_is_actual_runtime_code(self):
-        from module_sources import project,manifest,settings_schema
-        source=project('wordmaster')['WordMasterNightHook.java'];self.assertIn('context.wordMasterFilter().color()',source);self.assertIn('if(VerboseLogs.active())ensureShade(activity,filter)',source);self.assertEqual(manifest('wordmaster')['version'],'1.1.0');self.assertEqual(settings_schema('wordmaster'),2)
+        from module_sources import manifest, project, settings_schema
         self.assertEqual(settings_schema('obtainx'),1)
         chat=project('chatgpt');handoff=chat['ChatGptTermuxHandoff.java'];self.assertIn('ctx.chatGptOptions()',handoff);self.assertIn('!host.options.showRun',handoff);self.assertIn('new TermuxOfferGate(code,source,h.options.tapIntervalMs)',handoff);self.assertIn('if(!VerboseLogs.active())return;',handoff);self.assertIn('TermuxCommandPolicy.checkedCommand', (ROOT/'app/src/main/java/com/mikeyphw/hooklab/chatgpt/ChatGptTermuxHandoff.java').read_text());self.assertIn('PackPreviewContract.checkedCommand',handoff);self.assertEqual(manifest('chatgpt')['version'],'1.1.0');self.assertEqual(settings_schema('chatgpt'),2)
         self.assertIn('now-lastTap<minimumInterval',chat['TermuxOfferGate.java'])
@@ -22,9 +24,13 @@ class Mod03ConfigTest(unittest.TestCase):
         for expected in ('show.performClick();','assertFalse(show.isChecked())','assertFalse(editor.draft().profiles().get("quiet").showRun)','assertNotSame(show,refreshed)','assertFalse(refreshed.isChecked())','assertFalse(save.isEnabled())','assertNotNull(reviewed.get())','assertTrue(original.profiles().get("quiet").showRun)'):
             self.assertIn(expected,source)
     def test_module_instrumentation_failure_retains_only_safe_bound_evidence(self):
-        from unittest.mock import patch
+        import contextlib
+        import io
+        import json
         from types import SimpleNamespace
-        import contextlib,io,json,mod03_visual as v
+        from unittest.mock import patch
+
+        import mod03_visual as v
         ident={'source_sha':'a'*40,'source_tree':'b'*40,'run_id':7,'run_attempt':1}
         row={'schema':'hooklab.qa.failure.v1','source':'a'*40,'test':v.TEST.split('#')[-1],'phase':'CHATGPT_EDITOR','exception_classes':['java.lang.AssertionError'],'accessibility_checks':[],'source_frames':['com.mikeyphw.hooklab.packs.ChatGptProfileFixture.exercise(ChatGptProfileFixture.java:30)']}
         for reason,result in [('TEST_FAILED',SimpleNamespace(returncode=0,stdout='PRIVATE\nINSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_CODE: -1')),('TRANSPORT_FAILED',SimpleNamespace(returncode=2,stdout='PRIVATE')),('TIMEOUT',subprocess.TimeoutExpired('adb',240,output=b'PRIVATE')),('SPAWN_FAILED',OSError('PRIVATE'))]:
@@ -34,8 +40,9 @@ class Mod03ConfigTest(unittest.TestCase):
         with patch.object(v.n,'raw',side_effect=lambda *args:json.dumps(row).encode()):
             self.assertIsNone(v.n.failure_checkpoint('z'*40,v.TEST,v.MODULE_PHASES));row['source_frames']=['com.mikeyphw.hooklab.packs.Other.dump(Other.java:1)'];self.assertIsNone(v.n.failure_checkpoint('a'*40,v.TEST,v.MODULE_PHASES))
     def test_module_success_requires_exact_terminal_and_does_not_emit_failure(self):
-        from unittest.mock import patch
         from types import SimpleNamespace
+        from unittest.mock import patch
+
         import mod03_visual as v
         klass,method=v.TEST.split('#');status=f'INSTRUMENTATION_STATUS: class={klass}\nINSTRUMENTATION_STATUS: test={method}\n'
         output=status+'INSTRUMENTATION_STATUS_CODE: 1\n'+status+'INSTRUMENTATION_STATUS_CODE: 0\nOK (1 test)\nINSTRUMENTATION_CODE: -1\n'

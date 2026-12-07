@@ -1,6 +1,12 @@
 name: HookLab Extended UI Qualification
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Optional historical large-screen diagnostic matrix
+        type: choice
+        options: [phone, extended]
+        default: phone
   workflow_call:
     inputs:
       shared_apks:
@@ -47,7 +53,7 @@ jobs:
           set -Eeuo pipefail
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           test -z "$(git status --porcelain --untracked-files=all)"
-      - name: Hosted APK build (once for all ten cases)
+      - name: Hosted APK build (once for all selected cases)
         env:
           HOOKLAB_CI_RETRY_PROFILE: native
         run: bash scripts/ci_gradle_retry.sh bash gradlew --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest
@@ -72,7 +78,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        include: ${{ fromJSON(inputs.matrix_cases || inputs.cases || '[{"case":"api29-compact","api":29},{"case":"api29-standard","api":29},{"case":"api36-compact","api":36},{"case":"api36-360","api":36},{"case":"api36-390","api":36},{"case":"api36-393","api":36},{"case":"api36-600","api":36},{"case":"api36-840","api":36},{"case":"api36-landscape","api":36},{"case":"api36-tablet-landscape","api":36}]') }}
+        include: ${{ fromJSON(inputs.matrix_cases || inputs.cases || (inputs.profile == 'extended' && '[{"case":"api29-compact","api":29},{"case":"api29-standard","api":29},{"case":"api36-compact","api":36},{"case":"api36-360","api":36},{"case":"api36-390","api":36},{"case":"api36-393","api":36},{"case":"api36-600","api":36},{"case":"api36-840","api":36},{"case":"api36-landscape","api":36},{"case":"api36-tablet-landscape","api":36}]' || '[{"case":"api29-compact","api":29},{"case":"api29-standard","api":29},{"case":"api36-compact","api":36},{"case":"api36-360","api":36},{"case":"api36-390","api":36},{"case":"api36-393","api":36},{"case":"api36-landscape","api":36}]')) }}
     env:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
@@ -156,7 +162,7 @@ jobs:
           path: ${{ runner.temp }}/matrix-apks
       - name: Verify exact matrix roster and all evidence
         env:
-          SELECTED_CASES: ${{ inputs.cases || '[{"case":"api29-compact","api":29},{"case":"api29-standard","api":29},{"case":"api36-compact","api":36},{"case":"api36-360","api":36},{"case":"api36-390","api":36},{"case":"api36-393","api":36},{"case":"api36-600","api":36},{"case":"api36-840","api":36},{"case":"api36-landscape","api":36},{"case":"api36-tablet-landscape","api":36}]' }}
+          SELECTED_CASES: ${{ inputs.cases || (inputs.profile == 'extended' && '[{"case":"api29-compact","api":29},{"case":"api29-standard","api":29},{"case":"api36-compact","api":36},{"case":"api36-360","api":36},{"case":"api36-390","api":36},{"case":"api36-393","api":36},{"case":"api36-600","api":36},{"case":"api36-840","api":36},{"case":"api36-landscape","api":36},{"case":"api36-tablet-landscape","api":36}]' || '[{"case":"api29-compact","api":29},{"case":"api29-standard","api":29},{"case":"api36-compact","api":36},{"case":"api36-360","api":36},{"case":"api36-390","api":36},{"case":"api36-393","api":36},{"case":"api36-landscape","api":36}]') }}
           SHARED_APKS: ${{ inputs.shared_apks }}
           MATRIX_CASES: ${{ inputs.matrix_cases }}
           MATRIX_PHASE: ${{ inputs.phase || 'full' }}

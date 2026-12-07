@@ -1,14 +1,15 @@
 """Source-bound rotation requests, real parser and production worker control."""
 import json
-import subprocess
 import os
+import subprocess
 import sys
 import tempfile
-from pathlib import Path
 import unittest
-from unittest.mock import patch, Mock
-import rotation_bridge as r
+from pathlib import Path
+from unittest.mock import Mock, patch
+
 import adaptive_matrix as a
+import rotation_bridge as r
 
 S='a'*40;N='b'*32
 
@@ -75,5 +76,8 @@ class BridgeTest(unittest.TestCase):
             got=a.run_instrumentation(a.JOURNEY,a.config('api29-compact'),S)
         self.assertTrue(got.rotation_bridge_failed);self.assertEqual(got.rotation_bridge_diagnostic,{'stage':'POLL_REQUEST'});bridge.start.assert_called_once();bridge.finish.assert_called_once_with(True)
         self.assertEqual(factory.call_args.args[1:3],(S,N));self.assertIn(N,child.call_args.args[0])
+        self.assertEqual(child.call_args.args[0][:8],['adb','-s',r.n.SERIAL,'shell','-T','-n','am','instrument'])
+        self.assertEqual(child.call_args.kwargs['stdin'],subprocess.DEVNULL)
+        self.assertTrue(child.call_args.kwargs['capture_output'])
 
 if __name__=='__main__':unittest.main()

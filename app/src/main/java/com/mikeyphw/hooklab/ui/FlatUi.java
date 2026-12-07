@@ -88,6 +88,7 @@ public final class FlatUi {
     public static void enforceChromeTargets(MaterialToolbar toolbar,NavigationBarView nav){
         if(nav instanceof com.google.android.material.navigationrail.NavigationRailView){
             ((com.google.android.material.navigationrail.NavigationRailView)nav).setItemMinimumHeight(dp(nav,64));
+            fillRailMenuWidth(nav);
         }
         Runnable update=()->{
             for(int i=0;i<toolbar.getChildCount();i++){
@@ -104,9 +105,22 @@ public final class FlatUi {
                             &&params.width<dp(action,Ui08QualityPolicy.MIN_TOUCH_DP)){
                             params.width=dp(action,Ui08QualityPolicy.MIN_TOUCH_DP);action.setLayoutParams(params);
                         }
+                        // Native icon-only text controls can be measured from their
+                        // theme minimum instead of View's suggested minimum. Use the
+                        // public TextView contract; AppCompat's internal menu item
+                        // implementation is not a supported application API.
+                        // Text-bearing actions keep flexible width on menu re-creation.
+                        if(action instanceof TextView
+                            &&android.text.TextUtils.isEmpty(((TextView)action).getText())
+                            &&params!=null&&params.width!=android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                            &&params.width<dp(action,Ui08QualityPolicy.MIN_TOUCH_DP)
+                            &&action.getMeasuredWidth()<dp(action,Ui08QualityPolicy.MIN_TOUCH_DP)){
+                            params.width=dp(action,Ui08QualityPolicy.MIN_TOUCH_DP);action.setLayoutParams(params);
+                        }
                     }
                 }else if(child instanceof android.widget.ImageButton&&child.isClickable())ensureTarget(child);
             }
+            if(nav instanceof com.google.android.material.navigationrail.NavigationRailView)fillRailMenuWidth(nav);
             for(int i=0;i<nav.getMenu().size();i++){
                 View item=nav.findViewById(nav.getMenu().getItem(i).getItemId());
                 if(item!=null)ensureTarget(item);
@@ -116,10 +130,38 @@ public final class FlatUi {
         nav.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->update.run());
         toolbar.post(update);
     }
+    // Material 1.13 measures its rail item children with the menu width spec.
+    // A WRAP_CONTENT menu receives AT_MOST: items measure to their label width
+    // even though the menu later lays them out across its entire allocated rail.
+    // Size the menu itself, using only public Android parent/layout contracts.
+    private static void fillRailMenuWidth(NavigationBarView rail){
+        android.view.ViewGroup menu=null;
+        for(int i=0;i<rail.getMenu().size();i++){
+            View item=rail.findViewById(rail.getMenu().getItem(i).getItemId());
+            if(item==null||!(item.getParent() instanceof android.view.ViewGroup))return;
+            android.view.ViewGroup parent=(android.view.ViewGroup)item.getParent();
+            if(menu!=null&&menu!=parent)return;
+            menu=parent;
+        }
+        if(menu==null||menu==rail)return;
+        android.view.ViewParent ancestor=menu.getParent();
+        while(ancestor instanceof View&&ancestor!=rail)ancestor=ancestor.getParent();
+        if(ancestor!=rail)return;
+        android.view.ViewGroup.LayoutParams params=menu.getLayoutParams();
+        if(params!=null&&params.width!=android.view.ViewGroup.LayoutParams.MATCH_PARENT){
+            params.width=android.view.ViewGroup.LayoutParams.MATCH_PARENT;
+            menu.setLayoutParams(params);
+        }
+    }
     private static void ensureTarget(View view){
         int minimum=dp(view,Ui08QualityPolicy.MIN_TOUCH_DP);
         if(view.getMinimumWidth()<minimum)view.setMinimumWidth(minimum);
         if(view.getMinimumHeight()<minimum)view.setMinimumHeight(minimum);
+        if(view instanceof TextView){
+            TextView text=(TextView)view;
+            if(text.getMinWidth()<minimum)text.setMinWidth(minimum);
+            if(text.getMinHeight()<minimum)text.setMinHeight(minimum);
+        }
         android.view.ViewGroup.LayoutParams lp=view.getLayoutParams();
         if(lp!=null){
             boolean changed=false;

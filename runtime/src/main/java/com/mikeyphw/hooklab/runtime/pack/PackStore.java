@@ -107,6 +107,8 @@ public final class PackStore {
         for(Map.Entry<String,String> e:s.modes.entrySet())b.append("hook ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
         return b.toString().getBytes(StandardCharsets.US_ASCII);
     }
+    private static final String RETIRED_MODULE="wordmaster", RETIRED_HOOK="wordmaster.night.filter";
+    private static void requireStoredModule(String module){if(!RETIRED_MODULE.equals(module))PackPolicy.requireModule(module);}
     private State readState()throws IOException,GeneralSecurityException {
         if(!Files.exists(journal,LinkOption.NOFOLLOW_LINKS))return new State();
         byte[] bytes=file(journal,MAX_STATE);String[] lines=new String(bytes,StandardCharsets.US_ASCII).split("\n",-1);
@@ -114,15 +116,21 @@ public final class PackStore {
         State s=new State();s.modes.clear();if(!"-".equals(lines[1])){s.key=Base64.getDecoder().decode(lines[1]);HookPack.signerFingerprint(s.key);}
         s.channel=lines[2];for(int i=3;i<lines.length-1;i++){
             String[] p=lines[i].split(" ",-1);if(p.length==2&&"revoked".equals(p[0])){PackPolicy.requireHash(p[1]);if(!s.revoked.add(p[1]))throw new IOException("duplicate revoked key");}
-            else if(p.length==4&&"highwater".equals(p[0])){PackPolicy.requireModule(p[1]);PackPolicy.compareVersions(p[2],p[2]);PackPolicy.requireHash(p[3]);if(s.highWater.put(p[1],new String[]{p[2],p[3]})!=null)throw new IOException("duplicate highwater");}
-            else if(p.length==6&&"module".equals(p[0])){PackPolicy.requireModule(p[1]);if(s.versions.put(p[1],new Version(p[2],p[3],p[4],p[5]))!=null)throw new IOException("duplicate module");}
-            else if(p.length==3&&"pin".equals(p[0])){PackPolicy.requireModule(p[1]);PackPolicy.compareVersions(p[2],p[2]);if(s.pins.put(p[1],p[2])!=null)throw new IOException("duplicate pin");}
-            else if(p.length==3&&"hook".equals(p[0])){PackPolicy.hook(p[1]);if(!java.util.Arrays.asList(PackSnapshot.BUILTIN,PackSnapshot.DISABLED,"pack").contains(p[2])||s.modes.put(p[1],p[2])!=null)throw new IOException("invalid hook mode");}
+            else if(p.length==4&&"highwater".equals(p[0])){requireStoredModule(p[1]);PackPolicy.compareVersions(p[2],p[2]);PackPolicy.requireHash(p[3]);if(s.highWater.put(p[1],new String[]{p[2],p[3]})!=null)throw new IOException("duplicate highwater");}
+            else if(p.length==6&&"module".equals(p[0])){requireStoredModule(p[1]);if(s.versions.put(p[1],new Version(p[2],p[3],p[4],p[5]))!=null)throw new IOException("duplicate module");}
+            else if(p.length==3&&"pin".equals(p[0])){requireStoredModule(p[1]);PackPolicy.compareVersions(p[2],p[2]);if(s.pins.put(p[1],p[2])!=null)throw new IOException("duplicate pin");}
+            else if(p.length==3&&"hook".equals(p[0])){if(!RETIRED_HOOK.equals(p[1]))PackPolicy.hook(p[1]);if(!java.util.Arrays.asList(PackSnapshot.BUILTIN,PackSnapshot.DISABLED,"pack").contains(p[2])||s.modes.put(p[1],p[2])!=null)throw new IOException("invalid hook mode");}
             else throw new IOException("store row");
         }
-        if(s.revoked.size()>MAX_REVOKED||s.key!=null&&s.revoked.contains(HookPack.signerFingerprint(s.key))||!s.modes.keySet().equals(PackPolicy.hooks().keySet())||s.key==null&&!s.versions.isEmpty()||!java.util.Arrays.equals(bytes,encode(s)))throw new IOException("store identity");
+        boolean retired=s.modes.containsKey(RETIRED_HOOK);Set<String> roster=new TreeSet<>(PackPolicy.hooks().keySet());if(retired)roster.add(RETIRED_HOOK);
+        if(s.revoked.size()>MAX_REVOKED||s.key!=null&&s.revoked.contains(HookPack.signerFingerprint(s.key))||!s.modes.keySet().equals(roster)||s.key==null&&!s.versions.isEmpty()||!java.util.Arrays.equals(bytes,encode(s)))throw new IOException("store identity");
         for(Map.Entry<String,Version> e:s.versions.entrySet()){String[] high=s.highWater.get(e.getKey());if(high==null||!high[0].equals(e.getValue().highestVersion)||!high[1].equals(e.getValue().highestDigest))throw new IOException("highwater mismatch");}
-        if(s.key==null&&!s.highWater.isEmpty())throw new IOException("untrusted highwater");s.snapshot();return s;
+        if(s.key==null&&!s.highWater.isEmpty())throw new IOException("untrusted highwater");
+        if(retired){
+            if("pack".equals(s.modes.get(RETIRED_HOOK))&&!s.versions.containsKey(RETIRED_MODULE))throw new IOException("missing retired selection");
+            s.modes.remove(RETIRED_HOOK);s.versions.remove(RETIRED_MODULE);s.highWater.remove(RETIRED_MODULE);s.pins.remove(RETIRED_MODULE);save(s);
+        }else if(s.versions.containsKey(RETIRED_MODULE)||s.highWater.containsKey(RETIRED_MODULE)||s.pins.containsKey(RETIRED_MODULE))throw new IOException("retired store identity");
+        s.snapshot();return s;
     }
     private void save(State s)throws IOException,GeneralSecurityException{s.snapshot();byte[] bytes=encode(s);if(bytes.length>MAX_STATE)throw new IOException("store size");atomic(journal,bytes,"STATE");}
     public State state()throws IOException,GeneralSecurityException{return locked(s->s);}
@@ -165,8 +173,10 @@ public final class PackStore {
         locked(s->{if(s.revoked.contains(sha)||s.key!=null&&(!java.util.Arrays.equals(s.key,key)||!s.channel.equals(channel)))throw new IllegalArgumentException("revoke current publisher before rotation");s.key=key;s.channel=channel;save(s);return null;});
     }
     /** Revoke first, then permit explicit enrollment of a different publisher. Retain trust revocation evidence; unused archive bytes are reclaimable. */
-    public void revoke(String confirmedFingerprint)throws IOException,GeneralSecurityException {
-        locked(s->{if(s.key==null||!HookPack.signerFingerprint(s.key).equals(confirmedFingerprint)||s.revoked.size()>=MAX_REVOKED)throw new IllegalArgumentException("revocation refused");s.revoked.add(confirmedFingerprint);s.key=null;s.channel="-";s.versions.clear();s.highWater.clear();s.pins.clear();for(String id:s.modes.keySet())if("pack".equals(s.modes.get(id)))s.modes.put(id,PackSnapshot.DISABLED);save(s);return null;});
+    public void revoke(String confirmedFingerprint)throws IOException,GeneralSecurityException {revokeInternal(confirmedFingerprint,null);}
+    public void revokeReviewed(String confirmedFingerprint,String expectedState)throws IOException,GeneralSecurityException {revokeInternal(confirmedFingerprint,requireReview(expectedState));}
+    private void revokeInternal(String confirmedFingerprint,String expectedState)throws IOException,GeneralSecurityException {
+        locked(s->{checkReview(s,expectedState);if(s.key==null||!HookPack.signerFingerprint(s.key).equals(confirmedFingerprint)||s.revoked.size()>=MAX_REVOKED)throw new IllegalArgumentException("revocation refused");s.revoked.add(confirmedFingerprint);s.key=null;s.channel="-";s.versions.clear();s.highWater.clear();s.pins.clear();for(String id:s.modes.keySet())if("pack".equals(s.modes.get(id)))s.modes.put(id,PackSnapshot.DISABLED);save(s);return null;});
     }
     private HookPack.Verified verify(State s,byte[] bytes)throws GeneralSecurityException {
         if(s.key==null)throw new IllegalArgumentException("no trusted publisher");HookPack.Verified pack=HookPack.verify(bytes,s.key);PackPolicy.verifyMigration(pack);if(!s.channel.equals(pack.channel))throw new IllegalArgumentException("pack trust channel mismatch");return pack;
@@ -195,7 +205,7 @@ public final class PackStore {
         if(Files.exists(published,LinkOption.NOFOLLOW_LINKS)){
             String receipt=new String(file(published,MAX_STATE),StandardCharsets.US_ASCII);int split=receipt.indexOf('\n');
             if(split!=64)throw new IOException("invalid published retention receipt");
-            keep.addAll(selectedDigests(PackSnapshot.parse(receipt.substring(split+1),receipt.substring(0,split))));
+            keep.addAll(PackSnapshot.retentionDigests(receipt.substring(split+1),receipt.substring(0,split)));
         }
         return keep;
     }
@@ -250,21 +260,33 @@ public final class PackStore {
             Map<String,PackMetadata> result=new TreeMap<>();for(HookPack.Verified p:candidates.values()){Version old=s.versions.get(p.moduleId);if(old==null||!old.current.equals(p.archiveSha256)){s.highWater.put(p.moduleId,new String[]{p.version,p.archiveSha256});s.versions.put(p.moduleId,new Version(p.archiveSha256,old==null?"-":old.current,p.version,p.archiveSha256));}result.put(p.moduleId,new PackMetadata(p));}
             save(s);return Collections.unmodifiableMap(result);});
     }
-    public void select(String id,boolean scoped)throws IOException,GeneralSecurityException {
-        locked(s->{if(!scoped)throw new IllegalArgumentException("scope not confirmed");Version v=s.versions.get(PackPolicy.hook(id).moduleId);if(v==null)throw new IllegalArgumentException("pack not installed");verifiedBytes(s,v.current);s.modes.put(id,"pack");save(s);return null;});
+    private static String requireReview(String value){PackPolicy.requireHash(value);return value;}
+    private static void checkReview(State state,String expected)throws GeneralSecurityException {if(expected!=null&&!state.reviewDigest().equals(expected))throw new IllegalArgumentException("stale review");}
+    public void select(String id,boolean scoped)throws IOException,GeneralSecurityException {selectInternal(id,scoped,null);}
+    public void selectReviewed(String id,boolean scoped,String expectedState)throws IOException,GeneralSecurityException {selectInternal(id,scoped,requireReview(expectedState));}
+    private void selectInternal(String id,boolean scoped,String expectedState)throws IOException,GeneralSecurityException {
+        locked(s->{checkReview(s,expectedState);if(!scoped)throw new IllegalArgumentException("scope not confirmed");Version v=s.versions.get(PackPolicy.hook(id).moduleId);if(v==null)throw new IllegalArgumentException("pack not installed");verifiedBytes(s,v.current);s.modes.put(id,"pack");save(s);return null;});
     }
-    public void disable(String id)throws IOException,GeneralSecurityException {locked(s->{PackPolicy.hook(id);s.modes.put(id,PackSnapshot.DISABLED);save(s);return null;});}
-    public void remove(String module)throws IOException,GeneralSecurityException {
-        locked(s->{PackPolicy.requireModule(module);s.versions.remove(module);for(String id:s.modes.keySet())if(PackPolicy.hook(id).moduleId.equals(module)&&"pack".equals(s.modes.get(id)))s.modes.put(id,PackSnapshot.DISABLED);save(s);return null;});
+    public void disable(String id)throws IOException,GeneralSecurityException {disableInternal(id,null);}
+    public void disableReviewed(String id,String expectedState)throws IOException,GeneralSecurityException {disableInternal(id,requireReview(expectedState));}
+    private void disableInternal(String id,String expectedState)throws IOException,GeneralSecurityException {locked(s->{checkReview(s,expectedState);PackPolicy.hook(id);s.modes.put(id,PackSnapshot.DISABLED);save(s);return null;});}
+    public void remove(String module)throws IOException,GeneralSecurityException {removeInternal(module,null);}
+    public void removeReviewed(String module,String expectedState)throws IOException,GeneralSecurityException {removeInternal(module,requireReview(expectedState));}
+    private void removeInternal(String module,String expectedState)throws IOException,GeneralSecurityException {
+        locked(s->{checkReview(s,expectedState);PackPolicy.requireModule(module);s.versions.remove(module);for(String id:s.modes.keySet())if(PackPolicy.hook(id).moduleId.equals(module)&&"pack".equals(s.modes.get(id)))s.modes.put(id,PackSnapshot.DISABLED);save(s);return null;});
     }
-    public void rollback(String module)throws IOException,GeneralSecurityException {
-        locked(s->{PackPolicy.requireModule(module);Version v=s.versions.get(module);if(v==null||"-".equals(v.previous))throw new IllegalArgumentException("no retained prior version");HookPack.Verified p=verify(s,verifiedBytes(s,v.previous));if(!module.equals(p.moduleId))throw new IllegalArgumentException("rollback identity");s.versions.put(module,new Version(v.previous,v.current,v.highestVersion,v.highestDigest));save(s);return null;});
+    public void rollback(String module)throws IOException,GeneralSecurityException {rollbackInternal(module,null);}
+    public void rollbackReviewed(String module,String expectedState)throws IOException,GeneralSecurityException {rollbackInternal(module,requireReview(expectedState));}
+    private void rollbackInternal(String module,String expectedState)throws IOException,GeneralSecurityException {
+        locked(s->{checkReview(s,expectedState);PackPolicy.requireModule(module);Version v=s.versions.get(module);if(v==null||"-".equals(v.previous))throw new IllegalArgumentException("no retained prior version");HookPack.Verified p=verify(s,verifiedBytes(s,v.previous));if(!module.equals(p.moduleId))throw new IllegalArgumentException("rollback identity");s.versions.put(module,new Version(v.previous,v.current,v.highestVersion,v.highestDigest));save(s);return null;});
     }
     /** Hold the same private transaction lock over source, remote commit and acknowledgement. */
     interface PublicationAction<T>{T run(PackSnapshot desired,PublicationAccess access)throws IOException,GeneralSecurityException;}
     interface PublicationAccess {byte[] bytes(String sha)throws IOException,GeneralSecurityException;void prepare()throws IOException;void acknowledge()throws IOException;}
-    <T>T publication(PublicationAction<T> action)throws IOException,GeneralSecurityException {
-        return locked(s->{PackSnapshot expected=s.snapshot();return action.run(expected,new PublicationAccess(){
+    <T>T publication(PublicationAction<T> action)throws IOException,GeneralSecurityException {return publicationInternal(null,action);}
+    <T>T publicationReviewed(String expectedState,PublicationAction<T> action)throws IOException,GeneralSecurityException {return publicationInternal(requireReview(expectedState),action);}
+    private <T>T publicationInternal(String expectedState,PublicationAction<T> action)throws IOException,GeneralSecurityException {
+        return locked(s->{checkReview(s,expectedState);PackSnapshot expected=s.snapshot();return action.run(expected,new PublicationAccess(){
             @Override public byte[] bytes(String sha)throws IOException,GeneralSecurityException{if(!expected.choices().containsValue(sha))throw new IllegalArgumentException("unselected archive");return verifiedBytes(s,sha);}
             @Override public void prepare()throws IOException{Set<String> pending=inFlightDigests();pending.addAll(selectedDigests(expected));if(pending.size()>MAX_ARCHIVES)throw new IOException("too many unresolved generations");atomic(inflight,encodeInFlight(pending),"INFLIGHT");}
             @Override public void acknowledge()throws IOException{atomic(published,(expected.generation+"\n"+expected.text).getBytes(StandardCharsets.US_ASCII),"PUBLISHED");if(Files.deleteIfExists(inflight))fsyncDir(root);}

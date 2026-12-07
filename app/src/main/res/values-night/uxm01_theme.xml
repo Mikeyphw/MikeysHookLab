@@ -1,0 +1,13 @@
+<resources>
+    <color name="uxm_canvas">#111318</color>
+    <color name="uxm_panel">#191c23</color>
+    <color name="uxm_raised">#232730</color>
+    <color name="uxm_line">#343943</color>
+    <color name="uxm_text">#e8eaf0</color>
+    <color name="uxm_muted">#a7afbf</color>
+    <color name="uxm_accent">#bed0ff</color>
+    <color name="uxm_on_accent">#172b52</color>
+    <color name="uxm_good">#9bd7b0</color>
+    <color name="uxm_warn">#f4ca87</color>
+    <color name="uxm_danger">#ffb4ab</color>
+</resources>

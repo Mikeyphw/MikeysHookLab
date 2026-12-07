@@ -1,12 +1,19 @@
-#!/usr/bin/env python3
 """Exact-source impact planning and fail-closed aggregate verification.
 No network, device mutations or local Gradle. Unknown impact expands coverage.
 The same planner is used by the hosted coordinator and the Ordenator observer.
 """
 from __future__ import annotations
-import argparse, hashlib, json, os, re, subprocess, sys
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
 from pathlib import Path, PurePosixPath
-from typing import Any
+
+from phone_scope import PHONE_CASES
 
 SCHEMA = 'hooklab.qualification.plan.v1'
 RECEIPT = 'hooklab.qualification.receipt.v1'
@@ -16,9 +23,7 @@ GATES = ('source', 'android', 'ci24', 'terminal', 'design', 'visual', 'functiona
 ANDROID = {'android', 'ci24'}
 UI = {'design', 'visual', 'adaptive'}
 FULL = set(GATES) - {'go', 'functional'}  # visual includes all functional fixtures
-CASES = {'api29-compact':29, 'api29-standard':29, 'api36-compact':36, 'api36-360':36,
-         'api36-390':36, 'api36-393':36, 'api36-600':36, 'api36-840':36,
-         'api36-landscape':36, 'api36-tablet-landscape':36}
+CASES = PHONE_CASES
 # The prior failing landscape and compact configurations are always first
 # when selected. Classification remains the sole authority for coverage.
 PRIORITY_CASES = frozenset(('api36-landscape','api36-compact'))
@@ -34,8 +39,8 @@ def matrix_json(cases):
 def adaptive_outputs(expected, execute):
     selected=expected['adaptive_cases']
     priority,remaining=split_adaptive_cases(selected if execute else [])
-    return dict(adaptive_cases=matrix_json(selected),adaptive_priority_cases=matrix_json(priority),
-                adaptive_remaining_cases=matrix_json(remaining),adaptive_priority=str(bool(priority)).lower())
+    return {'adaptive_cases':matrix_json(selected),'adaptive_priority_cases':matrix_json(priority),
+                'adaptive_remaining_cases':matrix_json(remaining),'adaptive_priority':str(bool(priority)).lower()}
 
 def verify_priority_result(expected, result, reuse=None):
     execute=expected['gates']['adaptive']['required'] and not (reuse and 'adaptive' in reuse['gates'])
@@ -196,7 +201,11 @@ def plan(root,head,base,event,run_id,attempt):
     go_present=any(is_go(p) for p in after) or any(is_go(r['path']) for r in changes)
     require(not any((p.endswith('.go') or PurePosixPath(p).name in ('go.mod','go.sum')) and not is_go(p) for p in after),'Unregistered Go module boundary; review required')
     gates,cases,tests=classify(changes,policy,go_present,full_reason=full_reason,intents=intents)
-    value={'schema':SCHEMA,'repository':REPO,'source_sha':head,'source_tree':git(root,'rev-parse',head+'^{tree}'),'base_sha':base_observed,'requested_base':base,'event':event,'run_id':str(run_id),'run_attempt':str(attempt),'policy_sha256':policy_digest,'changes':changes,'overlays':intents,'gates':gates,'adaptive_cases':cases,'functional_tests':tests,'visual_partition':'workspace-v1','full_reason':full_reason,'physical_device_qualified':False,'release_qualified':False,'visual_approved':False}
+    value={'schema':SCHEMA,'repository':REPO,'source_sha':head,'source_tree':git(root,'rev-parse',head+'^{tree}'),'base_sha':base_observed,'requested_base':base,'event':event,'run_id':str(run_id),'run_attempt':str(attempt),'policy_sha256':policy_digest,'changes':changes,'overlays':intents,'gates':gates,'adaptive_cases':cases,'functional_tests':tests,'visual_partition':'workspace-v1','adaptive_profile':'phone-v1','full_reason':full_reason,'physical_device_qualified':False,'release_qualified':False,'visual_approved':False}
+    stabilization='config/ci24-ui-stabilization.json'
+    if stabilization in after:
+        require(strict_json(git(root,'show',head+':'+stabilization,raw=True))=={'schema':'hooklab.ci24-ui-stabilization.v1','automatic':'defer','manual_full_required':True},'invalid CI24 stabilization policy')
+        if event!='workflow_dispatch' and gates['ci24']['required']:value['ci24_execution']='manual-deferred'
     value['plan_sha256']=sha(canonical(value));return value
 
 def aggregate(expected, observed, jobs, reuse=None):
@@ -204,11 +213,17 @@ def aggregate(expected, observed, jobs, reuse=None):
     require(isinstance(jobs,dict) and set(jobs)==set(GATES),'missing or extra gate results')
     rows={}
     reused=set(reuse['gates']) if reuse else set()
+    deferred=expected.get('ci24_execution')=='manual-deferred'
+    require(not deferred or (expected['event']!='workflow_dispatch' and expected['gates']['ci24']['required'] and not reuse),'invalid deferred qualification')
     if reuse:
         import tree_reuse
         require(reuse['current_plan_sha256']==expected['plan_sha256'] and reused and reused<=tree_reuse.REUSE and all(expected['gates'][g]['required'] for g in reused),'reuse is not bound to required gates')
     for gate in GATES:
         needed=expected['gates'][gate]['required'];result=jobs[gate]
+        if deferred and gate=='ci24':
+            require(result=='skipped','deferred CI24 unexpectedly executed')
+            rows[gate]={'verdict':'DEFERRED_MANUAL','job_result':result,'reasons':expected['gates'][gate]['reasons']}
+            continue
         if gate in reused:
             require(result=='skipped','reused gate unexpectedly executed: '+gate)
             rows[gate]={'verdict':'REUSED_TREE_QUALIFIED','job_result':result,'reasons':expected['gates'][gate]['reasons']}
@@ -216,6 +231,9 @@ def aggregate(expected, observed, jobs, reuse=None):
         require(result==('success' if needed else 'skipped'),'gate '+gate+' expected '+('success' if needed else 'skipped')+' but observed '+str(result))
         rows[gate]={'verdict':'PASS' if needed else 'NOT_APPLICABLE','job_result':result,'reasons':expected['gates'][gate]['reasons']}
     receipt={'schema':RECEIPT,'repository':REPO,'source_sha':expected['source_sha'],'source_tree':expected['source_tree'],'base_sha':expected['base_sha'],'run_id':expected['run_id'],'run_attempt':expected['run_attempt'],'plan_sha256':expected['plan_sha256'],'policy_sha256':expected['policy_sha256'],'gates':rows,'adaptive_cases':expected['adaptive_cases'],'functional_tests':expected['functional_tests'],'overall':'PASS_TARGETED_HOSTED','physical_device_qualified':False,'release_qualified':False,'visual_approved':False}
+    if deferred:receipt.update(overall='UI_STABILIZATION_NOT_FULLY_QUALIFIED',ci24_execution='manual-deferred')
+    if 'adaptive_profile' in expected:
+        require(expected['adaptive_profile']=='phone-v1','unknown adaptive profile');receipt['adaptive_profile']=expected['adaptive_profile']
     if 'visual_partition' in expected:
         require(expected['visual_partition']=='workspace-v1','unknown visual partition');receipt['visual_partition']=expected['visual_partition']
     if reuse:
@@ -229,7 +247,7 @@ def cli():
         if a.mode=='plan':
             a.plan.parent.mkdir(parents=True,exist_ok=True);a.plan.write_bytes(canonical(expected)+b'\n')
             reuse=None
-            if a.reuse is not None and a.event=='push' and os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GH_TOKEN'):
+            if expected.get('ci24_execution')!='manual-deferred' and a.reuse is not None and a.event=='push' and os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GH_TOKEN'):
                 import tree_reuse
                 reuse=tree_reuse.decide(a.root,expected,tree_reuse.Api(os.environ['GH_TOKEN']),int(a.run_id))
                 if reuse:
@@ -237,6 +255,7 @@ def cli():
                     a.reuse.write_bytes(canonical(reuse)+b'\n')
             if a.github_output:
                 values={k:str(v['required']).lower() for k,v in expected['gates'].items()}
+                if expected.get('ci24_execution')=='manual-deferred':values['ci24']='false'
                 if reuse:
                     for g in reuse['gates']:values[g]='false'
                 values.update(adaptive_outputs(expected,values['adaptive']=='true'),functional_tests=','.join(expected['functional_tests']))

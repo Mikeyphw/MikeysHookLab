@@ -1,5 +1,6 @@
 package com.mikeyphw.hooklab.qa;
 
+import android.app.UiAutomation;
 import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.MotionEvent;
@@ -14,9 +15,10 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.test.espresso.UiController;
 import androidx.test.espresso.ViewAction;
 import androidx.test.espresso.action.Press;
-import androidx.test.espresso.InjectEventSecurityException;
 import androidx.test.espresso.action.MotionEvents;
-import java.util.Arrays;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.google.android.material.navigation.NavigationBarView;
 import org.hamcrest.Matcher;
@@ -43,6 +45,7 @@ final class PrimaryNavigationTap implements ViewAction {
     private PrimaryNavigationReadiness.TouchWitness touch;
     private final int longPressTimeout=ViewConfiguration.getLongPressTimeout();
     private static final int TAP_DURATION_MS=24;
+    private static final long INPUT_WORKER_TIMEOUT_MS=10000;
     private long duration(){return touch==null?-1:touch.eventDuration();}
     private long dispatchDuration(){return touch==null?-1:touch.dispatchDuration();}
 
@@ -77,7 +80,7 @@ final class PrimaryNavigationTap implements ViewAction {
         return new PrimaryNavigationReadiness.Sample(root,nav,item,nav.getSelectedItemId(),destination,
             local.left,local.top,local.right,local.bottom,touch.left,touch.top,touch.right,touch.bottom,touch.centerX(),touch.centerY());
     }
-    private int selected(NavigationBarView nav){int value=nav.getSelectedItemId();return value>=201&&value<=203?value:0;}
+    private int selected(NavigationBarView nav){int value=nav.getSelectedItemId();return PrimaryNavigationReadiness.primary(value)?value:0;}
     private void record(){
         try {
             JSONObject json=new JSONObject().put("schema","hooklab.uxr04.navigation-touch.v2")
@@ -153,18 +156,61 @@ final class PrimaryNavigationTap implements ViewAction {
                 if(TAP_DURATION_MS>=longPressTimeout)throw new AssertionError("invalid platform tap timeout");
                 armed=bound;touch=new PrimaryNavigationReadiness.TouchWitness();
                 float[] point={bound.x,bound.y};
-                // Espresso 3.6.1's sequence implementation queues DOWN asynchronously,
-                // waits for the scheduled UP off the main thread, and synchronizes after
-                // the pair. In contrast Tap.SINGLE synchronizes and idles between events.
-                // There is exactly one pair, with no retry or programmatic click.
-                MotionEvent downEvent=MotionEvents.obtainDownEvent(point,Press.FINGER.describePrecision(),InputDevice.SOURCE_TOUCHSCREEN,0);
-                MotionEvent upEvent=null;
-                try {
-                    upEvent=MotionEvents.obtainUpEvent(downEvent,downEvent.getEventTime()+TAP_DURATION_MS,point);
-                    attempted=true;status="IN_PROGRESS";
-                    if(!ui.injectMotionEventSequence(Arrays.asList(downEvent,upEvent))){
-                        status="SEQUENCE_REFUSED";throw new AssertionError("single navigation input sequence refused");
+                // The prior Espresso sequence dispatched a 24 ms scheduled pair
+                // 656 ms apart in API36-390. Run the public platform injection
+                // transport on one worker, enqueueing both events asynchronously
+                // without an Espresso synchronization between DOWN and UP. The
+                // main looper remains live and the actual dispatch witness is unchanged.
+                UiAutomation automation=InstrumentationRegistry.getInstrumentation().getUiAutomation();
+                if(automation==null)throw new AssertionError("navigation input automation unavailable");
+                if(!bound.same(sample(nav,minimum)))throw new AssertionError("navigation item changed before worker release");
+                PrimaryNavigationSequence sequence=new PrimaryNavigationSequence();
+                AtomicBoolean abort=new AtomicBoolean(false);
+                FutureTask<Void> task=new FutureTask<>(()->{
+                    // The worker alone owns these MotionEvents, including on failure.
+                    MotionEvent downEvent=MotionEvents.obtainDownEvent(point,Press.FINGER.describePrecision(),InputDevice.SOURCE_TOUCHSCREEN,0);
+                    MotionEvent upEvent=null;
+                    try {
+                        final long scheduledUp=downEvent.getEventTime()+TAP_DURATION_MS;
+                        upEvent=MotionEvents.obtainUpEvent(downEvent,scheduledUp,point);
+                        final MotionEvent pairedUp=upEvent;
+                        sequence.run(new PrimaryNavigationSequence.Transport(){
+                            public boolean down(){return automation.injectInputEvent(downEvent,false);}
+                            public void waitUntilUp(){
+                                long remaining=scheduledUp-SystemClock.uptimeMillis();
+                                if(remaining>0)SystemClock.sleep(remaining);
+                            }
+                            public boolean up(){return automation.injectInputEvent(pairedUp,false);}
+                            public boolean cancel(){
+                                MotionEvent cancelEvent=MotionEvents.obtainUpEvent(downEvent,SystemClock.uptimeMillis(),point);
+                                cancelEvent.setAction(MotionEvent.ACTION_CANCEL);
+                                try{return automation.injectInputEvent(cancelEvent,false);}
+                                finally{cancelEvent.recycle();}
+                            }
+                        },abort::get);
+                        return null;
+                    } finally {
+                        if(upEvent!=null)upEvent.recycle();downEvent.recycle();
                     }
+                });
+                Thread worker=new Thread(task,"hooklab-navigation-input");
+                attempted=true;status="IN_PROGRESS";
+                long deadline=SystemClock.uptimeMillis()+INPUT_WORKER_TIMEOUT_MS;
+                worker.start();
+                try {
+                    while(!task.isDone()&&SystemClock.uptimeMillis()<deadline)ui.loopMainThreadForAtLeast(10);
+                    if(!task.isDone()){
+                        status="SEQUENCE_REFUSED";throw new AssertionError("navigation input worker deadline");
+                    }
+                    try{task.get();}
+                    catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException("navigation worker interrupted",e);}
+                    catch(ExecutionException e){
+                        if(e.getCause() instanceof SecurityException){status="SECURITY_REFUSED";throw new IllegalStateException("navigation input security refusal",e.getCause());}
+                        throw new IllegalStateException("navigation input worker failed",e.getCause());
+                    } finally {
+                        cleanupAttempted=sequence.cleanupAttempted;cleanupAccepted=sequence.cleanupAccepted;
+                    }
+                    if(!sequence.returned){status="SEQUENCE_REFUSED";throw new AssertionError("single navigation input sequence refused");}
                     int delay=ViewConfiguration.getPressedStateDuration();
                     if(delay>0)ui.loopMainThreadForAtLeast(delay);
                     ui.loopMainThreadUntilIdle();
@@ -172,20 +218,11 @@ final class PrimaryNavigationTap implements ViewAction {
                         status="DISPATCH_INVALID";throw new AssertionError("single physical navigation touch not witnessed");
                     }
                     status="SUCCESS";returned=true;
-                } catch(InjectEventSecurityException e){
-                    status="SECURITY_REFUSED";throw new IllegalStateException("navigation sequence security refusal",e);
                 } finally {
-                    // If transport failed before UP, cancel the unfinished gesture once.
-                    // Never inject another DOWN/UP pair, even when route state is stale.
-                    if(attempted&&!returned&&touch.up==0&&touch.cancel==0){
-                        cleanupAttempted=true;
-                        MotionEvent cancelEvent=MotionEvents.obtainUpEvent(downEvent,SystemClock.uptimeMillis(),point);
-                        cancelEvent.setAction(MotionEvent.ACTION_CANCEL);
-                        try{cleanupAccepted=ui.injectMotionEvent(cancelEvent);}
-                        catch(InjectEventSecurityException|RuntimeException ignored){cleanupAccepted=false;}
-                        finally{cancelEvent.recycle();}
-                    }
-                    if(upEvent!=null)upEvent.recycle();downEvent.recycle();
+                    // Never retry or race a second injector against an in-flight
+                    // worker. Abort prevents a not-yet-issued UP after refusal;
+                    // the original worker owns cancellation and event recycling.
+                    abort.set(true);
                 }
             } finally {
                 // Restore only our own wrapper; never overwrite an unrelated callback.

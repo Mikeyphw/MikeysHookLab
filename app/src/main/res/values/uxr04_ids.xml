@@ -11,6 +11,8 @@
     <item name="hooklab_capture_module" type="id" />
     <item name="hooklab_import_cancel" type="id" />
     <item name="hooklab_diagnostics_import" type="id" />
+    <item name="hooklab_home_diagnostics" type="id" />
+    <item name="hooklab_mcc_write" type="id" />
     <item name="hooklab_uxm_identity" type="id" />
     <item name="hooklab_uxm_action" type="id" />
 </resources>

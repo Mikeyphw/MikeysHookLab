@@ -20,22 +20,19 @@ import android.view.WindowManager;
 import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.util.Log;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.mikeyphw.hooklab.R;
 import com.mikeyphw.hooklab.chatgpt.ChatGptCodeProbe;
 import com.mikeyphw.hooklab.ui.FlatUi;
+import com.mikeyphw.hooklab.ui.RemainingSurfaceUi;
+import com.mikeyphw.hooklab.ui.UiLayoutPolicy;
 
 /** TB01/R05: one foreground review and permission owner. Untrusted intent never executes code. */
 public final class TermuxBridgeActivity extends AppCompatActivity {
@@ -80,7 +77,8 @@ public final class TermuxBridgeActivity extends AppCompatActivity {
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private static void event(String code){Log.i(TAG,"CGT01_P09_"+code);}
     @Override public void onCreate(Bundle saved){
-        int night=getSharedPreferences("appearance",MODE_PRIVATE).getInt("night",AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
+        SharedPreferences appearance=getSharedPreferences("appearance",MODE_PRIVATE);
+        int night=appearance.getInt("night",AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
         if(night==100){setTheme(R.style.Theme_HookLab_Amoled);night=AppCompatDelegate.MODE_NIGHT_YES;}
         getDelegate().setLocalNightMode(night);super.onCreate(saved);
         // Never restore previously supplied executable content after a process restart/rotation.
@@ -111,35 +109,37 @@ public final class TermuxBridgeActivity extends AppCompatActivity {
             setIntent(new Intent()); // Command-preview identity and payload stay discarded.
         }
         if(source!=null)getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        WindowCompat.setDecorFitsSystemWindows(getWindow(),false);
+        RemainingSurfaceUi.palette(this,appearance);
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(FlatUi.canvas(this));
-        ViewCompat.setOnApplyWindowInsetsListener(root,(v,insets)->{Insets i=insets.getInsets(WindowInsetsCompat.Type.systemBars()|WindowInsetsCompat.Type.displayCutout());v.setPadding(i.left,i.top,i.right,i.bottom);return insets;});
-        MaterialToolbar toolbar=new MaterialToolbar(this);FlatUi.toolbar(toolbar);toolbar.setTitle(R.string.termux_r05_title);toolbar.setNavigationIcon(R.drawable.ic_nav_back);toolbar.setNavigationContentDescription(R.string.ui_back);toolbar.setNavigationOnClickListener(v->finish());root.addView(toolbar,new LinearLayout.LayoutParams(-1,dp(56)));
-        ScrollView scroll=new ScrollView(this);LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(18),dp(12),dp(18),dp(24));scroll.addView(content,new ScrollView.LayoutParams(-1,-2));root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);
+        MaterialToolbar toolbar=new MaterialToolbar(this);FlatUi.toolbar(toolbar);toolbar.setTitle(R.string.termux_r05_title);toolbar.setNavigationIcon(R.drawable.ic_nav_back);toolbar.setNavigationContentDescription(R.string.ui_back);toolbar.setNavigationOnClickListener(v->finish());root.addView(toolbar,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout content=RemainingSurfaceUi.content(this,root,UiLayoutPolicy.MAX_CONTENT_WIDTH_DP);setContentView(root);
+        RemainingSurfaceUi.insets(this,root);
         if(direct){
             status=label(content,R.string.termux_r06_direct_pending);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-            ViewCompat.requestApplyInsets(root);root.post(()->attemptDirect(hasWindowFocus()));return;
+            root.post(()->attemptDirect(hasWindowFocus()));return;
         }
         label(content,source==null?R.string.termux_r05_settings_intro:R.string.termux_r05_review_intro);
         if(source!=null){TextView preview=new TextView(this);preview.setText(source);preview.setTypeface(Typeface.MONOSPACE);preview.setTextIsSelectable(true);preview.setSaveEnabled(false);preview.setTextDirection(View.TEXT_DIRECTION_LTR);preview.setPadding(0,dp(8),0,dp(16));content.addView(preview,new LinearLayout.LayoutParams(-1,-2));}
-        label(content,R.string.termux_r05_interpreter);
-        shell=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,SHELLS);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);shell.setAdapter(adapter);shell.setSaveEnabled(false);String prior=preferences.getString("shell","zsh");for(int i=0;i<SHELLS.length;i++)if(SHELLS[i].equals(prior))shell.setSelection(i);content.addView(shell,new LinearLayout.LayoutParams(-1,-2));
-        label(content,R.string.termux_r05_workdir);workdir=new EditText(this);workdir.setSingleLine(true);workdir.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);workdir.setSaveEnabled(false);workdir.setText(preferences.getString("workdir",TermuxCommandPolicy.HOME));content.addView(workdir,new LinearLayout.LayoutParams(-1,-2));
+        LinearLayout form=RemainingSurfaceUi.panel(content);
+        TextView interpreterLabel=label(form,R.string.termux_r05_interpreter);
+        shell=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,SHELLS);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);shell.setAdapter(adapter);shell.setSaveEnabled(false);String prior=preferences.getString("shell","zsh");for(int i=0;i<SHELLS.length;i++)if(SHELLS[i].equals(prior))shell.setSelection(i);RemainingSurfaceUi.field(interpreterLabel,shell);form.addView(shell,new LinearLayout.LayoutParams(-1,-2));
+        TextView workdirLabel=label(form,R.string.termux_r05_workdir);workdir=new EditText(this);workdir.setSingleLine(true);workdir.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);workdir.setSaveEnabled(false);workdir.setText(preferences.getString("workdir",TermuxCommandPolicy.HOME));RemainingSurfaceUi.field(workdirLabel,workdir);form.addView(workdir,new LinearLayout.LayoutParams(-1,-2));
         if(settingsRoute){
             directMode=new CheckBox(this);directMode.setText(R.string.termux_r06_direct_toggle);directMode.setChecked(preferences.getBoolean("direct_r06_opt_in",false));
-            directMode.setFilterTouchesWhenObscured(true);content.addView(directMode);
-            label(content,R.string.termux_r06_direct_warning);
-            button(content,R.string.termux_r05_save,v->saveSettings());
-            TextView last=label(content,R.string.termux_r06_no_result);
+            directMode.setFilterTouchesWhenObscured(true);directMode.setMinHeight(dp(48));directMode.setSingleLine(false);form.addView(directMode);
+            label(form,R.string.termux_r06_direct_warning);
+            button(form,R.string.termux_r05_save,v->saveSettings());
+            TextView last=label(RemainingSurfaceUi.panel(content),R.string.termux_r06_no_result);
             last.setText(TermuxSessionReceipt.summary(this));
         }
-        label(content,R.string.termux_r05_prerequisites);
-        status=label(content,R.string.termux_r05_idle);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        grant=button(content,R.string.termux_r05_grant,v->requestGrant());
-        if(source!=null)run=button(content,R.string.termux_r05_review_run,v->confirmExecution());
-        ViewCompat.requestApplyInsets(root);refresh();
+        LinearLayout readiness=RemainingSurfaceUi.panel(content);
+        RemainingSurfaceUi.heading(readiness,getString(R.string.termux_r05_prerequisites),17);
+        status=label(readiness,R.string.termux_r05_idle);status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        grant=button(readiness,R.string.termux_r05_grant,v->requestGrant());
+        if(source!=null)run=button(readiness,R.string.termux_r05_review_run,v->confirmExecution());
+        refresh();
     }
-    private TextView label(LinearLayout p,int id){TextView t=new TextView(this);t.setText(id);t.setTextSize(15);t.setPadding(0,dp(10),0,dp(10));p.addView(t,new LinearLayout.LayoutParams(-1,-2));return t;}
+    private TextView label(LinearLayout p,int id){TextView t=RemainingSurfaceUi.label(this,getString(id),15,false);t.setPadding(0,dp(10),0,dp(10));p.addView(t,new LinearLayout.LayoutParams(-1,-2));return t;}
     private MaterialButton button(LinearLayout p,int id,View.OnClickListener listener){MaterialButton b=new MaterialButton(this);FlatUi.button(b);b.setText(id);b.setFilterTouchesWhenObscured(true);b.setOnClickListener(listener);p.addView(b,new LinearLayout.LayoutParams(-1,-2));return b;}
     private boolean serviceAvailable(){
         try{ServiceInfo service=getPackageManager().getServiceInfo(new ComponentName(PACKAGE,SERVICE),0);
@@ -163,7 +163,7 @@ public final class TermuxBridgeActivity extends AppCompatActivity {
             .setTitle(R.string.termux_r05_confirm_title).setMessage(getString(R.string.termux_r05_confirm_body,interpreter,dir))
             .setNegativeButton(android.R.string.cancel,(d,w)->event("CANCELLED"))
             .setPositiveButton(R.string.termux_r05_execute,(d,w)->dispatch(text,dir,interpreter)).create();
-        dialog.setOnDismissListener(d->{confirming=false;refresh();});dialog.show();dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setFilterTouchesWhenObscured(true);
+        dialog.setOnDismissListener(d->{confirming=false;refresh();});RemainingSurfaceUi.review(dialog);
     }
     @Override public void onWindowFocusChanged(boolean focused){
         super.onWindowFocusChanged(focused);

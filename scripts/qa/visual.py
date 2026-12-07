@@ -1,15 +1,22 @@
-#!/usr/bin/env python3
 """Candidate visual comparison, independent from native smoke and golden approval.
 No screenshot becomes a golden on failure. The reference design stays frozen.
 """
 from __future__ import annotations
-import argparse, hashlib, json, math, re, sys
+
+import argparse
+import hashlib
+import json
+import math
+import re
+import sys
 from pathlib import Path
+
 import reference
 
 SCHEMA='hooklab.visual.candidate.v1'
-from visual_routes import MAP,NAV,DEEP,TITLE,DISCONNECTED,THEME
 from visual_body import compare as compare_body
+from visual_routes import DEEP, MAP, NAV, TITLE
+
 LABELS={'home':'Home','hooks':'Hooks','diagnostics':'Diagnostics'}
 def root_route(route):return {201:'home',202:'hooks',203:'diagnostics'}.get(NAV[route])
 
@@ -28,7 +35,7 @@ def box(b,viewport=(390,844)):
 
 def validate_contract(root):
     _,cases=reference.verify(root);reference.browser_roster(root)
-    d=load(root/'design/hooklab/02_CONTRACT/visual-contract.json')
+    d=load(root/'design/hooklab/02_CONTRACT/visual-contract-retirement.json')
     need(d['schema']=='hooklab.visual.contract.v1' and d['reference_files']==reference.FILES,'reference identity drift')
     need(d['viewport']==[390,844] and d['baseline_map']==MAP and d['masks']==[],'unsupported mapping or mask')
     need(d['tolerances']=={'bounds_dp':2,'font_sp':1,'rgb_delta':0,'native_ssim_min':.99,'native_changed_pixel_max':.01},'threshold drift')
@@ -75,18 +82,21 @@ def rgb(s):
     m=re.fullmatch(r'rgb\((\d+),\s*(\d+),\s*(\d+)\)',s);need(m is not None,'invalid RGB');r=list(map(int,m.groups()));need(all(0<=x<=255 for x in r),'invalid RGB channels');return r
 
 def native_controls(g,route):
-    need(g['route']==route and g['selected_menu']==NAV[route] and g['real_activity'] is True and g['density']==2,'native route/density mismatch')
-    v=g['semantic_controls'];need(isinstance(v,dict) and set(v)==({'title'} if route in DEEP else {'title',*LABELS}),'missing/extra native semantic controls')
+    from visual_routes import native_policy
+    menu,title,deep,labels,_=native_policy(g,route)
+    selected={201:'home',202:'modules' if 'modules' in labels else 'hooks',203:'diagnostics',204:'apps',205:'settings'}.get(menu)
+    need(g['route']==route and g['selected_menu']==menu and g['real_activity'] is True and g['density']==2,'native route/density mismatch')
+    v=g['semantic_controls'];need(isinstance(v,dict) and set(v)==({'title'} if deep else {'title',*labels}),'missing/extra native semantic controls')
     for k in v:
         r=v[k];need(set(r)==({'label','bounds','font_sp','color'} if k=='title' else {'label','bounds','font_sp','color','selected'}),'invalid native semantic fields')
         box(r['bounds']);need(numeric(r['font_sp']) and 0<r['font_sp']<=100 and isinstance(r['color'],list) and len(r['color'])==3 and all(type(x) is int and 0<=x<=255 for x in r['color']),'invalid native typography')
-        need(isinstance(r['label'],str) and r['label'] in ({TITLE[route],"Mikey's HookLab"} if k=='title' and route in ('home','connected-home','light-home') else {TITLE[route] if k=='title' else LABELS[k]}),'unapproved native label '+k)
-        if k!='title':need(type(r['selected']) is bool and r['selected']==(k==root_route(route)),'wrong native selection')
+        need(isinstance(r['label'],str) and r['label'] in ({title,"Mikey's HookLab"} if k=='title' and route in ('home','connected-home','light-home') else {title if k=='title' else labels[k]}),'unapproved native label '+k)
+        if k!='title':need(type(r['selected']) is bool and r['selected']==(k==selected),'wrong native selection')
     return v
 
 def metrics(a,b):
-    from PIL import ImageChops, ImageStat
     import numpy as np
+    from PIL import ImageChops, ImageStat
     need(a.size==b.size,'image dimensions differ');a=a.convert('RGB');b=b.convert('RGB');d=ImageChops.difference(a,b);h=d.getextrema()
     # Keep exactly the same non-overlapping 8x8 luminance SSIM windows,
     # including partial edge windows. Integer sums are exact and no pixel is
@@ -117,7 +127,28 @@ def compare_controls(expected,actual,tol):
         results.append({'id':k,'label_match':label_match,'delta_dp':delta,'font_delta_sp':font,'max_rgb_delta':color,'within_candidate_tolerance':ok})
     return results
 
+def compare_successor_controls(expected,actual,route,tol):
+    # The predecessor's title and home/modules link are comparable when present.
+    # Selection changes are recorded, not silently accepted as equivalent.
+    rows=[];matched=set()
+    for key,e in expected.items():
+        mapped=('apps' if route=='by-app' else 'modules') if key=='hooks' else key
+        if mapped not in actual:
+            rows.append({'id':key,'native_id':None,'status':'RETIRED_OR_RELOCATED','within_candidate_tolerance':False,'reference':e});continue
+        a=actual[mapped];matched.add(mapped)
+        row={'id':key,'native_id':mapped,'label_match':a['label']==e['label'],
+             'selection_match':a.get('selected')==e.get('selected'),
+             'delta_dp':[round(y-x,3) for x,y in zip(e['bounds'],a['bounds'])],
+             'font_delta_sp':round(a['font_sp']-e['font_sp'],3),
+             'max_rgb_delta':max(abs(x-y) for x,y in zip(a['color'],e['color']))}
+        row['within_candidate_tolerance']=row['label_match'] and row['selection_match'] and max(map(abs,row['delta_dp']))<=tol['bounds_dp'] and abs(row['font_delta_sp'])<=tol['font_sp'] and row['max_rgb_delta']<=tol['rgb_delta']
+        rows.append(row)
+    for key in sorted(actual.keys()-matched):
+        rows.append({'id':key,'native_id':key,'status':'NEW_DESTINATION','within_candidate_tolerance':False,'native':actual[key]})
+    return rows
+
 def strict_regression(expected,actual,a,b,tolerances):
+    need(expected.keys()==actual.keys(),'native repeat semantic roster drift')
     rows=compare_controls(expected,actual,tolerances)
     need(all(x['within_candidate_tolerance'] for x in rows),'geometry/typography/color/label regression')
     m=metrics(a,b)
@@ -134,14 +165,14 @@ def triptych(a,b,path):
 def evaluate(root,ref,native,out,verify=False):
     import native_smoke
     from PIL import Image, ImageChops
-    contract=validate_contract(root);bm=ref_manifest(ref,root);ident=native_smoke.expected_identity();nr=native_smoke.verify(native,ident)
+    contract=validate_contract(root);ref_manifest(ref,root);ident=native_smoke.expected_identity();nr=native_smoke.verify(native,ident)
     # Ref captures are bound to same source and exact run/attempt by workflow.
     binding=load(ref.parent/'reference-binding.json');need(binding=={**ident,'reference_manifest_sha256':digest(ref/'manifest.json')},'browser source/run binding mismatch')
     if not verify:need(not out.exists(),'fresh comparison output required');out.mkdir(parents=True)
     need(out.is_dir() and not out.is_symlink(),'comparison directory missing')
     records=[]
     for route,case in MAP.items():
-        rg=load(ref/(case+'.json'));ng=load(native/(route+'.json'));exp=browser_controls(rg,route);actual=native_controls(ng,route);rows=compare_controls(exp,actual,contract['tolerances'])
+        rg=load(ref/(case+'.json'));ng=load(native/(route+'.json'));exp=browser_controls(rg,route);actual=native_controls(ng,route);rows=(compare_successor_controls(exp,actual,route,contract['tolerances']) if ng.get('navigation_schema') else compare_controls(exp,actual,contract['tolerances']))
         with Image.open(ref/(case+'.png')) as r,Image.open(native/(route+'.png')) as n:
             # One fixed 2x density mapping; no crop, resize-to-fit, or dynamic masks.
             n=n.convert('RGB').resize((390,844),Image.Resampling.BOX);m=metrics(r,n);regions={k:metrics(r.crop(tuple(b)),n.crop(tuple(b))) for k,b in contract['regions'].items()}
@@ -154,7 +185,7 @@ def evaluate(root,ref,native,out,verify=False):
                     with Image.open(q) as expected,Image.open(p) as actual_img:need(expected.size==actual_img.size and ImageChops.difference(expected.convert('RGB'),actual_img.convert('RGB')).getbbox() is None,'triptych drift')
             else:triptych(r,n,p)
         records.append({'route':route,'reference_case':case,'native_sha256':digest(native/(route+'.png')),'reference_sha256':digest(ref/(case+'.png')),'candidate_metrics':m,'region_metrics':regions,'semantic_controls':rows,'body_comparison':compare_body(rg,ng,route),'triptych_sha256':digest(p),'fixture_equivalence':False,'visual_approved':False})
-    result={**ident,'schema':SCHEMA,'reference_manifest_sha256':digest(ref/'manifest.json'),'native_receipt_sha256':digest(native/'receipt.json'),'contract_sha256':digest(root/'design/hooklab/02_CONTRACT/visual-contract.json'),'browser_semantic_roster_sha256':reference.ROSTER_SHA256,'coverage':{'reference_cases':24,'candidate_comparisons':len(MAP),'approved_cases':0},'uncompared_cases':sorted(set(f'VIS-{i:03}' for i in range(1,25))-set(MAP.values())),'status':'CANDIDATE_COMPARISON_ONLY','native_goldens_approved':False,'repeat_calibration':nr['repeat_calibration'],'cases':records}
+    result={**ident,'schema':SCHEMA,'reference_manifest_sha256':digest(ref/'manifest.json'),'native_receipt_sha256':digest(native/'receipt.json'),'contract_sha256':digest(root/'design/hooklab/02_CONTRACT/visual-contract-retirement.json'),'browser_semantic_roster_sha256':reference.ROSTER_SHA256,'coverage':{'reference_cases':24,'candidate_comparisons':len(MAP),'approved_cases':0},'uncompared_cases':sorted({f'VIS-{i:03}' for i in range(1,25)}-set(MAP.values())),'status':'CANDIDATE_COMPARISON_ONLY','native_goldens_approved':False,'repeat_calibration':nr['repeat_calibration'],'cases':records}
     path=out/'visual-report.json'
     if verify:need(load(path)==result and {p.name for p in out.iterdir()}=={'visual-report.json',*(r+'-triptych.png' for r in MAP)},'comparison report/file drift')
     else:dump(path,result)

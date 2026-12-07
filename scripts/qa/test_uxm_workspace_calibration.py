@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
 import native_smoke as n
 import uxm_full_calibration as f
 import uxm_workspace_calibration as c
@@ -17,15 +18,15 @@ TEST='d'*64
 
 class WorkspaceSpec(unittest.TestCase):
     def specimen(self,key):
-        row=c.cases()[key];w,h=row['viewport'];screen=[0,0,w,h]
+        row=c.historical_cases()[key];w,h=row['viewport'];screen=[0,0,w,h]
         regions={x:screen for x in ('full','content','header','controls')}
         regions['status' if row['kind']=='extension' else 'navigation']=screen
         ops=[{'kind':'fill','box':screen,'clip':screen,'color':'#ff101010','radius':0},{'kind':'text','box':[10,10,60,40],'clip':screen,'color':'#ffffffff','size':14,'bold':False,'chars':5},{'kind':'icon','box':[10,40,40,60],'clip':screen,'color':'#ffffffff'}]
         return {'schema':c.route.SCHEMA,'case':key,'viewport':row['viewport'],'theme':row['theme'],'reference_geometry_sha256':HASH,'ops':ops,'regions':regions,'approval':c.REVIEW,'admission':False},row
     def test_exact_roster_and_java_viewports(self):
-        rows=c.cases();self.assertEqual(len(rows),39);self.assertEqual(sum(r['kind']=='frozen' for r in rows.values()),27);self.assertEqual(len({r['reference_id'] for r in rows.values() if r['kind']=='extension'}),6)
+        rows=c.historical_cases();self.assertEqual(len(rows),36);self.assertEqual(sum(r['kind']=='frozen' for r in rows.values()),24);self.assertEqual(len({r['reference_id'] for r in rows.values() if r['kind']=='extension'}),6)
         p=c.ROOT/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/NeutralRouteComposition.java'
-        matches=re.findall(r'case "(workspace-[^"]+)":return w==(\d+)&&h==(\d+)&&theme.equals\("([^"]+)"\);',p.read_text());self.assertEqual(len(matches),39)
+        matches=re.findall(r'case "(workspace-[^"]+)":return w==(\d+)&&h==(\d+)&&theme.equals\("([^"]+)"\);',p.read_text());self.assertEqual(len(matches),36)
         self.assertEqual({k:([int(w),int(h)],t) for k,w,h,t in matches},{k:(v['viewport'],v['theme']) for k,v in rows.items()})
         for k in rows:
             s,r=self.specimen(k);self.assertEqual(c.validate_spec(s,r,HASH),s)
@@ -41,13 +42,16 @@ class WorkspaceSpec(unittest.TestCase):
             for key,rotation in [('workspace-chatgpt-wide',0),('workspace-unregistered',1)]:
                 with self.assertRaises(ValueError):f.instrument('fullComposition',Path(d),IDENT,APP,TEST,'neutral:'+key,rotation=rotation)
     def test_priority_order_retains_all_cases_and_groups_sizes(self):
-        rows=c.cases();order=c.capture_order(rows);self.assertEqual(set(k for k,_ in order),set(rows));self.assertEqual(order[0][1]['viewport'],[840,1000]);sizes=[tuple(v['viewport']) for _,v in order]
+        rows=c.cases();order=c.capture_order(rows);self.assertEqual({k for k,_ in order},set(rows));self.assertEqual(order[0][1]['viewport'],[844,390]);sizes=[tuple(v['viewport']) for _,v in order]
         from itertools import groupby
         groups=[k for k,_ in groupby(sizes)];self.assertEqual(len(groups),len(set(sizes)))
     def test_f09_roster_unchanged(self):self.assertEqual(len(c.route.cases()),15)
     def test_workflow_requires_acquisition_and_independent_verification(self):
         native=(c.ROOT/'.github/workflows/hooklab-native-ui.yml').read_text();aggregate=(c.ROOT/'.github/workflows/android.yml').read_text()
-        for command in ('browser','native','performance','"$mode"'):
+        from uxm_candidate_campaign import stages
+        for mode in ('shared','standalone'):
+            self.assertEqual({argv[1] for name,argv in stages(Path('/tmp/campaign'),mode) if name.startswith('WORKSPACE_')},{'native','performance'})
+        for command in ('browser','"$mode"'):
             self.assertIn('uxm_workspace_calibration.py '+command,native)
         self.assertIn('uxm_workspace_calibration.py verify',aggregate);self.assertIn('uxm-workspace-calibration-receipt.json',aggregate)
         self.assertIn('uxm_route_calibration.py verify',aggregate)
@@ -81,7 +85,7 @@ class PartitionJoin(unittest.TestCase):
                 report={'identity':IDENT,'admission':False}
                 with patch.object(c,'compare',side_effect=[report,{'changed':True} if fault=='changed-recompute' else report]):
                     if fault=='none':
-                        c.merge_parts(legacy,workspace,base,out,IDENT);self.assertEqual(set(x.name for x in out.iterdir()),c.LEGACY_PARTS|c.WORKSPACE_PARTS|{'workspace-report.json'})
+                        c.merge_parts(legacy,workspace,base,out,IDENT);self.assertEqual({x.name for x in out.iterdir()},c.LEGACY_PARTS|c.WORKSPACE_PARTS|{'workspace-report.json'})
                     else:
                         with self.assertRaises(ValueError):c.merge_parts(legacy,workspace,base,out,IDENT)
                         self.assertFalse(out.exists())
@@ -91,7 +95,7 @@ class WorkspacePerformance(unittest.TestCase):
     def test_read_only_evidence_and_refusals(self):
         data={'source':IDENT['source_sha'],'unit':'nanoseconds','real_activity':True,'scope':'legacy-module-actions','installed_state_unchanged':True,'before_state_sha256':HASH,'after_state_sha256':HASH,'samples':{k:[1,2,3] for k in WORKSPACE_OPS}}
         with tempfile.TemporaryDirectory() as d:
-            p=Path(d);c.write(p/'performance.json',data);self.assertEqual(len(c.performance_records(p,IDENT)),12)
+            p=Path(d);c.write(p/'performance.json',data);self.assertEqual(len(c.performance_records(p,IDENT)),len(WORKSPACE_OPS))
             for edit in (lambda x:x.update(after_state_sha256='b'*64),lambda x:x.update(installed_state_unchanged=False),lambda x:x['samples'].pop(WORKSPACE_OPS[0]),lambda x:x['samples'].update({WORKSPACE_OPS[0]:[1,2,False]}),lambda x:x['samples'].update({WORKSPACE_OPS[0]:[1,2,120_000_000_001]}),lambda x:x.update(source='e'*40),lambda x:x.update(scope='migrated-approved')):
                 bad=copy.deepcopy(data);edit(bad);c.write(p/'performance.json',bad)
                 with self.subTest(edit=edit),self.assertRaises(ValueError):c.performance_records(p,IDENT)
@@ -108,12 +112,12 @@ class WorkspaceLifecycle(unittest.TestCase):
                 order.append(('restore',None))
                 if fail_restore:raise ValueError('cleanup fault')
                 return original
-            with patch.object(n,'guard'),patch.object(n,'expected_identity',return_value=IDENT),patch.object(n,'digest',return_value=APP),patch.object(n,'one'),patch.object(n,'installed_digest'),patch.object(c,'verify_browser'),patch.object(f,'display_snapshot',return_value=original),patch.object(f,'configure_viewport',side_effect=setup),patch.object(c,'capture_case',side_effect=capture),patch.object(f,'restore_display',side_effect=restore),patch.object(c,'native_records',return_value={}):
+            with patch('uxm_transport.boot_identity',return_value='a'*8+'-aaaa-aaaa-aaaa-'+'a'*12),patch('uxm_transport.ensure_same_boot',return_value=False),patch.object(n,'guard'),patch.object(n,'expected_identity',return_value=IDENT),patch.object(n,'digest',return_value=APP),patch.object(n,'one'),patch.object(n,'installed_digest'),patch.object(c,'verify_browser'),patch.object(f,'display_snapshot',return_value=original),patch.object(f,'configure_viewport',side_effect=setup),patch.object(c,'capture_case',side_effect=capture),patch.object(f,'restore_display',side_effect=restore),patch.object(c,'native_records',return_value={}):
                 if fail_capture or fail_restore:
                     with self.assertRaisesRegex(ValueError,'primary capture fault' if fail_capture else 'cleanup fault'):c.native(out,None)
                     self.assertFalse((out/'binding.json').exists());self.assertEqual((out/'restoration-failure.json').exists(),fail_restore)
                 else:
-                    c.native(out,None);self.assertEqual(len([x for x in order if x[0]=='capture']),39);self.assertFalse(c.obj(out/'binding.json')['admission'])
+                    c.native(out,None);self.assertEqual(len([x for x in order if x[0]=='capture']),34);self.assertFalse(c.obj(out/'binding.json')['admission'])
                 self.assertEqual(order[-1],('restore',None))
     def test_complete(self):self.exercise()
     def test_capture_failure_restores(self):self.exercise(fail_capture=True)

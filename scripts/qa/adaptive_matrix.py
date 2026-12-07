@@ -1,11 +1,24 @@
-#!/usr/bin/env python3
 """Extended, hosted-only production-Activity matrix. No approval or device claims."""
 from __future__ import annotations
-import argparse, hashlib, json, math, os, re, shutil, subprocess, sys, time, xml.etree.ElementTree as ET, zipfile
-from pathlib import Path
-import native_smoke as n
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import re
 import secrets
+import shutil
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+
+import native_smoke as n
 import rotation_bridge
+
 CASES={
  'api29-compact':(29,320,700,2.0,'light'),
  'api29-standard':(29,390,844,1.0,'dark'),
@@ -18,7 +31,7 @@ CASES={
  'api36-landscape':(36,844,390,1.6,'system'),
  'api36-tablet-landscape':(36,1100,840,1.0,'dark'),
 }
-ROUTES=['home','hooks','group','hook','diagnostics','settings','scope','about','help','privacy','mcc']
+ROUTES=['home','hooks','group','apps','app-detail','hook','diagnostics','settings','scope','about','help','privacy','mcc']
 JOURNEY='com.mikeyphw.hooklab.qa.AdaptiveUiTest#adaptiveJourney'
 PERF='com.mikeyphw.hooklab.qa.AdaptiveUiTest#boundedTimelinePerformance'
 # The baseline fixtures provide real Activity state/negative paths; execute again on
@@ -31,10 +44,10 @@ def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def dump(p,x):p.write_text(json.dumps(x,sort_keys=True,indent=2)+'\n')
 def roster(case):return [JOURNEY,PERF]+(FIXTURES if case=='api36-390' else [])
 def config(case):
- api,w,h,font,theme=CASES[case];return dict(api=api,width_px=w*2,height_px=h*2,density_dpi=DENSITY,font_scale=font,theme=theme)
+ api,w,h,font,theme=CASES[case];return {'api':api,'width_px':w*2,'height_px':h*2,'density_dpi':DENSITY,'font_scale':font,'theme':theme}
 # Only fixed phase IDs, selected framework exception classes and source-frame
 # locations are exported. Raw Espresso view dumps and test output remain private.
-PHASES=frozenset(['SETUP','VIEWPORT_READY','LAUNCH_HOME','HOME_SCROLL','HOME_SHORTCUT_VISIBLE','OPEN_HOOKS','SEARCH_OPEN','SEARCH_TYPE','SEARCH_CLOSE_IME','SEARCH_RECREATE','SEARCH_ROTATE','SEARCH_ROTATE_REQUEST','SEARCH_ROTATE_SETTLE','SEARCH_ROTATE_RETURN','SEARCH_ROTATE_RETURN_SETTLE','SEARCH_CLEAR','CATALOG_HIT_TARGETS','OPEN_GROUP','OPEN_HOOK','OPEN_DIAGNOSTICS','IMPORT_OPEN','IMPORT_DIALOG_READY','IMPORT_CANCEL','IMPORT_DISMISSED','OPEN_SETTINGS','THEME_CANCEL','SETTINGS_KEYBOARD_FOCUS','OPEN_SCOPE','SOURCE_PROVENANCE','OPEN_HELP','PRIVACY_RECREATE','HELP_RETURN_SETTLE','MCC_CANCEL','PERF_IMPORT','PERF_LAUNCH','PERF_PAGE','PERF_NATIVE_FRAMES','PERF_WRITE']+['CAPTURE_'+x.upper() for x in ROUTES])
+PHASES=frozenset(['SETUP','VIEWPORT_READY','LAUNCH_HOME','HOME_SCROLL','HOME_SHORTCUT_VISIBLE','OPEN_HOOKS','SEARCH_OPEN','SEARCH_TYPE','SEARCH_CLOSE_IME','SEARCH_RECREATE','SEARCH_ROTATE','SEARCH_ROTATE_REQUEST','SEARCH_ROTATE_SETTLE','SEARCH_ROTATE_RETURN','SEARCH_ROTATE_RETURN_SETTLE','SEARCH_CLEAR','CATALOG_HIT_TARGETS','OPEN_GROUP','OPEN_APPS','OPEN_APP','OPEN_HOOK','RETURN_HOME','OPEN_DIAGNOSTICS','IMPORT_OPEN','IMPORT_DIALOG_READY','IMPORT_CANCEL','IMPORT_DISMISSED','OPEN_SETTINGS','THEME_CANCEL','SETTINGS_KEYBOARD_FOCUS','OPEN_SCOPE','SOURCE_PROVENANCE','OPEN_HELP','PRIVACY_RECREATE','HELP_RETURN_SETTLE','MCC_CANCEL','MCC_WRITE_READY','MCC_WRITE_OPEN','MCC_REVIEW_READY','MCC_REVIEW_CANCEL','MCC_REVIEW_DISMISSED','PERF_IMPORT','PERF_LAUNCH','PERF_PAGE','PERF_NATIVE_FRAMES','PERF_WRITE']+['CAPTURE_'+x.upper() for x in ROUTES])
 EXCEPTIONS=frozenset(['java.lang.AssertionError','java.lang.IllegalStateException','androidx.test.espresso.PerformException','androidx.test.espresso.NoMatchingViewException','androidx.test.espresso.AmbiguousViewMatcherException','androidx.test.espresso.base.RootViewPicker$RootViewWithoutFocusException','androidx.test.espresso.base.DefaultFailureHandler$AssertionFailedWithCauseError','com.google.android.apps.common.testing.accessibility.framework.AccessibilityViewCheckException','androidx.test.espresso.accessibility.AccessibilityViewCheckException'])
 def failure_info(output,test,rc,reason=None):
  if isinstance(output,bytes):output=output.decode('utf-8','replace')
@@ -83,6 +96,20 @@ def home_geometry_checkpoint(source):
   return row
  except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
 
+def target_geometry_failure(source,test,phase):
+ if test!=JOURNEY or phase not in PHASES or not phase.startswith('CAPTURE_'):return None
+ try:
+  raw=n.raw('exec-out','run-as',n.PKG,'cat','files/uxr04-adaptive/target-geometry-failure.json')
+  if not 0<len(raw)<=4096:return None
+  row=json.loads(raw);keys={'schema','source','test','phase','id','class','width_px','height_px','visible_width_px','visible_height_px','minimum_px'}
+  if not isinstance(row,dict) or set(row)!=keys or row['schema']!='hooklab.uxr04.target-geometry-failure.v1' or row['source']!=source or row['test']!=test.split('#')[-1] or row['phase']!=phase:return None
+  if not isinstance(row['class'],str) or not re.fullmatch(r'(?:android|androidx|com\.android\.internal|com\.google\.android\.material|com\.mikeyphw\.hooklab)\.[A-Za-z0-9_.$]{1,180}',row['class']):return None
+  if type(row['id']) is not int or not -1<=row['id']<2**31:return None
+  if any(type(row[k]) is not int or not 0<=row[k]<=10000 for k in ('width_px','height_px','visible_width_px','visible_height_px','minimum_px')):return None
+  if row['minimum_px']!=96 or min(row['width_px'],row['height_px'])>=row['minimum_px']:return None
+  return row
+ except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
+
 def viewport_failure(source,test):
  try:
   raw=n.raw('exec-out','run-as',n.PKG,'cat','files/uxr04-adaptive/viewport-failure.json');require(0<len(raw)<=4096,'viewport failure receipt size')
@@ -104,8 +131,33 @@ def catalog_readiness(source,test,phase):
   return row
  except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
 
+SEARCH_READINESS_PHASES=frozenset(('SEARCH_OPEN','SEARCH_TYPE','SEARCH_CLOSE_IME','SEARCH_RECREATE','SEARCH_CLEAR'))
+
+def search_readiness(source,test,phase):
+ if test!=JOURNEY or phase not in SEARCH_READINESS_PHASES:return None
+ try:
+  raw=n.raw('exec-out','run-as',n.PKG,'cat','files/uxr04-adaptive/search-readiness.json');require(0<len(raw)<=4096,'search readiness size')
+  def unique(items):
+   result={}
+   for key,value in items:
+    require(key not in result,'duplicate search readiness key');result[key]=value
+   return result
+  row=json.loads(raw,object_pairs_hook=unique)
+  flags={'search_present','insets_present','navigation_present','search_focused','search_text_matches','search_visible','ime_matches','navigation_matches'}
+  geometry={'minimum_px','search_height_px','visible_height_px','ime_bottom_px'}
+  if not isinstance(row,dict) or set(row)!=flags|geometry|{'schema','source','test','phase','ime_expected'} or row['schema']!='hooklab.uxr04.search-readiness.v1' or row['source']!=source or row['test']!='adaptiveJourney' or row['phase']!=phase:return None
+  if type(row['ime_expected']) is not bool or row['ime_expected']!=(phase in ('SEARCH_OPEN','SEARCH_TYPE')):return None
+  if any(type(row[k]) is not bool for k in flags) or all(row[k] for k in flags):return None
+  if any(type(row[k]) is not int or not 0<=row[k]<=10000 for k in geometry) or row['minimum_px']!=96:return None
+  if row['visible_height_px']>row['search_height_px'] or row['search_visible']!=(row['visible_height_px']>=row['minimum_px']):return None
+  if not row['search_present'] and (row['search_height_px'] or row['visible_height_px'] or any(row[k] for k in ('search_focused','search_text_matches','search_visible'))):return None
+  if not row['insets_present'] and (row['ime_bottom_px'] or row['ime_matches']):return None
+  if not row['navigation_present'] and row['navigation_matches']:return None
+  return row
+ except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
+
 def navigation_touch(source,test,phase):
- if test!=JOURNEY or phase not in ('OPEN_HOOKS','OPEN_DIAGNOSTICS'):return None
+ if test!=JOURNEY or phase not in ('OPEN_HOOKS','OPEN_APPS','RETURN_HOME','OPEN_SETTINGS'):return None
  try:
   raw=n.raw('exec-out','run-as',n.PKG,'cat','files/uxr04-adaptive/navigation-touch.json');require(0<len(raw)<=4096,'navigation touch receipt size')
   def unique(items):
@@ -120,8 +172,8 @@ def navigation_touch(source,test,phase):
   identifiers={'down_source','up_source','down_device','up_device','down_pointer','up_pointer'}
   keys=flags|counts|times|identifiers|{'schema','source','test','phase','destination','before_selected','after_selected','stable_samples','status','long_press_timeout_ms','scheduled_duration_ms','target'}
   if not isinstance(row,dict) or set(row)!=keys or row['schema']!='hooklab.uxr04.navigation-touch.v2' or row['source']!=source or row['test']!='adaptiveJourney' or row['phase']!=phase:return None
-  if type(row['destination']) is not int or row['destination']!=({'OPEN_HOOKS':202,'OPEN_DIAGNOSTICS':203}[phase]):return None
-  if any(type(row[k]) is not int or row[k] not in (0,201,202,203) for k in ('before_selected','after_selected')):return None
+  if type(row['destination']) is not int or row['destination']!=({'OPEN_HOOKS':202,'OPEN_APPS':204,'RETURN_HOME':201,'OPEN_SETTINGS':205}[phase]):return None
+  if any(type(row[k]) is not int or row[k] not in (0,201,202,204,205) for k in ('before_selected','after_selected')):return None
   if not all(type(row[k]) is bool for k in flags) or any(type(row[k]) is not int or not 0<=row[k]<=100 for k in counts):return None
   if type(row['stable_samples']) is not int or not 0<=row['stable_samples']<=3:return None
   if row['status'] not in ('NOT_ATTEMPTED','SEQUENCE_REFUSED','SECURITY_REFUSED','DISPATCH_INVALID','EXCEPTION','SUCCESS'):return None
@@ -153,7 +205,8 @@ def rotation_readiness(source,phase):
   raw=n.raw('exec-out','run-as',n.PKG,'cat','files/uxr04-adaptive/rotation-readiness.json');require(0<len(raw)<=4096,'rotation readiness size')
   row=json.loads(raw);flags={'single_resumed_main','window_ready','display_rotation','display_size','configuration_orientation','search_attached','search_focused','search_text_matches','search_visible','ime_hidden','hooks_navigation','stable_samples'}
   if set(row)!=flags|{'schema','source','phase','test'} or row['schema']!='hooklab.uxr04.rotation-readiness.v1' or row['source']!=source or row['phase']!=phase or row['test']!='adaptiveJourney':return None
-  if not all(type(row[k]) is bool for k in flags-{'stable_samples'}) or type(row['stable_samples']) is not int or not 0<=row['stable_samples']<2:return None
+  if not all(type(row[k]) is bool for k in flags-{'stable_samples'}) or type(row['stable_samples']) is not int or not 0<=row['stable_samples']<=2:return None
+  if row['stable_samples']>0 and not all(row[k] for k in flags-{'stable_samples'}):return None
   return row
  except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
 
@@ -209,10 +262,10 @@ def lock_matrix_rotation(cfg):
 def run_instrumentation(test,cfg,source):
  nonce=secrets.token_hex(16)
  bridge=rotation_bridge.Bridge(cfg,source,nonce,lock_matrix_rotation) if test==JOURNEY else None
- args=['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',test,'-e','uxr04_theme',cfg['theme'],'-e','uxr04_source',source,'-e','uxr04_width_px',str(cfg['width_px']),'-e','uxr04_height_px',str(cfg['height_px']),'-e','uxr04_font_scale',str(cfg['font_scale']),'-e','uxr04_rotation_nonce',nonce,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner']
+ args=['adb','-s',n.SERIAL,'shell','-T','-n','am','instrument','-w','-r','-e','class',test,'-e','uxr04_theme',cfg['theme'],'-e','uxr04_source',source,'-e','uxr04_width_px',str(cfg['width_px']),'-e','uxr04_height_px',str(cfg['height_px']),'-e','uxr04_font_scale',str(cfg['font_scale']),'-e','uxr04_rotation_nonce',nonce,n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner']
  if bridge:bridge.start()
  try:
-  result=subprocess.run(args,capture_output=True,text=True,timeout=900)
+  result=subprocess.run(args,check=False,stdin=subprocess.DEVNULL,capture_output=True,text=True,timeout=900)
  except BaseException:
   if bridge:bridge.finish(False)
   raise
@@ -229,7 +282,7 @@ def instrument(test,cfg,source,out):
  lock_matrix_rotation(cfg)
  # A checkpoint from a different invocation must never be accepted as current.
  n.clear_failure_checkpoint()
- if test in (JOURNEY,PERF):n.adb('shell','run-as',n.PKG,'rm','-f','files/uxr04-adaptive/phase.json','files/uxr04-adaptive/phase.tmp','files/uxr04-adaptive/home-targets.json','files/uxr04-adaptive/viewport-failure.json','files/uxr04-adaptive/catalog-readiness.json','files/uxr04-adaptive/navigation-touch.json','files/uxr04-adaptive/navigation-touch.tmp','files/uxr04-adaptive/rotation-request.json','files/uxr04-adaptive/rotation-request.tmp','files/uxr04-adaptive/rotation-readiness.json','files/uxr04-adaptive/help-readiness.json','files/uxr04-adaptive/import-readiness.json','files/uxr04-adaptive/import-readiness.tmp')
+ if test in (JOURNEY,PERF):n.adb('shell','run-as',n.PKG,'rm','-f','files/uxr04-adaptive/phase.json','files/uxr04-adaptive/phase.tmp','files/uxr04-adaptive/home-targets.json','files/uxr04-adaptive/target-geometry-failure.json','files/uxr04-adaptive/target-geometry-failure.tmp','files/uxr04-adaptive/viewport-failure.json','files/uxr04-adaptive/catalog-readiness.json','files/uxr04-adaptive/navigation-touch.json','files/uxr04-adaptive/navigation-touch.tmp','files/uxr04-adaptive/rotation-request.json','files/uxr04-adaptive/rotation-request.tmp','files/uxr04-adaptive/rotation-readiness.json','files/uxr04-adaptive/rotation-readiness.tmp','files/uxr04-adaptive/help-readiness.json','files/uxr04-adaptive/import-readiness.json','files/uxr04-adaptive/import-readiness.tmp','files/uxr04-adaptive/search-readiness.json','files/uxr04-adaptive/search-readiness.tmp')
  output='';rc=None;reason=None;result=None
  try:
   result=run_instrumentation(test,cfg,source)
@@ -248,13 +301,19 @@ def instrument(test,cfg,source,out):
   # A test assertion and host-bridge failure are independent observations.
   if result is not None and hasattr(result,'rotation_bridge_diagnostic'):
    failure['rotation_bridge']=result.rotation_bridge_diagnostic
+  if result is not None:
+   # Never export stderr (which may contain hierarchy data); distinguish an
+   # empty runner response from an observed diagnostic transport stream.
+   failure['runner_stderr_present']=bool(getattr(result,'stderr',None))
   if test==JOURNEY and failure['checkpoint_phase'] in ('SEARCH_ROTATE_SETTLE','SEARCH_ROTATE_RETURN_SETTLE'):
    failure['rotation_readiness']=rotation_readiness(source,failure['checkpoint_phase'])
   if test==JOURNEY and failure['checkpoint_phase']=='HOME_SCROLL':failure['home_target_geometry']=home_geometry_checkpoint(source)
+  if test==JOURNEY and (failure['checkpoint_phase'] or '').startswith('CAPTURE_'):failure['target_geometry_failure']=target_geometry_failure(source,test,failure['checkpoint_phase'])
   if failure['checkpoint_phase']=='HELP_RETURN_SETTLE':failure['help_readiness']=help_readiness(source,test,failure['checkpoint_phase'])
   if failure['checkpoint_phase']=='VIEWPORT_READY':failure['viewport_geometry']=viewport_failure(source,test)
   if failure['checkpoint_phase'] in ('OPEN_HOOKS','SEARCH_OPEN'):failure['catalog_readiness']=catalog_readiness(source,test,failure['checkpoint_phase'])
-  if failure['checkpoint_phase'] in ('OPEN_HOOKS','OPEN_DIAGNOSTICS'):failure['navigation_touch']=navigation_touch(source,test,failure['checkpoint_phase'])
+  if failure['checkpoint_phase'] in SEARCH_READINESS_PHASES:failure['search_readiness']=search_readiness(source,test,failure['checkpoint_phase'])
+  if failure['checkpoint_phase'] in ('OPEN_HOOKS','OPEN_APPS','RETURN_HOME','OPEN_SETTINGS'):failure['navigation_touch']=navigation_touch(source,test,failure['checkpoint_phase'])
   if failure['checkpoint_phase'] in ('OPEN_DIAGNOSTICS','IMPORT_OPEN','IMPORT_DISMISSED'):failure['import_readiness']=import_readiness(source,test,failure['checkpoint_phase'])
   dump(out/'failure.json',failure)
   print('ADAPTIVE_FAILURE '+json.dumps(failure,sort_keys=True),flush=True)
@@ -293,7 +352,7 @@ def live_xml():
 # Fixed resource identities for actual app controls. System dialog rows may
 # expose a text child and an actionable ancestor; deduplicate that same owner.
 CONTROL_IDS={k:n.PKG+':id/hooklab_'+v for k,v in {
- 'primary_navigation':'primary_navigation','capture_tab':'capture_tab','capture_target':'capture_target',
+ 'primary_navigation':'primary_navigation','home_diagnostics':'home_diagnostics','capture_tab':'capture_tab','capture_target':'capture_target',
  'capture_research':'capture_research','capture_module':'capture_module',
  'capture_package':'capture_package','capture_stop':'capture_stop','capture_mark':'capture_mark',
  'capture_interrupted':'capture_interrupted'}.items()}
@@ -352,7 +411,7 @@ def process_death(cfg):
  # Start a real import-only capture through the normal app UI, kill its actual
  # background process (not ActivityScenario.recreate), and restore its task.
  n.adb('shell','am','force-stop',n.PKG);launch()
- tap_control('Diagnostics',cfg,scope='primary_navigation')
+ tap_control('Open diagnostics timeline',cfg,resource='home_diagnostics',scroll=True)
  tap_control('Guided capture',cfg,resource='capture_tab',scroll=True)
  tap_control('Choose target',cfg,resource='capture_target',scroll=True)
  tap_control('Unregistered package (research only)',cfg,resource='capture_research',scroll=True)
@@ -368,7 +427,7 @@ def process_death(cfg):
  before=n.txt('shell','pidof',n.PKG);require(re.fullmatch('[1-9][0-9]*',before) is not None,'process identity ambiguous')
  n.adb('shell','input','keyevent','KEYCODE_HOME');time.sleep(2);n.adb('shell','am','kill',n.PKG)
  for _ in range(15):
-  q=subprocess.run(['adb','-s',n.SERIAL,'shell','pidof',n.PKG],capture_output=True,text=True,timeout=10)
+  q=subprocess.run(['adb','-s',n.SERIAL,'shell','pidof',n.PKG],check=False,capture_output=True,text=True,timeout=10)
   if q.returncode==1 and not q.stdout.strip():break
   time.sleep(1)
  else:raise ValueError('background process did not die')
@@ -404,7 +463,7 @@ def await_cold_process_absence():
  # transport errors fail immediately instead of being treated as absence.
  stable=0
  for _ in range(20):
-  q=subprocess.run(['adb','-s',n.SERIAL,'shell','pidof',n.PKG],capture_output=True,text=True,timeout=10)
+  q=subprocess.run(['adb','-s',n.SERIAL,'shell','pidof',n.PKG],check=False,capture_output=True,text=True,timeout=10)
   value=q.stdout.strip()
   require(not q.stderr.strip(),'cold launch process query transport failure')
   if q.returncode==1 and not value:
@@ -439,7 +498,7 @@ def apk_file(path):
 
 def shared_apks(folder,expected):
  require(folder is not None and folder.is_dir() and not folder.is_symlink(),'shared APK directory required')
- require(set(x.name for x in folder.iterdir())==set(APK_FILES.values())|{'apk-build.json'},'shared APK file roster drift')
+ require({x.name for x in folder.iterdir()}==set(APK_FILES.values())|{'apk-build.json'},'shared APK file roster drift')
  receipt=folder/'apk-build.json';require(receipt.is_file() and not receipt.is_symlink() and 0<receipt.stat().st_size<=16384,'shared APK manifest unsafe')
  data=json.loads(receipt.read_text());actual={**apk_identity(expected),'apks':{name:apk_file(folder/file) for name,file in APK_FILES.items()}}
  require(data==actual,'shared APK build identity/digest drift');return actual
@@ -461,7 +520,7 @@ def validate(out,case,expected,build=None):
  require(r['app_apk_sha256']==r['installed_apk_sha256'] and r['android_test_apk_sha256']==r['installed_test_apk_sha256'],'installed APK drift')
  require(build is not None and r.get('apk_build')==build and r['app_apk_sha256']==build['apks']['app']['sha256'] and r['android_test_apk_sha256']==build['apks']['test']['sha256'],'case shared APK identity drift')
  names={'journey.json','performance.json','launch-performance.json'}|({'process-death.json'} if case=='api36-390' else set())|{x+s for x in ROUTES for s in ('.png','.hierarchy.json')}
- require(set(p.name for p in out.iterdir())==names|{'receipt.json'} and all(p.is_file() and not p.is_symlink() for p in out.iterdir()),'case file roster drift')
+ require({p.name for p in out.iterdir()}==names|{'receipt.json'} and all(p.is_file() and not p.is_symlink() for p in out.iterdir()),'case file roster drift')
  require(r.get('files')=={x:sha(out/x) for x in sorted(names)},'case file digest drift')
  j=json.loads((out/'journey.json').read_text());require(j.get('schema')=='hooklab.uxr04.adaptive.v1' and j.get('api')==cfg['api'] and j.get('theme')==cfg['theme'] and j.get('source')==expected['source_sha'] and j.get('framework_disconnected') is True and j.get('physical_device_qualified') is False,'journey identity drift')
  require([x.get('route') for x in j.get('routes',[])]==ROUTES,'journey route roster drift')
@@ -474,7 +533,7 @@ def validate(out,case,expected,build=None):
    b=node['bounds'];require(isinstance(b,list) and len(b)==4 and all(type(x) is int for x in b) and 0<=b[0]<b[2]<=cfg['width_px'] and 0<=b[1]<b[3]<=cfg['height_px'],'invalid hierarchy node bounds')
   require(any(x['clickable'] and x['enabled'] for x in nodes),'no visible action in hierarchy')
   require(all(finite(row[k]) for k in ('width_dp','height_dp','font_scale','headings','actions','focusable','visible_actions','text_contrast_min','primary_contrast')),'invalid geometry measurements')
-  if row['route'] in ('home','hooks','diagnostics'):require(row.get('rail') is (row['width_dp']>=760),'navigation configuration mismatch')
+  if row['route'] in ('home','hooks','apps','settings'):require(row.get('rail') is (row['width_dp']>=760),'navigation configuration mismatch')
   require(row['headings']>0 and row['actions']>0 and row['focusable']>0 and row['visible_actions']>0 and 4.5<=row['text_contrast_min']<=21 and 4.5<=row['primary_contrast']<=21,'accessibility evidence incomplete')
   with Image.open(out/(row['route']+'.png')) as im:require(im.format=='PNG' and im.size==(cfg['width_px'],cfg['height_px']) and any(lo!=hi for lo,hi in im.convert('RGB').getextrema()),'blank or wrong-sized screenshot')
  perf=json.loads((out/'performance.json').read_text());require(perf.get('schema')=='hooklab.uxr04.performance.v2' and perf.get('events')==4000 and perf.get('dropped')==1 and perf.get('page_size')==30 and perf.get('budget_enforced') is False and finite(perf.get('import_ms')),'performance fixture drift')
@@ -494,7 +553,7 @@ def run(out,case,apks):
  receipt={**ident,'case':case,'configuration':cfg,'status':'IN_PROGRESS','completed_tests':[]};dump(out/'receipt.json',receipt)
  n.guard(cfg['api']);require(not any(os.environ.get(k) for k in ('HOOKLAB_SIGNING_KEYSTORE_PATH','HOOKLAB_SIGNING_STORE_PASSWORD','HOOKLAB_SIGNING_KEY_ALIAS','HOOKLAB_SIGNING_KEY_PASSWORD')),'release credentials refused')
  for pkg in (n.PKG,n.PKG+'.test'):
-  q=subprocess.run(['adb','-s',n.SERIAL,'shell','pm','path',pkg],capture_output=True,text=True,timeout=20);require(not q.stdout.strip(),'preexisting APK refused')
+  q=subprocess.run(['adb','-s',n.SERIAL,'shell','pm','path',pkg],check=False,capture_output=True,text=True,timeout=20);require(not q.stdout.strip(),'preexisting APK refused')
  build=shared_apks(apks,ident);receipt['apk_build']=build;dump(out/'receipt.json',receipt)
  app=apks/APK_FILES['app'];test=apks/APK_FILES['test']
  for p in (app,test):n.install_apk(p)
@@ -530,17 +589,21 @@ def selected_matrix(raw,allow_empty=False):
 
 def verify_partition(selected,matrix,phase,result):
  from qualification import split_adaptive_cases
- priority,remaining=split_adaptive_cases(selected)
  require(phase in ('full','priority','remaining'),'invalid adaptive matrix phase')
+ if phase=='full':
+  require(selected and len(selected)==len(set(selected)) and set(selected)<=set(CASES),'invalid standalone case roster')
+  require(matrix==selected and result=='success','invalid standalone adaptive roster or failed execution');return
+ priority,remaining=split_adaptive_cases(selected)
  if phase=='priority':require(bool(priority) and not remaining and matrix==priority,'invalid priority adaptive roster')
  elif phase=='remaining':require(matrix==remaining,'invalid remaining adaptive roster')
  else:require(matrix==selected,'invalid standalone adaptive roster')
  require(result==('success' if matrix else 'skipped'),'adaptive stage execution failed')
 
 def verify_all(root,expected,build=None,selected=None):
- cases=list(CASES) if selected is None else list(selected)
+ from phone_scope import PHONE_CASES
+ cases=list(PHONE_CASES) if selected is None else list(selected)
  require(cases and len(set(cases))==len(cases) and set(cases)<=set(CASES),'invalid selected case roster')
- require(set(p.name for p in root.iterdir())==set(cases),'missing or extra extended matrix shard')
+ require({p.name for p in root.iterdir()}==set(cases),'missing or extra extended matrix shard')
  return {case:validate(root/case,case,expected,build)['performance_summary'] for case in cases}
 def external_identity(source,tree,run_id,attempt):
  require(re.fullmatch('[0-9a-f]{40}',source or '') and re.fullmatch('[0-9a-f]{40}',tree or '') and re.fullmatch('[1-9][0-9]*',run_id or '') and re.fullmatch('[1-9][0-9]*',attempt or ''),'invalid external evidence identity')

@@ -1,21 +1,35 @@
-#!/usr/bin/env python3
 """Qualified module distribution. Never invokes Gradle or generates a publisher key.
 The read-only verifier runs before the protected signing job and again in it.
 Publication is serialized: verified module assets first, signed index last.
 """
 from __future__ import annotations
-import argparse,base64,datetime as dt,hashlib,io,json,os,re,stat,subprocess,sys,tempfile,time,urllib.error,urllib.parse,urllib.request,zipfile
+
+import argparse
+import base64
+import io
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
 from pathlib import Path
+
 import qualification as q
 import tree_reuse as tr
-from module_sources import ROOT,ROSTER,manifest,project,settings_schema
 from mod02_hosted_packs import verify_artifacts
+from module_sources import ROOT, ROSTER, manifest, project, settings_schema
 
 MAX_PACK=9*1024*1024
 MAX_JSON=65536
 SCHEMA='hooklab.distribution.index.v1'
 INDEX=re.compile(r'hooklab-index-r([1-9][0-9]{0,17})\Z')
-MINIMUM={'chatgpt':'1.2.0','wordmaster':'1.2.0','obtainx':'1.1.0'}
+MINIMUM={'chatgpt':'1.2.0','obtainx':'1.1.0'}
 
 def require(ok,reason):q.require(ok,reason)
 def digest(b):return q.sha(b)
@@ -29,7 +43,7 @@ def input_digests(root=ROOT):
     result={}
     for m in sorted(ROSTER):
         own={k:digest(v.encode()) for k,v in project(m,root).items()}
-        if m in ('chatgpt','wordmaster'):
+        if m == 'chatgpt':
             for p in sorted((root/'modules'/m/'ui').glob('*')):
                 require(p.is_file() and not p.is_symlink(),'unsafe UI source');own[str(p.relative_to(root))]=digest(p.read_bytes())
         result[m]=digest(q.canonical({'shared':common,'module':own,'manifest':manifest(m,version='0.0.0',root=root),'settings_schema':settings_schema(m),'d8':'36.0.0','android':'37.0','java_release':17,'min_api':29}))
@@ -102,14 +116,14 @@ def verified_run(api,rid,root,work,cli):
     qual=f'hooklab-qualification-{suffix}';raw=tr.archive(api,inv[qual]);qual_dir=work/'qualification';zip_members(raw,{'plan.json','receipt.json'},qual_dir)
     plan=q.strict_json((qual_dir/'plan.json').read_bytes());receipt=q.strict_json((qual_dir/'receipt.json').read_bytes())
     expected=q.plan(root,head,plan['requested_base'] or '',runinfo['event'],rid,attempt);require(expected==plan,'independent plan mismatch')
-    require(set(k for k,v in expected['gates'].items() if v['required'])==set(q.GATES)-{'functional'} and expected['adaptive_cases']==sorted(q.CASES),'full fresh qualification required')
+    require({k for k,v in expected['gates'].items() if v['required']}==set(q.GATES)-{'functional'} and expected['adaptive_cases']==sorted(q.CASES),'full fresh qualification required')
     jobs=tr.provider_jobs(expected,api.json(f'{prefix}/actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100'),rid,attempt,head)
     require(receipt==q.aggregate(expected,plan,jobs) and receipt['overall']=='PASS_TARGETED_HOSTED','qualification receipt mismatch')
     require((qual_dir/'receipt.json').stat().st_size<=MAX_JSON,'qualification exceeds signed metadata bound')
     ident={'source_sha':head,'source_tree':tree,'run_id':rid,'run_attempt':attempt}
     signed=work/'signed';personal=work/'personal';art=work/'art'
     zip_members(tr.archive(api,inv[f'hooklab-mod02-test-packs-{suffix}']),{'receipt.json','publisher-test.der'}|{m+'.hookpack' for m in ROSTER},signed)
-    personal_names={'receipt.json'}|{m+'/'+n for m in ROSTER for n in ('manifest.json','provenance.json','classes.dex')}|{m+'/'+n for m in ('wordmaster','chatgpt') for n in ('ui.dex','ui-resources.json')}
+    personal_names={'receipt.json'}|{m+'/'+n for m in ROSTER for n in ('manifest.json','provenance.json','classes.dex')}|{m+'/'+n for m in ('chatgpt',) for n in ('ui.dex','ui-resources.json')}
     zip_members(tr.archive(api,inv[f'hooklab-mod02-personal-signing-inputs-{suffix}']),personal_names,personal)
     zip_members(tr.archive(api,inv[f'hooklab-mod02-art-{suffix}']),{'mod02-art.json'},art)
     verify_artifacts(signed,personal,art/'mod02-art.json',ident,cli)
@@ -163,12 +177,14 @@ def sign_and_publish(api,ident,personal,qualification,classes,work,cli,private,p
                     if p.exists():require(p.read_bytes()==data,'prior digest collision')
                     else:p.write_bytes(data)
                 rows.append(row)
-    if not plan and previous and previous['expires_at']>now+86400*7:
+    retired={x['sha256'] for x in previous['modules'] if x['manifest']['module_id']=='wordmaster'} if previous else set()
+    revoked=sorted(set(previous['revoked'] if previous else [])|retired)
+    if not plan and previous and not retired and previous['expires_at']>now+86400*7:
         print('MODULE_RELEASE_NO_CHANGE');return
     source=ident['source_sha'];qual_data=qualification.read_bytes();qh=digest(qual_data);(inputs/(qh+'.json')).write_bytes(qual_data)
     for m,change in plan.items():
         home=work/m;home.mkdir();mf=home/'manifest.json';mf.write_bytes(q.canonical(manifest(m,change['version'])));provenance=personal/m/'provenance.json';pack=home/(m+'.hookpack');args=[]
-        if m in ('chatgpt','wordmaster'):args=['--ui-dex',personal/m/'ui.dex','--ui-resources',personal/m/'ui-resources.json']
+        if m == 'chatgpt':args=['--ui-dex',personal/m/'ui.dex','--ui-resources',personal/m/'ui-resources.json']
         run(cli,'module','pack',mf,provenance,personal/m/'classes.dex',private,pack,*args);run(cli,'module','verify',pack,public)
         run('java','-cp',f'{classes}:{ROOT/"runtime/src/main/resources"}','Mod02PackChecks',pack,public)
         sha=digest(pack.read_bytes());(inputs/(sha+'.hookpack')).write_bytes(pack.read_bytes());tag=f'hooklab-module-{m}-v{change["version"]}'
@@ -178,7 +194,7 @@ def sign_and_publish(api,ident,personal,qualification,classes,work,cli,private,p
         publish(api,r,tag,source,{pack.name,'qualification.json'})
     # Sign only after all module asset bytes have independent readback. The index
     # itself is never exposed before the same full verification succeeds.
-    payload={'schema':SCHEMA,'repository':q.REPO,'revision':revision,'issued_at':now,'expires_at':now+30*86400,'modules':sorted(rows,key=lambda x:(x['manifest']['module_id'],version_tuple(x['manifest']['version']))),'revoked':previous['revoked'] if previous else []}
+    payload={'schema':SCHEMA,'repository':q.REPO,'revision':revision,'issued_at':now,'expires_at':now+30*86400,'modules':sorted(rows,key=lambda x:(x['manifest']['module_id'],version_tuple(x['manifest']['version']))),'revoked':revoked}
     # Resume the exact draft index when an earlier publication was interrupted.
     tag=f'hooklab-index-r{revision}';existing=[r for r in releases if r['tag_name']==tag];index=work/'hooklab-index.json';body=f'Verified module index revision {revision} for {source}.'
     if existing and existing[0].get('assets'):

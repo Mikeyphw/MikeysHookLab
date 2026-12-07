@@ -4,13 +4,22 @@ Geometry comes from a real window and display screenshot. Restore the exact prio
 emulator size override even when an acquisition fails. No local Android build.
 """
 from __future__ import annotations
-import argparse,hashlib,os,re,subprocess,sys,time
+
+import argparse
+import hashlib
+import re
+import subprocess
+import sys
+import time
 from pathlib import Path
-from qualification import canonical,require,strict_json
-from uxm_admission import target_screen,viewport
-from uxm_f07 import FOLDER,REVIEW,RASTER_ARGS
+
+from phone_scope import phone_viewport
+from qualification import canonical, require, strict_json
+from uxm_admission import target_screen, viewport
+from uxm_f07 import FOLDER, RASTER_ARGS, REVIEW
 
 CASES={'dark-320':(320,720,'dark'),'dark-360':(360,800,'dark'),'dark-390':(390,844,'dark'),'light-390':(390,844,'light'),'dark-rail':(1024,844,'dark')}
+NATIVE_CASES={k:v for k,v in CASES.items() if phone_viewport(v[:2])}
 TEST='com.mikeyphw.hooklab.qa.UxmPlatformCalibrationTest#'
 BASE='files/uxm-calibration/'
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -91,7 +100,7 @@ def instrument(method,out,ident,app_hash,test_hash,case,repeat=None,restoring=Fa
         n.clear_failure_checkpoint();reason='TRANSPORT_FAILED'
         argv=['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',name]
         if rotation is not None:argv+=['-e','uxm_calibration_rotation',str(rotation)]
-        run=subprocess.run(argv+[n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=240)
+        run=subprocess.run(argv+[n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=240,check=False)
         rc=run.returncode;output=run.stdout;require(rc==0,'Full calibration transport failed '+method);reason='TEST_FAILED';n.parse_instrumentation(output,name)
     except (ValueError,OSError,subprocess.SubprocessError) as failure:
         if isinstance(failure,subprocess.TimeoutExpired):reason='TIMEOUT';output=failure.stdout or ''
@@ -134,9 +143,14 @@ def locked_state(rotation):
 
 def set_rotation(state):
     import native_smoke as n
+
     # Same WindowManager + settings lock and two stable readbacks as the passing
     # adaptive matrix. Restore free/locked state, not only a guessed portrait lock.
-    from adaptive_matrix import ROTATION_OBSERVATIONS,ROTATION_REASSERT_AT,ROTATION_POLL_SECONDS
+    from adaptive_matrix import (
+        ROTATION_OBSERVATIONS,
+        ROTATION_POLL_SECONDS,
+        ROTATION_REASSERT_AT,
+    )
     require(valid_rotation_state(state),'Invalid saved rotation state')
     def request():
         keys={'accelerometer':'accelerometer_rotation','user':'user_rotation'}
@@ -298,7 +312,7 @@ def native(out):
     n.guard();ident=n.expected_identity();out.mkdir(parents=True,exist_ok=False);app=n.digest(n.one('app/build/outputs/apk/debug/*.apk'));test=n.digest(n.one('app/build/outputs/apk/androidTest/debug/*.apk'));n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test);original=display_snapshot(out,ident,app,test);write(out/'original.json',original)
     primary=None
     try:
-        for key,(w,h,t) in CASES.items():
+        for key,(w,h,t) in NATIVE_CASES.items():
             current=configure_viewport([w,h],out,ident,app,test,key)
             spec=canonical({'width':w,'height':h,'theme':t,'screen_px':current['screen_px'],'insets_px':current['insets_px'],'rotation':current['rotation']});subprocess.run(['adb','-s',n.SERIAL,'shell','-T','run-as',n.PKG,'sh','-c',"'cat > files/uxm-calibration/full-spec.json'"],input=spec,check=True,timeout=30);require(pull('full-spec.json')==spec,'Full calibration spec changed')
             for repeat in ('first','second'):
@@ -319,17 +333,17 @@ def native_records(out,ident):
     require({p.name for p in out.iterdir()}-{'binding.json'}=={'original.json','restored.json','first','second'},'Full native evidence roster/failure drift')
     from uxm_visual import image
     original=read(out/'original.json');require(original==read(out/'restored.json') and set(original)=={'size','rotation_state','viewport'} and valid_rotation_state(original['rotation_state']),'Display restoration witness differs');witness=original['viewport'];require(witness['source']==ident['source_sha'] and natural_size(witness['screen_px'],witness['rotation'])==(original['size'][1] or original['size'][0]),'Restoration source/rotation geometry differs');records={}
-    for key,(w,h,t) in CASES.items():
+    for key,(w,h,t) in NATIVE_CASES.items():
         records[key]={}
         for repeat in ('first','second'):
-            d=out/repeat;require({x.name for x in d.iterdir()}=={k+s for k in CASES for s in ('.json','.png')},'Full native roster drift');p=d/(key+'.json');j=read(p);require(j['source']==ident['source_sha'] and j['fixture']=='neutral-full-composition-v1' and j['theme']==t and j['viewport']==[w,h] and j['hardware_accelerated'] is True and type(j.get('rotation')) is int and j['rotation']==expected_rotation([w,h]),'Full native identity/rotation drift');require(viewport(j['screen_px'],j['density'],j['insets_px'],[w,h])==j['bounds_px'],'Full calibration viewport mismatch');image(d/(key+'.png'),j['screen_px']);records[key][repeat]={'json':sha(p),'png':sha(d/(key+'.png')),'bounds_px':j['bounds_px']}
+            d=out/repeat;require({x.name for x in d.iterdir()}=={k+s for k in NATIVE_CASES for s in ('.json','.png')},'Full native roster drift');p=d/(key+'.json');j=read(p);require(j['source']==ident['source_sha'] and j['fixture']=='neutral-full-composition-v1' and j['theme']==t and j['viewport']==[w,h] and j['hardware_accelerated'] is True and type(j.get('rotation')) is int and j['rotation']==expected_rotation([w,h]),'Full native identity/rotation drift');require(viewport(j['screen_px'],j['density'],j['insets_px'],[w,h])==j['bounds_px'],'Full calibration viewport mismatch');image(d/(key+'.png'),j['screen_px']);records[key][repeat]={'json':sha(p),'png':sha(d/(key+'.png')),'bounds_px':j['bounds_px']}
     return records
 def compute(browser_path,native_path,baseline,ident):
     from PIL import Image
     from uxm_visual import image
     from visual import metrics
     bb=read(browser_path/'binding.json');br=browser_records(browser_path);require(bb=={'identity':ident,'engine':'PINNED_PLAYWRIGHT','source_sha256':sha(FOLDER/'composition.html'),'records':br,'approval':REVIEW},'Full browser source binding drift');nr=native_records(native_path,ident);nb=read(native_path/'binding.json');legacy=read(baseline/'receipt.json');require(all(legacy[k]==v for k,v in ident.items()) and nb=={'identity':ident,'apk_sha256':legacy['app_apk_sha256'],'test_apk_sha256':legacy['android_test_apk_sha256'],'records':nr,'approval':REVIEW},'Full native source binding drift');r={}
-    for k,(w,h,t) in CASES.items():
+    for k,(w,h,t) in NATIVE_CASES.items():
         a=image(browser_path/'first'/(k+'.png'),[w,h]);r[k]={}
         for repeat in ('first','second'):
             b=image(native_path/repeat/(k+'.png')).crop(tuple(nr[k][repeat]['bounds_px'])).resize((w,h),Image.Resampling.BOX);r[k][repeat]={name:metrics(a.crop(tuple(box)),b.crop(tuple(box))) for name,box in regions(w,h).items()}

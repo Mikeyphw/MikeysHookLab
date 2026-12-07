@@ -14,7 +14,13 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowActionModeOverlay">true</item>
+        <item name="actionButtonStyle">@style/Widget.HookLab.ActionButton</item>
         <item name="actionOverflowButtonStyle">@style/Widget.HookLab.Overflow</item>
+    </style>
+    <!-- AppCompat captures this minimum when each ActionMenuItemView is constructed. -->
+    <style name="Widget.HookLab.ActionButton" parent="Widget.AppCompat.ActionButton">
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
     </style>
     <style name="Widget.HookLab.Overflow" parent="Widget.AppCompat.ActionButton.Overflow">
         <item name="android:minWidth">48dp</item>

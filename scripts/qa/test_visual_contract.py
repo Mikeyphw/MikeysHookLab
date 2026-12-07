@@ -1,15 +1,36 @@
 """Static visual contract tests: no Android, Gradle or third-party deps."""
-import copy,json,tempfile,unittest,shutil
+import copy
+import json
+import shutil
+import tempfile
+import unittest
 from pathlib import Path
+
 import visual
+
 ROOT=Path(__file__).resolve().parents[2]
 class VisualContractTest(unittest.TestCase):
     def setUp(self):self.contract=visual.validate_contract(ROOT)
     def test_exact_coverage_and_no_approval(self):
         self.assertEqual(len(self.contract['cases']),24);self.assertFalse(any(c['native_approved'] for c in self.contract['cases']));self.assertEqual(len(self.contract['baseline_map']),14)
+    def test_report_fixture_uses_exact_legacy_route_metadata(self):
+        from visual_body import PALETTE, validate
+        from visual_report_checks import synthetic_geometry
+        from visual_routes import ROWS
+        for route, _, menu, _, _, disconnected in ROWS:
+            with self.subTest(route=route):
+                geometry=synthetic_geometry(route,{})
+                theme='light' if route=='light-home' else 'dark'
+                self.assertEqual(geometry['selected_menu'],menu)
+                self.assertIs(geometry['disconnected'],disconnected)
+                self.assertIs(geometry['framework_fixture'],not disconnected)
+                self.assertEqual(geometry['theme'],theme)
+                self.assertEqual(geometry['palette'],PALETTE[theme])
+                self.assertNotIn('navigation_schema',geometry)
+                self.assertEqual(validate(geometry,route),geometry['body_controls'])
     def altered(self,edit,match):
         with tempfile.TemporaryDirectory() as d:
-            r=Path(d);shutil.copytree(ROOT/'design',r/'design');p=r/'design/hooklab/02_CONTRACT/visual-contract.json';v=json.loads(p.read_text());edit(v);p.write_text(json.dumps(v))
+            r=Path(d);shutil.copytree(ROOT/'design',r/'design');p=r/'design/hooklab/02_CONTRACT/visual-contract-retirement.json';v=json.loads(p.read_text());edit(v);p.write_text(json.dumps(v))
             with self.assertRaisesRegex(ValueError,match):visual.validate_contract(r)
     def test_blanket_mask_refused(self):self.altered(lambda c:c.update(masks=[[0,0,390,844]]),'mask')
     def test_relaxed_threshold_refused(self):self.altered(lambda c:c['tolerances'].update(bounds_dp=200),'threshold')

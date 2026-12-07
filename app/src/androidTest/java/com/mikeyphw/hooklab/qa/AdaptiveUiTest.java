@@ -50,7 +50,7 @@ import static org.junit.Assert.*;
 /** Fresh offline production activities. Fixture data never claims real LSPosed execution. */
 @RunWith(AndroidJUnit4.class)
 public final class AdaptiveUiTest {
-    private static final String[] ROUTES={"home","hooks","group","hook","diagnostics","settings","scope","about","help","privacy","mcc"};
+    private static final String[] ROUTES={"home","hooks","group","apps","app-detail","hook","diagnostics","settings","scope","about","help","privacy","mcc"};
     private final android.app.Instrumentation ins=InstrumentationRegistry.getInstrumentation();
     private final HookLabApp app=(HookLabApp)ins.getTargetContext().getApplicationContext();
     private final UiDevice device=UiDevice.getInstance(ins);
@@ -95,7 +95,18 @@ public final class AdaptiveUiTest {
     private void capture(ActivityScenario<? extends androidx.appcompat.app.AppCompatActivity> scenario,String name,JSONArray records)throws Exception{
         phase("CAPTURE_"+name.toUpperCase(java.util.Locale.ROOT));
         ins.waitForIdleSync();JSONObject row=new JSONObject().put("route",name);
-        scenario.onActivity(a->{try{
+        scenario.onActivity(a->captureGeometry(a,name,row));
+        assertTrue(device.takeScreenshot(new File(folder,name+".png")));
+        device.dumpWindowHierarchy(new File(folder,name+".xml"));records.put(row);
+    }
+    private void captureWorkspace(com.mikeyphw.hooklab.packs.PackManagerActivity workspace,String name,JSONArray records)throws Exception{
+        phase("CAPTURE_"+name.toUpperCase(java.util.Locale.ROOT));
+        ins.waitForIdleSync();JSONObject row=new JSONObject().put("route",name);
+        ins.runOnMainSync(()->captureGeometry(workspace,name,row));
+        assertTrue(device.takeScreenshot(new File(folder,name+".png")));
+        device.dumpWindowHierarchy(new File(folder,name+".xml"));records.put(row);
+    }
+    private void captureGeometry(androidx.appcompat.app.AppCompatActivity a,String name,JSONObject row){try{
             View root=a.getWindow().getDecorView();List<View> views=new ArrayList<>();walk(root,views);
             float density=a.getResources().getDisplayMetrics().density;
             Rect window=new Rect();assertTrue(root.getGlobalVisibleRect(window));
@@ -109,8 +120,13 @@ public final class AdaptiveUiTest {
                     // Explicit app controls, not framework-internal dialog descendants.
                     if(v instanceof com.google.android.material.button.MaterialButton||v instanceof com.google.android.material.materialswitch.MaterialSwitch||v instanceof com.google.android.material.chip.Chip
                         ||v instanceof androidx.appcompat.view.menu.ActionMenuItemView||v instanceof android.widget.ImageButton
-                        ||v.getId()==201||v.getId()==202||v.getId()==203
+                        ||PrimaryNavigationReadiness.primary(v.getId())
                         ||(v.getTag() instanceof String&&((String)v.getTag()).startsWith("r04:action:"))){
+                        int minimum=Math.round(48*density);
+                        if(v.getMeasuredWidth()<minimum||v.getMeasuredHeight()<minimum){
+                            try{recordTargetGeometryFailure(v,minimum);}
+                            catch(Exception evidenceFailure){android.util.Log.w("HookLabAdaptiveQa","target geometry witness unavailable");}
+                        }
                         assertTrue("minimum action width",v.getMeasuredWidth()>=Math.round(48*density));
                         assertTrue("minimum action height",v.getMeasuredHeight()>=Math.round(48*density));
                         AccessibilityNodeInfo node=v.createAccessibilityNodeInfo();assertTrue("action node enabled",node.isEnabled());node.recycle();
@@ -126,14 +142,28 @@ public final class AdaptiveUiTest {
             row.put("width_dp",a.getResources().getConfiguration().screenWidthDp).put("height_dp",a.getResources().getConfiguration().screenHeightDp)
                 .put("orientation",a.getResources().getConfiguration().orientation).put("font_scale",a.getResources().getConfiguration().fontScale).put("headings",headings).put("actions",actions).put("focusable",focusable).put("visible_actions",visible);
             palette(a,row);
-            if(name.equals("home")||name.equals("hooks")||name.equals("diagnostics")){
-                NavigationBarView nav=find(root,NavigationBarView.class);assertNotNull(nav);assertTrue(nav.isShown());assertEquals(3,nav.getMenu().size());
+            if(name.equals("home")||name.equals("hooks")||name.equals("apps")||name.equals("settings")){
+                NavigationBarView nav=find(root,NavigationBarView.class);assertNotNull(nav);assertTrue(nav.isShown());assertEquals(4,nav.getMenu().size());
                 assertEquals(UiLayoutPolicy.useRail(a.getResources().getConfiguration().screenWidthDp),nav instanceof com.google.android.material.navigationrail.NavigationRailView);
                 row.put("rail",nav instanceof com.google.android.material.navigationrail.NavigationRailView);
             }
-        }catch(Exception failure){throw new AssertionError("ADAPTIVE_GEOMETRY_"+name,failure);}});
-        assertTrue(device.takeScreenshot(new File(folder,name+".png")));
-        device.dumpWindowHierarchy(new File(folder,name+".xml"));records.put(row);
+        }catch(Exception failure){throw new AssertionError("ADAPTIVE_GEOMETRY_"+name,failure);}
+    }
+    /** Source-bound witness at the assertion itself, including offscreen measured targets.
+     * Never export text, content descriptions, tags, view dumps or host state. */
+    private void recordTargetGeometryFailure(View v,int minimum)throws Exception{
+        String kind=v.getClass().getName();
+        if(!kind.matches("(?:android|androidx|com\\.android\\.internal|com\\.google\\.android\\.material|com\\.mikeyphw\\.hooklab)\\.[A-Za-z0-9_.$]{1,180}"))return;
+        Rect bounds=new Rect();boolean visible=v.getGlobalVisibleRect(bounds);
+        JSONObject record=new JSONObject().put("schema","hooklab.uxr04.target-geometry-failure.v1")
+            .put("source",InstrumentationRegistry.getArguments().getString("uxr04_source", ""))
+            .put("test",activeTest).put("phase",phase).put("id",v.getId()).put("class",kind)
+            .put("width_px",v.getMeasuredWidth()).put("height_px",v.getMeasuredHeight())
+            .put("visible_width_px",visible?bounds.width():0).put("visible_height_px",visible?bounds.height():0)
+            .put("minimum_px",minimum);
+        File tmp=new File(folder,"target-geometry-failure.tmp"),target=new File(folder,"target-geometry-failure.json");
+        Files.write(tmp.toPath(),record.toString().getBytes(StandardCharsets.UTF_8));
+        Files.move(tmp.toPath(),target.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     }
     private void homeTargetGeometry(ActivityScenario<MainActivity> scenario)throws Exception {
         // Capture only safe numeric geometry and class/resource identities, not text.
@@ -237,7 +267,7 @@ public final class AdaptiveUiTest {
                 View field=root.findViewById(R.id.hooklab_catalog_search);
                 sample[0]=root.isAttachedToWindow()&&root.hasWindowFocus();
                 sample[1]=nav!=null&&nav.getSelectedItemId()==202;
-                sample[2]=toolbar!=null&&a.getString(R.string.ui_hooks).contentEquals(toolbar.getTitle()==null?"":toolbar.getTitle());
+                sample[2]=toolbar!=null&&a.getString(R.string.uxm_modules).contentEquals(toolbar.getTitle()==null?"":toolbar.getTitle());
                 sample[3]=field instanceof android.widget.EditText&&field.isAttachedToWindow()&&field.isShown();
                 sample[4]=sample[3]&&field.isEnabled()&&field.getWidth()>0&&field.getHeight()>=Math.round(48*a.getResources().getDisplayMetrics().density);
                 if(sample[0]&&sample[1]&&sample[2]&&sample[3]&&sample[4])observed[0]=root;
@@ -255,50 +285,73 @@ public final class AdaptiveUiTest {
         fail("Hooks catalog readiness missing");
         throw new AssertionError("unreachable");
     }
-    // Do not use ActivityScenario.onActivity while the old Activity is being
-    // destroyed. Observe the actual resumed Activity and its focused window.
+    // Observe the actual resumed Activity without blocking indefinitely on
+    // Instrumentation.runOnMainSync during a configuration transition.
+    private static final String[] ROTATION_FLAGS={"single_resumed_main","window_ready","display_rotation","display_size","configuration_orientation","search_attached","search_focused","search_text_matches","search_visible","ime_hidden","hooks_navigation"};
+    private void writeRotationReadiness(boolean[] sample,int stable)throws Exception {
+        JSONObject readiness=new JSONObject().put("schema","hooklab.uxr04.rotation-readiness.v1")
+            .put("source",InstrumentationRegistry.getArguments().getString("uxr04_source", ""))
+            .put("test",activeTest).put("phase",phase).put("stable_samples",stable);
+        for(int i=0;i<ROTATION_FLAGS.length;i++)readiness.put(ROTATION_FLAGS[i],sample[i]);
+        File tmp=new File(folder,"rotation-readiness.tmp");
+        Files.write(tmp.toPath(),readiness.toString().getBytes(StandardCharsets.UTF_8));
+        Files.move(tmp.toPath(),new File(folder,"rotation-readiness.json").toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
     private void awaitRotatedSearch(int rotation,String query)throws Exception {
         android.os.Bundle args=InstrumentationRegistry.getArguments();
         int w=Integer.parseInt(args.getString("uxr04_width_px","0")),h=Integer.parseInt(args.getString("uxr04_height_px","0"));
         int expectedWidth=rotation==android.view.Surface.ROTATION_90?Math.max(w,h):Math.min(w,h);
         int expectedHeight=rotation==android.view.Surface.ROTATION_90?Math.min(w,h):Math.max(w,h);
-        final View[] previous={null};int stable=0;
-        final String[] flags={"single_resumed_main","window_ready","display_rotation","display_size","configuration_orientation","search_attached","search_focused","search_text_matches","search_visible","ime_hidden","hooks_navigation"};
-        final boolean[] sample=new boolean[flags.length];
+        View previous=null;int stable=0;
+        Handler main=new Handler(android.os.Looper.getMainLooper());
+        boolean[] last=new boolean[ROTATION_FLAGS.length];int lastStable=0;
         for(int i=0;i<50;i++){
-            final View[] observed={null};
-            ins.runOnMainSync(()->{
-                java.util.Arrays.fill(sample,false);
-                java.util.Collection<android.app.Activity> resumed=androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED);
-                if(resumed.size()!=1)return;
-                android.app.Activity a=resumed.iterator().next();if(!(a instanceof MainActivity)||a.isFinishing()||a.isDestroyed())return;
-                sample[0]=true;
-                View root=a.getWindow().getDecorView();android.view.Display display=a.getWindowManager().getDefaultDisplay();android.graphics.Point size=new android.graphics.Point();display.getRealSize(size);
-                android.widget.EditText field=root.findViewById(R.id.hooklab_catalog_search);NavigationBarView nav=root.findViewById(R.id.hooklab_primary_navigation);
-                androidx.core.view.WindowInsetsCompat insets=androidx.core.view.ViewCompat.getRootWindowInsets(root);Rect bounds=new Rect();
-                sample[1]=root.isAttachedToWindow()&&root.hasWindowFocus();sample[2]=display.getRotation()==rotation;sample[3]=size.x==expectedWidth&&size.y==expectedHeight;
-                sample[4]=a.getResources().getConfiguration().orientation==(rotation==android.view.Surface.ROTATION_90?2:1);
-                sample[5]=field!=null&&field.isAttachedToWindow()&&field.isShown();sample[6]=field!=null&&field.hasFocus();sample[7]=field!=null&&query.contentEquals(field.getText());
-                sample[8]=field!=null&&field.getGlobalVisibleRect(bounds)&&bounds.height()>=Math.round(48*a.getResources().getDisplayMetrics().density);
-                sample[9]=insets!=null&&!insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime());sample[10]=nav!=null&&nav.getSelectedItemId()==202&&nav.isShown();
-                for(boolean ready:sample)if(!ready)return;
-                observed[0]=root;
-            });
-            if(observed[0]!=null&&observed[0]==previous[0]){if(++stable>=2)return;}else stable=0;
-            previous[0]=observed[0];SystemClock.sleep(200);
+            final View[] observed={null};final boolean[] sample=new boolean[ROTATION_FLAGS.length];
+            CountDownLatch complete=new CountDownLatch(1);AtomicReference<Throwable> error=new AtomicReference<>();
+            Runnable observation=()->{
+                try{
+                    java.util.Collection<android.app.Activity> resumed=androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED);
+                    if(resumed.size()!=1)return;
+                    android.app.Activity a=resumed.iterator().next();if(!(a instanceof MainActivity)||a.isFinishing()||a.isDestroyed())return;
+                    sample[0]=true;
+                    View root=a.getWindow().getDecorView();android.view.Display display=root.getDisplay();
+                    if(display==null)return;
+                    android.graphics.Point size=new android.graphics.Point();display.getRealSize(size);
+                    android.widget.EditText field=root.findViewById(R.id.hooklab_catalog_search);NavigationBarView nav=root.findViewById(R.id.hooklab_primary_navigation);
+                    androidx.core.view.WindowInsetsCompat insets=androidx.core.view.ViewCompat.getRootWindowInsets(root);Rect bounds=new Rect();
+                    sample[1]=root.isAttachedToWindow()&&root.hasWindowFocus();sample[2]=display.getRotation()==rotation;sample[3]=size.x==expectedWidth&&size.y==expectedHeight;
+                    sample[4]=a.getResources().getConfiguration().orientation==(rotation==android.view.Surface.ROTATION_90?2:1);
+                    sample[5]=field!=null&&field.isAttachedToWindow()&&field.isShown();sample[6]=field!=null&&field.hasFocus();sample[7]=field!=null&&query.contentEquals(field.getText());
+                    sample[8]=field!=null&&field.getGlobalVisibleRect(bounds)&&bounds.height()>=Math.round(48*a.getResources().getDisplayMetrics().density);
+                    sample[9]=insets!=null&&!insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime());sample[10]=nav!=null&&nav.getSelectedItemId()==202&&nav.isShown();
+                    for(boolean ready:sample)if(!ready)return;
+                    observed[0]=root;
+                }catch(RuntimeException|AssertionError|LinkageError failure){error.set(failure);}
+                finally{complete.countDown();}
+            };
+            assertTrue("rotation observation could not be scheduled",main.post(observation));
+            if(!complete.await(5,TimeUnit.SECONDS)){
+                main.removeCallbacks(observation);
+                // A queued or stalled main-thread observation cannot prove readiness.
+                throw new AssertionError("rotation main-thread observation timed out");
+            }
+            if(error.get()!=null)throw new AssertionError("rotation observation failed",error.get());
+            if(observed[0]!=null&&observed[0]==previous){++stable;}else stable=0;
+            // Persist changed, source-bound booleans before the next observation;
+            // process loss must not erase the last actual observation.
+            if(stable!=lastStable||!java.util.Arrays.equals(last,sample)){
+                writeRotationReadiness(sample,stable);last=sample;lastStable=stable;
+            }
+            if(stable>=2)return;
+            previous=observed[0];SystemClock.sleep(200);
         }
-        // Export only fixed booleans and a bounded count, never query or view content.
-        JSONObject readiness=new JSONObject().put("schema","hooklab.uxr04.rotation-readiness.v1")
-            .put("source",args.getString("uxr04_source", "")).put("test",activeTest).put("phase",phase).put("stable_samples",stable);
-        for(int i=0;i<flags.length;i++)readiness.put(flags[i],sample[i]);
-        Files.write(new File(folder,"rotation-readiness.json").toPath(),readiness.toString().getBytes(StandardCharsets.UTF_8));
+        writeRotationReadiness(last,stable);
         fail("rotated Activity, real display, search focus, text or IME not stably observed");
     }
     private int rotationSequence;
-    private void requestSearchRotation(int rotation)throws Exception {
-        // Do not mutate the runner's own UiAutomation connection while an
-        // Activity is destroyed/recreated. Request the hosted shell mutation,
-        // then independently observe the real resumed Activity below.
+    private void requestSearchRotation(int rotation,String settlePhase)throws Exception {
+        // Publish the phase and initial witness before the shell can act on the
+        // request. The hosted shell alone mutates the actual display.
         String source=InstrumentationRegistry.getArguments().getString("uxr04_source","");
         String nonce=InstrumentationRegistry.getArguments().getString("uxr04_rotation_nonce","");
         assertTrue(source.matches("[0-9a-f]{40}")&&nonce.matches("[0-9a-f]{32}")&&rotationSequence<2);
@@ -307,6 +360,7 @@ public final class AdaptiveUiTest {
             .put("nonce",nonce).put("sequence",++rotationSequence).put("rotation",rotation).put("pid",android.os.Process.myPid());
         File tmp=new File(folder,"rotation-request.tmp"),target=new File(folder,"rotation-request.json");
         Files.write(tmp.toPath(),request.toString().getBytes(StandardCharsets.UTF_8));
+        phase(settlePhase);writeRotationReadiness(new boolean[ROTATION_FLAGS.length],0);
         Files.move(tmp.toPath(),target.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     }
     private View awaitFocusedActivityRoot(ActivityScenario<MainActivity> scenario){
@@ -328,7 +382,7 @@ public final class AdaptiveUiTest {
                 View root=a.getWindow().getDecorView();NavigationBarView nav=root.findViewById(R.id.hooklab_primary_navigation);
                 MaterialToolbar toolbar=find(root,MaterialToolbar.class);View action=root.findViewById(R.id.hooklab_diagnostics_import);
                 sample[0]=root.isAttachedToWindow()&&root.hasWindowFocus();
-                sample[1]=nav!=null&&nav.getSelectedItemId()==203;
+                sample[1]=nav!=null&&!nav.isShown();
                 sample[2]=toolbar!=null&&a.getString(R.string.diagnostics).contentEquals(toolbar.getTitle()==null?"":toolbar.getTitle());
                 sample[3]=action instanceof com.google.android.material.button.MaterialButton&&action.isAttachedToWindow()&&action.isShown();
                 int min=Math.round(48*a.getResources().getDisplayMetrics().density);
@@ -352,6 +406,24 @@ public final class AdaptiveUiTest {
         File temp=new File(folder,"import-readiness.tmp");
         Files.write(temp.toPath(),evidence.toString().getBytes(StandardCharsets.UTF_8));
         Files.move(temp.toPath(),new File(folder,"import-readiness.json").toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
+    private View awaitMccRoot(){
+        View previous=null;int stable=0;
+        for(int i=0;i<50;i++){
+            ins.waitForIdleSync();final View[] observed={null};
+            ins.runOnMainSync(()->{
+                java.util.Collection<android.app.Activity> resumed=androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED);
+                if(resumed.size()!=1)return;
+                android.app.Activity a=resumed.iterator().next();
+                if(!(a instanceof com.mikeyphw.hooklab.mcc.MccControlActivity)||a.isFinishing()||a.isDestroyed())return;
+                View root=a.getWindow().getDecorView(),action=root.findViewById(R.id.hooklab_mcc_write);
+                int min=Math.round(48*a.getResources().getDisplayMetrics().density);
+                if(root.isAttachedToWindow()&&root.hasWindowFocus()&&action!=null&&action.isShown()&&action.isEnabled()&&action.isClickable()&&action.getWidth()>=min&&action.getHeight()>=min)observed[0]=root;
+            });
+            if(observed[0]!=null&&observed[0]==previous){if(++stable>=2)return observed[0];}else stable=0;
+            previous=observed[0];SystemClock.sleep(200);
+        }
+        throw new AssertionError("MCC write action not stably ready");
     }
     private View awaitHelpReturn(ActivityScenario<MainActivity> scenario)throws Exception {
         final String[] flags={"window_focused","help_title","mcc_action_attached","mcc_action_ready"};
@@ -381,33 +453,63 @@ public final class AdaptiveUiTest {
     }
     private void awaitSearch(ActivityScenario<MainActivity> scenario,boolean imeExpected,String query)throws Exception {
         // Insets and focus are asynchronous across real keyboard transitions.
-        // Wait for all observable conditions, never manufacture focus in the test.
+        // Keep every original condition; capture only booleans and bounded geometry.
+        final String[] flags={"search_present","insets_present","navigation_present","search_focused",
+            "search_text_matches","search_visible","ime_matches","navigation_matches"};
+        final boolean[] sample=new boolean[flags.length];
+        final int[] geometry=new int[4];
         for(int i=0;i<50;i++){
             ins.waitForIdleSync();final boolean[] observed={false};
             scenario.onActivity(a->{
                 View root=a.getWindow().getDecorView();android.widget.EditText search=root.findViewById(R.id.hooklab_catalog_search);
                 androidx.core.view.WindowInsetsCompat w=androidx.core.view.ViewCompat.getRootWindowInsets(root);
                 NavigationBarView nav=find(root,NavigationBarView.class);
-                if(search==null||w==null||nav==null)return;
-                boolean rail=nav instanceof com.google.android.material.navigationrail.NavigationRailView;
-                Rect bounds=new Rect();boolean visible=search.getGlobalVisibleRect(bounds)&&bounds.height()>=Math.round(48*a.getResources().getDisplayMetrics().density);
-                observed[0]=search.hasFocus()&&query.contentEquals(search.getText())&&visible
-                    &&w.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==imeExpected
-                    &&nav.isShown()==(rail||!imeExpected);
+                java.util.Arrays.fill(sample,false);java.util.Arrays.fill(geometry,0);
+                sample[0]=search!=null;sample[1]=w!=null;sample[2]=nav!=null;
+                int minimum=Math.round(48*a.getResources().getDisplayMetrics().density);
+                geometry[0]=minimum;
+                if(search!=null){
+                    Rect bounds=new Rect();boolean visible=search.getGlobalVisibleRect(bounds);
+                    geometry[1]=search.getHeight();geometry[2]=visible?bounds.height():0;
+                    sample[3]=search.hasFocus();sample[4]=query.contentEquals(search.getText());
+                    sample[5]=visible&&bounds.height()>=minimum;
+                }
+                if(w!=null){geometry[3]=w.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime()).bottom;
+                    sample[6]=w.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())==imeExpected;}
+                if(nav!=null){boolean rail=nav instanceof com.google.android.material.navigationrail.NavigationRailView;
+                    sample[7]=nav.isShown()==(rail||!imeExpected);}
+                observed[0]=true;for(boolean ready:sample)observed[0]&=ready;
             });
             if(observed[0])return;SystemClock.sleep(200);
         }
+        JSONObject evidence=new JSONObject().put("schema","hooklab.uxr04.search-readiness.v1")
+            .put("source",InstrumentationRegistry.getArguments().getString("uxr04_source",""))
+            .put("test",activeTest).put("phase",phase).put("ime_expected",imeExpected)
+            .put("minimum_px",geometry[0]).put("search_height_px",geometry[1])
+            .put("visible_height_px",geometry[2]).put("ime_bottom_px",geometry[3]);
+        for(int i=0;i<flags.length;i++)evidence.put(flags[i],sample[i]);
+        File tmp=new File(folder,"search-readiness.tmp"),target=new File(folder,"search-readiness.json");
+        Files.write(tmp.toPath(),evidence.toString().getBytes(StandardCharsets.UTF_8));
+        Files.move(tmp.toPath(),target.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         fail("actual search focus, text, keyboard or navigation state not observed");
     }
     private void checkCatalogHitTargets(ActivityScenario<MainActivity> s){
-        onView(withTagValue(org.hamcrest.Matchers.is((Object)"r02:open:group.obtainx"))).perform(scrollTo());
-        s.onActivity(a->{View root=a.getWindow().getDecorView(),open=root.findViewWithTag("r02:open:group.obtainx"),expand=root.findViewWithTag("r02:expand:group.obtainx");
-            assertNotNull(open);assertNotNull(expand);Rect o=new Rect(),e=new Rect();assertTrue(open.getGlobalVisibleRect(o));assertTrue(expand.getGlobalVisibleRect(e));
-            int min=Math.round(48*a.getResources().getDisplayMetrics().density);assertTrue(o.width()>=min&&open.getMeasuredHeight()>=min&&e.width()>=min&&e.height()>=min);assertFalse(Rect.intersects(o,e));assertTrue(open.isFocusable()&&expand.isFocusable());
+        onView(withTagValue(org.hamcrest.Matchers.is((Object)"r02:open:obtainx"))).perform(scrollTo());
+        s.onActivity(a->{View root=a.getWindow().getDecorView(),open=root.findViewWithTag("r02:open:obtainx");
+            assertNotNull(open);assertNull(root.findViewWithTag("r02:expand:group.obtainx"));Rect bounds=new Rect();assertTrue(open.getGlobalVisibleRect(bounds));
+            int min=Math.round(48*a.getResources().getDisplayMetrics().density);assertTrue(bounds.width()>=min&&open.getMeasuredHeight()>=min&&open.isFocusable()&&open.isClickable());
         });
-        onView(withTagValue(org.hamcrest.Matchers.is((Object)"r02:expand:group.obtainx"))).perform(click());
-        onView(withTagValue(org.hamcrest.Matchers.is((Object)"r02:open:group.obtainx"))).check(matches(isDisplayed()));
-        onView(withTagValue(org.hamcrest.Matchers.is((Object)"r02:expand:group.obtainx"))).perform(click());
+    }
+    private com.mikeyphw.hooklab.packs.PackManagerActivity awaitWorkspace(String module)throws Exception{
+        for(int attempt=0;attempt<50;attempt++){
+            final com.mikeyphw.hooklab.packs.PackManagerActivity[] found={null};
+            ins.runOnMainSync(()->{for(android.app.Activity a:androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)){
+                if(a instanceof com.mikeyphw.hooklab.packs.PackManagerActivity&&a.getWindow().getDecorView().hasWindowFocus()&&module.equals(a.getIntent().getStringExtra("module_id")))found[0]=(com.mikeyphw.hooklab.packs.PackManagerActivity)a;
+            }});
+            if(found[0]!=null){onView(withText(app.getString(R.string.mod03_configure)+" · "+app.getString(R.string.mod03_selected))).perform(scrollTo()).check(matches(isDisplayed()));return found[0];}
+            SystemClock.sleep(200);
+        }
+        throw new AssertionError("real module workspace not resumed: "+module);
     }
     @Test public void adaptiveJourney()throws Exception{
         activeTest="adaptiveJourney";
@@ -465,16 +567,19 @@ public final class AdaptiveUiTest {
             phase("SEARCH_ROTATE");final int[] rotation={0};s.onActivity(a->rotation[0]=a.getWindowManager().getDefaultDisplay().getRotation());
             assertTrue(rotation[0]==android.view.Surface.ROTATION_0||rotation[0]==android.view.Surface.ROTATION_90);
             int opposite=rotation[0]==android.view.Surface.ROTATION_0?android.view.Surface.ROTATION_90:android.view.Surface.ROTATION_0;
-            phase("SEARCH_ROTATE_REQUEST");requestSearchRotation(opposite);
-            phase("SEARCH_ROTATE_SETTLE");awaitRotatedSearch(opposite,"Neo");
-            phase("SEARCH_ROTATE_RETURN");requestSearchRotation(rotation[0]);
-            phase("SEARCH_ROTATE_RETURN_SETTLE");awaitRotatedSearch(rotation[0],"Neo");
+            phase("SEARCH_ROTATE_REQUEST");requestSearchRotation(opposite,"SEARCH_ROTATE_SETTLE");
+            awaitRotatedSearch(opposite,"Neo");
+            phase("SEARCH_ROTATE_RETURN");requestSearchRotation(rotation[0],"SEARCH_ROTATE_RETURN_SETTLE");
+            awaitRotatedSearch(rotation[0],"Neo");
             phase("SEARCH_CLEAR");onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(""),closeSoftKeyboard());awaitSearch(s,false,"");
             phase("CATALOG_HIT_TARGETS");checkCatalogHitTargets(s);
-            phase("OPEN_GROUP");onView(withTagValue(org.hamcrest.Matchers.is((Object)"r02:open:group.obtainx"))).perform(scrollTo(),click());capture(s,"group",records);
+            phase("OPEN_GROUP");onView(withTagValue(org.hamcrest.Matchers.is((Object)"r02:open:obtainx"))).perform(scrollTo(),click());captureWorkspace(awaitWorkspace("obtainx"),"group",records);back();awaitCatalogRoot(s);
+            phase("OPEN_APPS");tapPrimaryNavigation(s,204);onView(withId(R.id.hooklab_catalog_search)).check(matches(isDisplayed()));capture(s,"apps",records);
+            phase("OPEN_APP");onView(withTagValue(org.hamcrest.Matchers.is((Object)"r02:open:com.machiav3lli.fdroid"))).perform(scrollTo(),click());capture(s,"app-detail",records);
             phase("OPEN_HOOK");String hook=com.mikeyphw.hooklab.core.TweakCatalog.entries().stream().filter(e->"neostore.obtainx.manual".equals(e.spec.id)).findFirst().orElseThrow(IllegalStateException::new).title;
             onView(withText(hook)).perform(scrollTo(),click());capture(s,"hook",records);back();back();
-            phase("OPEN_DIAGNOSTICS");tapPrimaryNavigation(s,203);
+            phase("RETURN_HOME");tapPrimaryNavigation(s,201);
+            phase("OPEN_DIAGNOSTICS");onView(withTagValue(org.hamcrest.Matchers.is((Object)("r04:action:"+R.string.ui06_open_diagnostics)))).perform(scrollTo(),click());
             awaitDiagnosticsImportRoot(s);capture(s,"diagnostics",records);
             phase("IMPORT_OPEN");View diagnosticsRoot=awaitDiagnosticsImportRoot(s);
             onView(org.hamcrest.Matchers.allOf(withId(R.id.hooklab_diagnostics_import),withText(R.string.dx01_import),isEnabled(),isClickable()))
@@ -484,7 +589,7 @@ public final class AdaptiveUiTest {
             phase("IMPORT_DISMISSED");View returnedDiagnosticsRoot=awaitDiagnosticsImportRoot(s);
             onView(org.hamcrest.Matchers.allOf(withId(R.id.hooklab_diagnostics_import),withText(R.string.dx01_import)))
                 .inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(returnedDiagnosticsRoot))).perform(scrollTo()).check(matches(isDisplayed()));assertEquals(0,app.diagnostics().size());
-            phase("OPEN_SETTINGS");onView(withId(100)).perform(click());capture(s,"settings",records);
+            phase("OPEN_SETTINGS");back();tapPrimaryNavigation(s,205);capture(s,"settings",records);
             if(Build.VERSION.SDK_INT==29)onView(withText(R.string.r04_dynamic_unavailable)).perform(scrollTo()).check(matches(isDisplayed()));
             phase("THEME_CANCEL");tap(R.string.r03_theme);onView(withText(android.R.string.cancel)).perform(click());
             phase("SETTINGS_KEYBOARD_FOCUS");device.pressDPadDown();s.onActivity(a->{View target=a.getWindow().getDecorView().findViewWithTag("r04:action:"+R.string.r03_theme);assertNotNull(target);assertTrue(target.requestFocus());});
@@ -498,8 +603,27 @@ public final class AdaptiveUiTest {
             phase("MCC_CANCEL");onView(org.hamcrest.Matchers.allOf(withTagValue(org.hamcrest.Matchers.is((Object)("r04:action:"+R.string.ui07_help_mcc_title))),hasDescendant(withText(R.string.ui07_help_mcc_title)),isEnabled(),isClickable()))
                 .inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(helpRoot))).perform(scrollTo(),click());
             // Separate activity; do not inspect storage or request root in emulator.
-            onView(withText(R.string.ui07_mcc_write)).perform(scrollTo(),click());onView(withText(android.R.string.cancel)).perform(click());
-            onView(withText(R.string.ui07_mcc_idle)).perform(scrollTo()).check(matches(isDisplayed()));back();
+            phase("MCC_WRITE_READY");View mccRoot=awaitMccRoot();
+            phase("MCC_WRITE_OPEN");onView(org.hamcrest.Matchers.allOf(withId(R.id.hooklab_mcc_write),withText(R.string.ui07_mcc_write),isEnabled(),isClickable()))
+                .inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(mccRoot))).perform(scrollTo(),click());
+            phase("MCC_REVIEW_READY");onView(withText(R.string.ui07_mcc_confirm_title)).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).check(matches(isDisplayed()));
+            phase("MCC_REVIEW_CANCEL");
+            // Both reviewed actions must be reachable, not merely present in the dialog.
+            for(int button:new int[]{android.R.id.button2,android.R.id.button1}){
+                onView(org.hamcrest.Matchers.allOf(withId(button),isEnabled(),isClickable()))
+                    .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).check((view,error)->{
+                        if(error!=null)throw error;
+                        Rect bounds=new Rect();int min=Math.round(48*view.getResources().getDisplayMetrics().density);
+                        assertTrue("review action attached and focused",view.isAttachedToWindow()&&view.hasWindowFocus());
+                        assertTrue("review action shown",view.isShown()&&view.getGlobalVisibleRect(bounds));
+                        assertTrue("review action touch geometry",bounds.width()>=min&&bounds.height()>=min);
+                        assertEquals("review action not clipped",view.getHeight(),bounds.height());
+                    });
+            }
+            onView(org.hamcrest.Matchers.allOf(withId(android.R.id.button2),withText(android.R.string.cancel),isEnabled(),isClickable()))
+                .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(click());
+            phase("MCC_REVIEW_DISMISSED");View returnedMccRoot=awaitMccRoot();
+            onView(withText(R.string.ui07_mcc_idle)).inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(returnedMccRoot))).perform(scrollTo()).check(matches(isDisplayed()));back();
             assertNull(app.currentService());assertEquals(0,app.diagnostics().size());
             // MCC activity is launched independently solely for its measured hierarchy.
             try(ActivityScenario<com.mikeyphw.hooklab.mcc.MccControlActivity> m=ActivityScenario.launch(com.mikeyphw.hooklab.mcc.MccControlActivity.class)){capture(m,"mcc",records);}
@@ -575,7 +699,7 @@ public final class AdaptiveUiTest {
         JSONArray durations=new JSONArray(),memory=new JSONArray();JSONObject nativeFrames;
         phase("PERF_LAUNCH");prepareMatrixOrientation();try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
             phase("VIEWPORT_READY");awaitInitialViewport(s);
-            onView(withId(203)).perform(click());
+            onView(withTagValue(org.hamcrest.Matchers.is((Object)("r04:action:"+R.string.ui06_open_diagnostics)))).perform(scrollTo(),click());
             phase("PERF_PAGE");for(int page=1;page<=5;page++){
                 onView(withText(app.getString(R.string.r01_page,page,134))).perform(scrollTo()).check(matches(isDisplayed()));
                 s.onActivity(a->{List<View> views=new ArrayList<>();walk(a.getWindow().getDecorView(),views);int count=0;

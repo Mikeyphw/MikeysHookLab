@@ -1,0 +1,13 @@
+<resources>
+    <string name="uxm02_enable_named">Enable %1$s</string>
+    <string name="uxm02_preference_on">Enabled preference</string>
+    <string name="uxm02_preference_off">Disabled preference</string>
+    <string name="uxm02_preference_unknown">Hook preference unknown</string>
+    <string name="uxm02_technical">Technical information</string>
+    <string name="uxm02_runtime_evidence">Runtime evidence</string>
+    <string name="uxm02_execution_unknown">Runtime execution not confirmed</string>
+    <string name="uxm02_published">Selected generation verified published at last refresh</string>
+    <string name="uxm02_publication_unknown">Selected generation not verified published</string>
+    <string name="uxm02_write_unconfirmed">Preference change not confirmed</string>
+    <string name="uxm02_no_configuration">This module exposes independent hook preferences.</string>
+</resources>

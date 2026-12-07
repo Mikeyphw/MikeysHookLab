@@ -1,15 +1,25 @@
 """Synthetic verifier regression tests. These are not emulator receipts."""
-import json,tempfile,unittest
+import json
+import sys
+import tempfile
+import unittest
 from pathlib import Path
+
+# Support both direct QA discovery and the native forward whole-module route.
+qa_path=str(Path(__file__).resolve().parent)
+if qa_path not in sys.path:sys.path.insert(0,qa_path)
 import adaptive_matrix as a
+
 
 class AdaptiveMatrixTests(unittest.TestCase):
  def test_matrix_covers_required_configurations_and_ci_paths(self):
   cases=list(a.CASES.values());self.assertEqual({x[0] for x in cases},{29,36});self.assertTrue({320,360,390,393,600,840}<={x[1] for x in cases});self.assertEqual({x[3] for x in cases},{1.,1.6,2.});self.assertEqual({x[4] for x in cases},{'dark','light','system','amoled','dynamic'});self.assertTrue(any(x[1]>x[2] for x in cases))
-  from qualification import CASES as selected_cases
   import re
+
+  from qualification import CASES as selected_cases
   root=Path(__file__).resolve().parents[2];workflow=(root/'.github/workflows/hooklab-ui-extended.yml').read_text();self.assertIn('needs: [build, adaptive]',workflow);self.assertIn('needs: build',workflow);self.assertEqual(workflow.count(':app:assembleDebugAndroidTest'),1);self.assertIn('publish-apks',workflow);self.assertIn('if: always()',workflow)
-  matrix=json.loads(re.search(r"fromJSON\(inputs.matrix_cases \|\| inputs.cases \|\| '([^']+)'\)",workflow).group(1));self.assertEqual(matrix,[{'case':k,'api':v[0]} for k,v in a.CASES.items()]);self.assertEqual(selected_cases,{k:v[0] for k,v in a.CASES.items()})
+  from phone_scope import ALL_CASES, PHONE_CASES
+  matrix=next(line for line in workflow.splitlines() if 'fromJSON(inputs.matrix_cases' in line);arrays=[json.loads(raw) for raw in re.findall(r"'(\[\{.*?\}\])'",matrix)];self.assertEqual([{r['case']:r['api'] for r in rows} for rows in arrays],[ALL_CASES,PHONE_CASES]);self.assertEqual(selected_cases,PHONE_CASES)
   self.assertIn('workflow_call:',(root/'.github/workflows/hooklab-ci24.yml').read_text())
   coordinator=(root/'.github/workflows/android.yml').read_text();self.assertIn('needs.impact.outputs.ci24',coordinator);self.assertIn('uses: ./.github/workflows/hooklab-ci24.yml',coordinator);self.assertIn('--selected-json',workflow)
  @staticmethod
@@ -55,15 +65,14 @@ class AdaptiveMatrixTests(unittest.TestCase):
    self.assertIsNone(a.checkpoint_phase('a'*40,a.PERF))
    row['phase']='untrusted diagnostic content';self.assertIsNone(a.checkpoint_phase('a'*40,a.JOURNEY))
  def test_cold_launch_is_distinct_from_native_frame_workload(self):
-  from unittest.mock import patch
   from types import SimpleNamespace
+  from unittest.mock import patch
   with patch.object(a.n,'adb') as adb,patch.object(a.n,'txt',side_effect=['101','102','103','104','105']),patch.object(a,'launch',side_effect=['Status: ok\nTotalTime: '+str(x) for x in [100,200,300,400,500]]),patch.object(a.time,'sleep'),patch.object(a.subprocess,'run',return_value=SimpleNamespace(returncode=1,stdout='',stderr='')) as query:
    r=a.launch_performance({'native_frames':self.frames()});self.assertEqual(r['cold_launch_pids'],[101,102,103,104,105]);self.assertEqual(r['cold_launch_p95_ms'],500);self.assertEqual(r['frame_p95_ms'],19.);self.assertEqual(adb.call_count,5);self.assertEqual(query.call_count,10)
-  with patch.object(a.n,'adb'),patch.object(a.time,'sleep'),patch.object(a.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout='101',stderr='')):
-   with self.assertRaisesRegex(ValueError,'preexisting process'):a.launch_performance({'native_frames':self.frames()})
+  with patch.object(a.n,'adb'),patch.object(a.time,'sleep'),patch.object(a.subprocess,'run',return_value=SimpleNamespace(returncode=0,stdout='101',stderr='')),self.assertRaisesRegex(ValueError,'preexisting process'):a.launch_performance({'native_frames':self.frames()})
  def test_cold_launch_waits_for_two_clean_absence_samples_without_replay(self):
-  from unittest.mock import patch
   from types import SimpleNamespace
+  from unittest.mock import patch
   absent=SimpleNamespace(returncode=1,stdout='',stderr='');present=SimpleNamespace(returncode=0,stdout='101 102',stderr='')
   with patch.object(a.time,'sleep'),patch.object(a.subprocess,'run',side_effect=[present,absent,present,absent,absent]) as query,patch.object(a.n,'adb') as adb:
    a.await_cold_process_absence();self.assertEqual(query.call_count,5);adb.assert_not_called()
@@ -75,8 +84,8 @@ class AdaptiveMatrixTests(unittest.TestCase):
    with self.assertRaisesRegex(ValueError,'preexisting process'):a.launch_performance({'native_frames':self.frames()})
    launch.assert_not_called();self.assertEqual(adb.call_count,1)
  def test_matrix_rotation_is_reasserted_at_every_instrumentation_boundary(self):
-  from unittest.mock import patch
   from types import SimpleNamespace
+  from unittest.mock import patch
   cfg=a.config('api36-landscape')
   with patch.object(a.time,'sleep'),patch.object(a.n,'adb') as adb,patch.object(a.n,'txt',side_effect=lambda *args: 'lock 1' if args[:2]==('shell','wm') else '0' if args[-1]=='accelerometer_rotation' else '1'),patch.object(a.n,'clear_failure_checkpoint'),patch.object(a.n,'parse_instrumentation'),patch.object(a,'run_instrumentation',return_value=SimpleNamespace(returncode=0,stdout='')):
    for method in (a.JOURNEY,a.PERF):a.instrument(method,cfg,'a'*40,Path('.'))
@@ -87,8 +96,7 @@ class AdaptiveMatrixTests(unittest.TestCase):
    child.assert_not_called()
   with patch.object(a.time,'sleep'),patch.object(a.n,'adb') as adb,patch.object(a.n,'txt',return_value='0') as read:
    a.lock_matrix_rotation(a.config('api29-compact'));self.assertEqual([x.args for x in adb.call_args_list],[('shell','settings','put','system','accelerometer_rotation','0'),('shell','settings','put','system','user_rotation','0')]);self.assertEqual(read.call_count,4)
-  with patch.object(a.time,'sleep'),patch.object(a.n,'adb'),patch.object(a.n,'txt',return_value='1'):
-   with self.assertRaisesRegex(ValueError,'rotation lock/settings'):a.lock_matrix_rotation(a.config('api29-compact'))
+  with patch.object(a.time,'sleep'),patch.object(a.n,'adb'),patch.object(a.n,'txt',return_value='1'),self.assertRaisesRegex(ValueError,'rotation lock/settings'):a.lock_matrix_rotation(a.config('api29-compact'))
  def test_rotation_settles_without_instrumentation_replay(self):
   from unittest.mock import patch
   cfg=a.config('api36-tablet-landscape');polls=[]
@@ -118,18 +126,18 @@ class AdaptiveMatrixTests(unittest.TestCase):
  def test_search_real_route_window_binding(self):
   root=Path(__file__).resolve().parents[2];source=(root/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/AdaptiveUiTest.java').read_text()
   helper=source.split('private View awaitCatalogRoot(',1)[1].split('private void awaitRotatedSearch(',1)[0]
-  for check in ('root.hasWindowFocus()','nav.getSelectedItemId()==202','R.string.ui_hooks','field.isAttachedToWindow()','field.getHeight()','i<50'):
+  for check in ('root.hasWindowFocus()','nav.getSelectedItemId()==202','R.string.uxm_modules','field.isAttachedToWindow()','field.getHeight()','i<50'):
    self.assertIn(check,helper)
   for prohibited in ('.perform(','.requestFocus(','.setText(','.setSelectedItemId(','.setRotation('):self.assertNotIn(prohibited,helper)
   navigation=source.split('private View awaitPrimaryNavTarget(',1)[1].split('private View awaitCatalogRoot(',1)[0]
   for check in ('root.hasWindowFocus()','item.isAttachedToWindow()','item.isClickable()','bounds.equals(previousBounds)','++stable>=2','i<50','RootMatchers.withDecorView','new PrimaryNavigationTap','a.getWindow().getDecorView()==root'):self.assertIn(check,navigation)
   for prohibited in ('.performClick(','.setSelectedItemId(','.requestFocus('):self.assertNotIn(prohibited,navigation)
   tap=(root/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/PrimaryNavigationTap.java').read_text()
-  for marker in ('readiness.observe(sample(nav,minimum),minimum)','nav.findViewById(destination)','item.getRootView()!=root','item.getGlobalVisibleRect(visible)','item.getLocalVisibleRect(local)','item.getLocationOnScreen(location)','mandatorySystemGestures()','bound.same(sample(nav,minimum))','isDisplayingAtLeast(90)','ui.injectMotionEventSequence','InputDevice.SOURCE_TOUCHSCREEN','touch.valid(InputDevice.SOURCE_TOUCHSCREEN,longPressTimeout,TAP_DURATION_MS)','super.dispatchTouchEvent(event)','window.setCallback(original)'):
+  for marker in ('readiness.observe(sample(nav,minimum),minimum)','nav.findViewById(destination)','item.getRootView()!=root','item.getGlobalVisibleRect(visible)','item.getLocalVisibleRect(local)','item.getLocationOnScreen(location)','mandatorySystemGestures()','bound.same(sample(nav,minimum))','isDisplayingAtLeast(90)','sequence.run(','InputDevice.SOURCE_TOUCHSCREEN','touch.valid(InputDevice.SOURCE_TOUCHSCREEN,longPressTimeout,TAP_DURATION_MS)','super.dispatchTouchEvent(event)','window.setCallback(original)','automation.injectInputEvent(downEvent,false)','automation.injectInputEvent(pairedUp,false)','ui.loopMainThreadForAtLeast(10)','abort.set(true)'):
    self.assertIn(marker,tap)
-  self.assertEqual(tap.count('ui.injectMotionEventSequence'),1)
+  self.assertEqual(tap.count('sequence.run('),1)
   for prohibited in ('.performClick(','.setSelectedItemId(','.requestFocus(','.setText(','.setRotation('):self.assertNotIn(prohibited,tap)
-  self.assertLess(tap.index('bound.same(sample(nav,minimum))'),tap.index('ui.injectMotionEventSequence'))
+  self.assertLess(tap.index('bound.same(sample(nav,minimum))'),tap.index('sequence.run('))
   journey=source.split('phase("OPEN_HOOKS")',1)[1].split('phase("SEARCH_TYPE")',1)[0]
   self.assertEqual(journey.count('tapPrimaryNavigation(s,202)'),1);self.assertIn('awaitCatalogRoot(s);capture(s,"hooks",records)',journey);self.assertIn('RootMatchers.withDecorView',journey);self.assertIn('.perform(scrollTo(),click())',journey);self.assertIn('awaitSearch(s,true,"")',journey)
  def test_navigation_touch_failure_evidence_is_strict_and_source_bound(self):
@@ -140,6 +148,10 @@ class AdaptiveMatrixTests(unittest.TestCase):
    self.assertIsNone(a.navigation_touch('b'*40,a.JOURNEY,'OPEN_HOOKS'));self.assertIsNone(a.navigation_touch('a'*40,a.PERF,'OPEN_HOOKS'));self.assertIsNone(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_DIAGNOSTICS'))
    for key,value in [('destination',203),('before_selected',202),('stable_samples',2),('down',True),('up',101),('cancel',-1),('up_inside','private'),('attempted',False),('extra','private'),('status','DISPATCH_INVALID'),('up_event_ms',1500),('up_source',0),('down_finger',False),('dispatch_duration_ms',500),('cleanup_accepted',True),('order_valid',False),('target',None)]:
     old=row.copy();row[key]=value;self.assertIsNone(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'));row.clear();row.update(old)
+   original=row.copy();row.update(long_press_timeout_ms=400,dispatch_duration_ms=656,up_dispatch_ms=row['down_dispatch_ms']+656,after_selected=202)
+   self.assertIsNone(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'))
+   row.update(returned=False,status='DISPATCH_INVALID');self.assertEqual(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'),row)
+   row.clear();row.update(original)
    row.update(down=0,up=0,down_inside=False,up_inside=False,down_handled=False,up_handled=False,returned=False,status='SEQUENCE_REFUSED',down_finger=False,up_finger=False)
    for key in ('down_event_ms','up_event_ms','down_time_ms','up_down_time_ms','down_dispatch_ms','up_dispatch_ms','event_duration_ms','dispatch_duration_ms','down_source','up_source','down_device','up_device','down_pointer','up_pointer'):row[key]=-1
    self.assertEqual(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'),row)
@@ -148,8 +160,8 @@ class AdaptiveMatrixTests(unittest.TestCase):
   duplicate=json.dumps(row)[:-1]+',"source":"'+row['source']+'"}'
   with patch.object(a.n,'raw',return_value=duplicate.encode()):self.assertIsNone(a.navigation_touch('a'*40,a.JOURNEY,'OPEN_HOOKS'))
  def test_navigation_touch_does_not_convert_failed_instrumentation_into_pass(self):
-  from unittest.mock import patch
   from types import SimpleNamespace
+  from unittest.mock import patch
   source='a'*40;witness={'schema':'hooklab.uxr04.navigation-touch.v2','source':source,'test':'adaptiveJourney','phase':'OPEN_HOOKS','destination':202,'before_selected':201,'after_selected':201,'stable_samples':3,'attempted':True,'returned':True,'down':1,'up':1,'cancel':0,'down_inside':True,'up_inside':True,'down_handled':True,'up_handled':True,'other':0,'status':'SUCCESS','cleanup_attempted':False,'cleanup_accepted':False,'long_press_timeout_ms':500,'scheduled_duration_ms':24,'event_duration_ms':24,'dispatch_duration_ms':24,'down_event_ms':1000,'up_event_ms':1024,'down_time_ms':1000,'up_down_time_ms':1000,'down_dispatch_ms':1001,'up_dispatch_ms':1025,'down_source':4098,'up_source':4098,'down_device':0,'up_device':0,'down_pointer':0,'up_pointer':0,'down_finger':True,'up_finger':True,'order_valid':True,'target':{'x':100,'y':50,'left':70,'top':20,'right':130,'bottom':80}}
   result=SimpleNamespace(returncode=0,stdout='INSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_CODE: -1')
   with tempfile.TemporaryDirectory() as tmp,patch.object(a,'lock_matrix_rotation'),patch.object(a.n,'clear_failure_checkpoint'),patch.object(a.n,'adb') as adb,patch.object(a,'checkpoint_phase',return_value='OPEN_HOOKS'),patch.object(a.n,'failure_checkpoint',return_value=None),patch.object(a,'catalog_readiness',return_value=None),patch.object(a,'run_instrumentation',return_value=result) as run,patch.object(a,'navigation_touch',return_value=witness) as observe:
@@ -171,13 +183,16 @@ class AdaptiveMatrixTests(unittest.TestCase):
  def test_rotation_readiness_observes_real_resumed_window_without_state_mutation(self):
   root=Path(__file__).resolve().parents[2];source=(root/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/AdaptiveUiTest.java').read_text()
   helper=source.split('private void awaitRotatedSearch(',1)[1].split('private void requestSearchRotation(',1)[0]
-  for marker in ('ins.runOnMainSync','Stage.RESUMED','resumed.size()!=1','root.hasWindowFocus()','display.getRotation()==rotation','size.x==expectedWidth&&size.y==expectedHeight','field.hasFocus()','query.contentEquals(field.getText())','getGlobalVisibleRect','Type.ime()','nav.getSelectedItemId()==202','nav.isShown()','++stable>=2','i<50'):
+  for marker in ('main.post(observation)','complete.await(5,TimeUnit.SECONDS)','main.removeCallbacks(observation)','finally{complete.countDown();}','Stage.RESUMED','resumed.size()!=1','root.hasWindowFocus()','display.getRotation()==rotation','size.x==expectedWidth&&size.y==expectedHeight','field.hasFocus()','query.contentEquals(field.getText())','getGlobalVisibleRect','Type.ime()','nav.getSelectedItemId()==202','nav.isShown()','++stable','if(stable>=2)return','writeRotationReadiness(sample,stable)','i<50'):
    self.assertIn(marker,helper)
   for forbidden in ('.setRotation(','.requestFocus(','.setText(','.performClick(','.onActivity(','.setSelectedItemId('):self.assertNotIn(forbidden,helper)
   journey=source.split('phase("SEARCH_ROTATE_REQUEST")',1)[1].split('phase("SEARCH_CLEAR")',1)[0]
   self.assertEqual(journey.count('requestSearchRotation('),2);self.assertEqual(journey.count('awaitRotatedSearch('),2)
-  self.assertIn('requestSearchRotation(opposite)',journey);self.assertIn('requestSearchRotation(rotation[0])',journey)
-  self.assertIn('phase("SEARCH_ROTATE_SETTLE")',journey);self.assertIn('phase("SEARCH_ROTATE_RETURN_SETTLE")',journey)
+  self.assertIn('requestSearchRotation(opposite,"SEARCH_ROTATE_SETTLE")',journey);self.assertIn('requestSearchRotation(rotation[0],"SEARCH_ROTATE_RETURN_SETTLE")',journey)
+  request=source.split('private void requestSearchRotation(',1)[1].split('private View awaitFocusedActivityRoot(',1)[0]
+  self.assertLess(request.index('phase(settlePhase);writeRotationReadiness'),request.index('Files.move(tmp.toPath(),target.toPath()'))
+  self.assertIn('new boolean[ROTATION_FLAGS.length],0',request)
+  self.assertNotIn('ins.runOnMainSync',helper)
  def test_import_retains_single_native_sheet_real_cancel_and_focus(self):
   root=Path(__file__).resolve().parents[2];activity=(root/'app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java').read_text();source=(root/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/AdaptiveUiTest.java').read_text()
   sheet=activity.split('private void showImportSheet()',1)[1].split('private void diagnosticsTimelinePage()',1)[0]
@@ -190,10 +205,10 @@ class AdaptiveMatrixTests(unittest.TestCase):
   self.assertEqual(journey.count('perform(scrollTo(),click())'),2);self.assertNotIn('.dismiss(',journey)
   self.assertEqual(journey.count('awaitDiagnosticsImportRoot(s)'),2)
   navigation=source.split('phase("OPEN_DIAGNOSTICS")',1)[1].split('phase("IMPORT_OPEN")',1)[0]
-  for marker in ('tapPrimaryNavigation(s,203)','awaitDiagnosticsImportRoot(s);capture(s,"diagnostics",records)'):self.assertIn(marker,navigation)
-  self.assertEqual(navigation.count('tapPrimaryNavigation(s,203)'),1)
+  for marker in ('R.string.ui06_open_diagnostics','awaitDiagnosticsImportRoot(s);capture(s,"diagnostics",records)'):self.assertIn(marker,navigation)
+  self.assertEqual(navigation.count('perform(scrollTo(),click())'),1)
   gate=source.split('private View awaitDiagnosticsImportRoot(',1)[1].split('private View awaitHelpReturn(',1)[0]
-  for marker in ('nav.getSelectedItemId()==203','R.string.diagnostics','R.id.hooklab_diagnostics_import','root.hasWindowFocus()','action.isAttachedToWindow()','action.isClickable()','++stable>=2','i<50','import-readiness.json'):self.assertIn(marker,gate)
+  for marker in ('nav!=null&&!nav.isShown()','R.string.diagnostics','R.id.hooklab_diagnostics_import','root.hasWindowFocus()','action.isAttachedToWindow()','action.isClickable()','++stable>=2','i<50','import-readiness.json'):self.assertIn(marker,gate)
   for prohibited in ('.perform(','.performClick(','.requestFocus(','.setSelectedItemId(','.setText(','.setRotation('):self.assertNotIn(prohibited,gate)
   self.assertIn('imp.setId(R.id.hooklab_diagnostics_import)',activity)
  def test_import_readiness_bound_to_exact_source_phase_and_real_stability(self):
@@ -209,8 +224,8 @@ class AdaptiveMatrixTests(unittest.TestCase):
      original=row.copy();row[key]=value;self.assertIsNone(a.import_readiness('a'*40,a.JOURNEY,'IMPORT_OPEN'));row.clear();row.update(original)
    row['stable_samples']=0;row['import_ready']=False;self.assertEqual(a.import_readiness('a'*40,a.JOURNEY,'IMPORT_OPEN'),row)
  def test_import_failure_projection_keeps_bound_readiness_and_original_failure(self):
-  from unittest.mock import patch
   import subprocess
+  from unittest.mock import patch
   row={'schema':'hooklab.uxr04.import-readiness.v1','source':'a'*40,'test':'adaptiveJourney','phase':'IMPORT_OPEN','stable_samples':0,'window_focused':True,'diagnostics_selected':False,'diagnostics_title':False,'import_attached':False,'import_ready':False}
   cls,method=a.JOURNEY.split('#');raw=f'INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_CODE: -1\n'
   with tempfile.TemporaryDirectory() as tmp,patch.object(a,'lock_matrix_rotation'),patch.object(a.n,'clear_failure_checkpoint'),patch.object(a.n,'adb') as adb,patch.object(a,'checkpoint_phase',return_value='IMPORT_OPEN'),patch.object(a.n,'failure_checkpoint',return_value=None),patch.object(a,'run_instrumentation',return_value=subprocess.CompletedProcess([],0,raw,'')) as run,patch.object(a.n,'raw',return_value=json.dumps(row).encode()):
@@ -219,8 +234,8 @@ class AdaptiveMatrixTests(unittest.TestCase):
    failure=json.loads((out/'failure.json').read_text());self.assertEqual(failure['reason'],'TEST_FAILED');self.assertEqual(failure['import_readiness'],row);run.assert_called_once()
    self.assertTrue(any('files/uxr04-adaptive/import-readiness.json' in call.args for call in adb.call_args_list))
  def test_instrument_missing_terminal_timeout_and_spawn_fail_closed(self):
-  from unittest.mock import patch
   import subprocess
+  from unittest.mock import patch
   cls,method=a.JOURNEY.split('#');started=f'INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: 1\n'
   success=started+f'INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: 0\nOK (1 test)\nINSTRUMENTATION_CODE: -1\n'
   cases=[(subprocess.CompletedProcess([],0,started+'INSTRUMENTATION_RESULT: shortMsg=Process crashed.\nPRIVATE DUMP',''),None,'TERMINAL_RESULT_MISSING'),(subprocess.CompletedProcess([],7,'PRIVATE DUMP',''),None,'TRANSPORT_FAILED'),(None,subprocess.TimeoutExpired('adb',900,output=started.encode()),'TIMEOUT'),(None,OSError('PRIVATE DUMP'),'SPAWN_FAILED'),(subprocess.CompletedProcess([],0,success,'') ,None,None)]
@@ -235,8 +250,8 @@ class AdaptiveMatrixTests(unittest.TestCase):
      if expected=='TERMINAL_RESULT_MISSING':self.assertEqual(row['termination_markers'],['PROCESS_CRASH_REPORTED']);self.assertEqual(row['transport_exit'],0)
     child.assert_called_once()
  def test_rotation_assertion_retains_bridge_and_readiness_diagnostics(self):
-  from unittest.mock import patch
   import subprocess
+  from unittest.mock import patch
   cls,method=a.JOURNEY.split('#');output=f'INSTRUMENTATION_STATUS: class={cls}\nINSTRUMENTATION_STATUS: test={method}\nINSTRUMENTATION_STATUS_CODE: 1\nINSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_CODE: -1\n'
   result=subprocess.CompletedProcess([],0,output,'');result.rotation_bridge_failed=True;result.rotation_bridge_diagnostic={'schema':'hooklab.rotation-bridge-diagnostic.v1','source':'a'*40,'stage':'POLL_REQUEST','failure':'ROTATION_BRIDGE_REFUSED','sequence':1,'completed':0,'absent_polls':0,'worker_alive':False}
   ready={'schema':'hooklab.uxr04.rotation-readiness.v1','source':'a'*40,'phase':'SEARCH_ROTATE_SETTLE','test':'adaptiveJourney','stable_samples':0,**{k:False for k in ('single_resumed_main','window_ready','display_rotation','display_size','configuration_orientation','search_attached','search_focused','search_text_matches','search_visible','ime_hidden','hooks_navigation')}}
@@ -246,6 +261,11 @@ class AdaptiveMatrixTests(unittest.TestCase):
    row=json.loads((out/'failure.json').read_text());self.assertEqual(row['reason'],'TEST_FAILED');self.assertTrue(row['terminal_result_present']);self.assertEqual(row['rotation_bridge'],result.rotation_bridge_diagnostic);self.assertEqual(row['rotation_readiness'],ready)
   with patch.object(a.n,'raw',side_effect=lambda *args:json.dumps(ready).encode()):
    self.assertEqual(a.rotation_readiness('a'*40,'SEARCH_ROTATE_SETTLE'),ready);self.assertIsNone(a.rotation_readiness('b'*40,'SEARCH_ROTATE_SETTLE'));self.assertIsNone(a.rotation_readiness('a'*40,'SEARCH_ROTATE_RETURN_SETTLE'));ready['search_text_matches']='PRIVATE';self.assertIsNone(a.rotation_readiness('a'*40,'SEARCH_ROTATE_SETTLE'))
+   ready['search_text_matches']=False;ready['stable_samples']=2;self.assertIsNone(a.rotation_readiness('a'*40,'SEARCH_ROTATE_SETTLE'))
+   for key, value in ready.items():
+    if type(value) is bool:ready[key]=True
+   self.assertEqual(a.rotation_readiness('a'*40,'SEARCH_ROTATE_SETTLE'),ready)
+   ready['stable_samples']=3;self.assertIsNone(a.rotation_readiness('a'*40,'SEARCH_ROTATE_SETTLE'))
  def test_home_uses_semantic_action_and_keeps_full_accessibility_gate(self):
   root=Path(__file__).resolve().parents[2];test=(root/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/AdaptiveUiTest.java').read_text();activity=(root/'app/src/main/java/com/mikeyphw/hooklab/ui/MainActivity.java').read_text()
   home=test.split('phase("HOME_SCROLL")',1)[1].split('phase("OPEN_HOOKS")',1)[0]
@@ -254,7 +274,13 @@ class AdaptiveMatrixTests(unittest.TestCase):
   self.assertIn('row(shortcuts,R.string.ui06_browse_hooks',activity)
   fixture=(root/'app/src/androidTest/java/com/mikeyphw/hooklab/ui/FrameworkFixtureTest.java').read_text();section=fixture.split('stage="R02_CATALOG_SEARCH_REVEAL"',1)[1].split('stage="HEALTH_EXACT_ROUTE"',1)[0]
   self.assertIn('withId(R.id.hooklab_catalog_search)).perform(scrollTo(),click())',section);self.assertIn('replaceText("Neo Store")',section);self.assertIn('closeSoftKeyboard()',section);self.assertIn('s.recreate()',section);self.assertIn('assertEquals(beforeNavigation,replacement.writes.get())',section)
-  mode=activity.split('private Chip catalogChip',1)[1].split('private boolean searchExpanded',1)[0];self.assertIn('catalogScroll=0;catalogFocusedRow=null',mode);self.assertIn('generation!=userInteractionGeneration',mode);self.assertIn('field!=catalogSearch',mode)
+  mode=activity.split('private void goTo(int target, boolean refreshSamePage)',1)[1].split('protected void onStart',1)[0]
+  self.assertIn('rememberCatalog()',mode);self.assertIn('loadCatalogState(target)',mode)
+  restore=activity.split('private void restoreCatalog()',1)[1].split('private LinearLayout cardTo',1)[0]
+  self.assertIn('generation!=userInteractionGeneration',restore);self.assertIn('field!=catalogSearch',restore)
+  self.assertIn('captureWorkspace(awaitWorkspace("obtainx"),"group",records)',test)
+  self.assertIn('tapPrimaryNavigation(s,204)',test);self.assertIn('tapPrimaryNavigation(s,205)',test)
+  self.assertIn('capture(s,"app-detail",records)',test)
  def test_hierarchy_projection_does_not_export_text(self):
   row='<hierarchy><node package="com.mikeyphw.hooklab" text="PRIVATE" content-desc="PRIVATE" bounds="[0,0][100,100]" clickable="true" enabled="true" focusable="true" checked="false"/></hierarchy>'
   nodes=a.hierarchy(row,a.config('api29-compact'));self.assertEqual(nodes,[{'bounds':[0,0,100,100],'clickable':True,'enabled':True,'focusable':True,'checked':False,'labelled':True}]);self.assertNotIn('PRIVATE',json.dumps(nodes))
@@ -282,7 +308,7 @@ class AdaptiveMatrixTests(unittest.TestCase):
    routes=[]
    for i,route in enumerate(a.ROUTES):
     row={'route':route,'width_dp':320,'height_dp':660,'font_scale':2.,'orientation':1,'headings':1,'actions':2,'focusable':2,'visible_actions':1,'text_contrast_min':5.,'primary_contrast':8.}
-    if route in ('home','hooks','diagnostics'):row['rail']=False
+    if route in ('home','hooks','apps','settings'):row['rail']=False
     routes.append(row)
     image=Image.new('RGB',(cfg['width_px'],cfg['height_px']),(10+i,20,30));image.putpixel((0,0),(255,0,0));image.save(out/(route+'.png'))
     a.dump(out/(route+'.hierarchy.json'),[{'bounds':[0,0,100,100],'clickable':True,'enabled':True,'focusable':True,'checked':False,'labelled':True}])

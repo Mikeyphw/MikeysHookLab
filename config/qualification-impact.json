@@ -247,12 +247,6 @@
       "terminal": false,
       "tests": []
     },
-    "app/src/main/java/com/mikeyphw/hooklab/wordmaster/WordMasterNightHook.java": {
-      "cases": [],
-      "reason": "Target-process hook or matcher; manager routes and resources are separate. Android and full JVM regression remain mandatory.",
-      "terminal": false,
-      "tests": []
-    },
     "app/src/test/java/com/mikeyphw/hooklab/chatgpt/AsyncCopyTraceTest.java": {
       "cases": [],
       "reason": "Reviewed target-process JVM fixture; production UI unchanged.",
@@ -272,12 +266,6 @@
       "tests": []
     },
     "app/src/test/java/com/mikeyphw/hooklab/chatgpt/CopyButtonCausalityTrackerTest.java": {
-      "cases": [],
-      "reason": "Reviewed target-process JVM fixture; production UI unchanged.",
-      "terminal": false,
-      "tests": []
-    },
-    "app/src/test/java/com/mikeyphw/hooklab/wordmaster/WordMasterNightHookTest.java": {
       "cases": [],
       "reason": "Reviewed target-process JVM fixture; production UI unchanged.",
       "terminal": false,

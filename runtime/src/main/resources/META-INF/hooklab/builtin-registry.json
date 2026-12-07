@@ -20,12 +20,6 @@
       "group": "group.mcc",
       "title": "MCC Diamond Control",
       "description": "Manual button with explicit confirmation for root-sensitive control."
-    },
-    {
-      "id": "wordmaster",
-      "group": "group.wordmaster",
-      "title": "Word Master Night Filter",
-      "description": "Experimental dimming; not a full Unity dark theme."
     }
   ],
   "hooks": [
@@ -55,15 +49,6 @@
       "max_version": 780,
       "title": "Droid-ify · Add to ObtainX",
       "description": "Droid-ify 0.7.8/780 only. Adds one native toolbar action after validating the current app and repository. No host data writes."
-    },
-    {
-      "id": "wordmaster.night.filter",
-      "module": "wordmaster",
-      "package": "com.fugo.wowsolitaire",
-      "min_version": 56240403,
-      "max_version": 56240403,
-      "title": "Word Master · Night filter (experimental)",
-      "description": "Word Master 0.6.10 only. Dims the Unity gameplay view without recoloring in-game textures. Fully opt-in; restart the game to apply or remove."
     },
     {
       "id": "chatgpt.codeblock.copy.probe",

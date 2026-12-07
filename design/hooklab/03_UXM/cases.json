@@ -51,11 +51,11 @@
         {
           "op": "fill",
           "selector": "#search",
-          "value": "Word Master"
+          "value": "ObtainX"
         },
         {
           "op": "expect",
-          "selector": "#results [data-action=\"module:wordmaster\"]",
+          "selector": "#results [data-action=\"module:obtainx\"]",
           "visible": true
         },
         {
@@ -129,7 +129,7 @@
         },
         {
           "op": "expect",
-          "selector": "#results [data-action=\"module:wordmaster\"]",
+          "selector": "#results [data-action=\"module:obtainx\"]",
           "visible": true
         }
       ],
@@ -279,36 +279,6 @@
           "op": "expect",
           "selector": "[data-action=\"hook:chatgpt:termux\"]",
           "visible": true
-        }
-      ],
-      "theme": "dark",
-      "viewport": [
-        390,
-        844
-      ]
-    },
-    {
-      "id": "wordmaster-hook",
-      "legacy_witness": "hook-detail",
-      "owner": "UX-M02",
-      "steps": [
-        {
-          "op": "click",
-          "selector": "[data-action=\"module:wordmaster\"]:visible"
-        },
-        {
-          "op": "click",
-          "selector": "[data-action=\"hook:wordmaster:night\"]:visible"
-        },
-        {
-          "op": "expect",
-          "selector": "#content h1",
-          "text": "Night filter"
-        },
-        {
-          "contains": "Effect not confirmed",
-          "op": "expect",
-          "selector": "#content"
         }
       ],
       "theme": "dark",
@@ -622,7 +592,7 @@
           "text": "Review configuration"
         },
         {
-          "contains": "true \u2192 false",
+          "contains": "true → false",
           "op": "expect",
           "selector": "dialog"
         }
@@ -907,71 +877,9 @@
           "selector": "[data-action=\"review:chatgpt\"]:visible"
         },
         {
-          "contains": "Inherit \u2192 Quiet",
+          "contains": "Inherit → Quiet",
           "op": "expect",
           "selector": "dialog"
-        }
-      ],
-      "theme": "dark",
-      "viewport": [
-        390,
-        844
-      ]
-    },
-    {
-      "id": "wordmaster-tweaks",
-      "legacy_witness": "module:configure",
-      "owner": "UX-M03",
-      "steps": [
-        {
-          "op": "click",
-          "selector": "[data-action=\"module:wordmaster\"]:visible"
-        },
-        {
-          "op": "expect",
-          "selector": "#content h1",
-          "text": "Word Master"
-        },
-        {
-          "op": "expect",
-          "selector": "#filterPreview",
-          "visible": true
-        }
-      ],
-      "theme": "dark",
-      "viewport": [
-        390,
-        844
-      ]
-    },
-    {
-      "id": "wordmaster-preview",
-      "legacy_witness": "module:configure",
-      "owner": "UX-M03",
-      "steps": [
-        {
-          "op": "click",
-          "selector": "[data-action=\"module:wordmaster\"]:visible"
-        },
-        {
-          "op": "fill",
-          "selector": "[aria-label=\"Opacity\"]",
-          "value": "110"
-        },
-        {
-          "op": "select",
-          "selector": "[aria-label=\"Filter tone\"]",
-          "value": "warm"
-        },
-        {
-          "op": "expect",
-          "selector": "#out-opacity",
-          "text": "110"
-        },
-        {
-          "op": "expect",
-          "selector": "#dirty",
-          "visible": true
         }
       ],
       "theme": "dark",

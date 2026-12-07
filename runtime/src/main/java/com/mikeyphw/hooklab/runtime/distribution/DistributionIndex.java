@@ -25,6 +25,7 @@ public final class DistributionIndex {
     public static final long MAX_AGE_SECONDS=31L*86400;
     public static final int MAX_BYTES=65536, MAX_RECEIPT=65536;
     private static final String[] REQUIRED_GATES={"source","android","ci24","terminal","design","visual","adaptive","go"};
+    private static final Set<String> PHONE_CASES=Set.of("api29-compact","api29-standard","api36-360","api36-390","api36-393","api36-compact","api36-landscape");
     private static final Set<String> CASES=Set.of("api29-compact","api29-standard","api36-360","api36-390","api36-393","api36-600","api36-840","api36-compact","api36-landscape","api36-tablet-landscape");
     private static final byte[] DOMAIN="HOOKLAB-DISTRIBUTION-INDEX-V1\n".getBytes(StandardCharsets.US_ASCII);
     public final String repository, signer, digest;
@@ -62,7 +63,7 @@ public final class DistributionIndex {
             workflowId=positive(m,"workflow_id",Long.MAX_VALUE);inputSha256=hash(m,"input_sha256",64);changelog=text(m,"changelog");require(changelog.length()<=1000&&changelog.chars().allMatch(c->c>=32&&c<=126||c==10));
         }
         public boolean compatible(Map<String,Long> versions){
-            if(!PackPolicy.MODULES.contains(module)||sdkMin>HookSdk.VERSION||sdkMax<HookSdk.VERSION||settingsSchema>2||settingsSchema==2&&!(module.equals("chatgpt")||module.equals("wordmaster")))return false;
+            if(!PackPolicy.MODULES.contains(module)||sdkMin>HookSdk.VERSION||sdkMax<HookSdk.VERSION||settingsSchema>2||settingsSchema==2&&!module.equals("chatgpt"))return false;
             Map<String,HookSdk.HookDescriptor> expected=new TreeMap<>();for(HookSdk.HookDescriptor h:PackPolicy.hooks().values())if(h.moduleId.equals(module))expected.put(h.id,h);
             for(Object item:list(manifest,"hooks",32)){Map<?,?> h=object(item);HookSdk.HookDescriptor descriptor=expected.remove(text(h,"id"));if(descriptor==null||!descriptor.packageName.equals(text(h,"package"))||descriptor.minVersion!=number(h,"min_version")||descriptor.maxVersion!=number(h,"max_version"))return false;
                 Long version=versions.get(descriptor.packageName);if(version==null||version<descriptor.minVersion||version>descriptor.maxVersion)return false;}
@@ -82,7 +83,9 @@ public final class DistributionIndex {
         Map<?,?> gates=object(q.get("gates"));require(gates.keySet().equals(Set.of("source","android","ci24","terminal","design","visual","functional","adaptive","go")));
         for(String id:REQUIRED_GATES){Map<?,?> g=object(gates.get(id));require("PASS".equals(text(g,"verdict"))&&"success".equals(text(g,"job_result")));}
         Map<?,?> functional=object(gates.get("functional"));require("NOT_APPLICABLE".equals(text(functional,"verdict"))&&"skipped".equals(text(functional,"job_result")));
-        List<?> cases=list(q,"adaptive_cases",10);require(cases.size()==10&&new HashSet<>(cases).equals(CASES));
+        Set<String> expected=CASES;
+        if(q.containsKey("adaptive_profile")){require("phone-v1".equals(q.get("adaptive_profile")));expected=PHONE_CASES;}
+        List<?> cases=list(q,"adaptive_cases",10);require(cases.size()==expected.size()&&new HashSet<>(cases).equals(expected));
         require(Boolean.FALSE.equals(q.get("physical_device_qualified"))&&Boolean.FALSE.equals(q.get("release_qualified"))&&Boolean.FALSE.equals(q.get("visual_approved")));
     }
     public static DistributionIndex verify(byte[] encoded,byte[] key,String repo)throws GeneralSecurityException {
@@ -99,7 +102,11 @@ public final class DistributionIndex {
         for(Entry e:old.entries){prior.put(e.module+":"+e.version,e);if(!high.containsKey(e.module)||PackPolicy.compareVersions(e.version,high.get(e.module).version)>0)high.put(e.module,e);}
         for(Entry e:entries){Entry p=prior.get(e.module+":"+e.version);if(p!=null)require(p.sha256.equals(e.sha256)&&p.tag.equals(e.tag)&&p.assetId==e.assetId&&p.qualificationSha256.equals(e.qualificationSha256)&&p.qualificationAssetId==e.qualificationAssetId&&p.inputSha256.equals(e.inputSha256)&&p.manifest.equals(e.manifest)&&p.provenance.equals(e.provenance));else if(high.containsKey(e.module))require(PackPolicy.compareVersions(e.version,high.get(e.module).version)>0);
             if(!next.containsKey(e.module)||PackPolicy.compareVersions(e.version,next.get(e.module).version)>0)next.put(e.module,e);}
-        for(Entry e:high.values())require(next.containsKey(e.module)&&PackPolicy.compareVersions(next.get(e.module).version,e.version)>=0);
+        for(Entry e:high.values()){
+            if("wordmaster".equals(e.module)&&!next.containsKey(e.module)){
+                for(Entry priorEntry:old.entries)if(e.module.equals(priorEntry.module))require(revoked.contains(priorEntry.sha256));
+            }else require(next.containsKey(e.module)&&PackPolicy.compareVersions(next.get(e.module).version,e.version)>=0);
+        }
     }
     public Entry newest(String module,Map<String,Long> versions,String installed,String pin){Entry best=null;for(Entry e:entries){if(revoked.contains(e.sha256)||!e.module.equals(module)||!e.compatible(versions)||pin!=null&&!pin.equals(e.version)||installed!=null&&PackPolicy.compareVersions(e.version,installed)<=0)continue;if(best==null||PackPolicy.compareVersions(e.version,best.version)>0)best=e;}return best;}
 }

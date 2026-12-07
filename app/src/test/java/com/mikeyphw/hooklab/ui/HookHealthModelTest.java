@@ -101,4 +101,14 @@ public final class HookHealthModelTest {
         assertEquals(HookHealthModel.Axis.UNKNOWN,r.scope);
         assertEquals(HookHealthModel.Axis.UNKNOWN,r.quarantine);
     }
+    @Test public void healthListUsesOneImmutableEvidenceSnapshot() throws Exception {
+        DiagnosticTimeline timeline=imported("2026-11-23T12:00:00Z HookLabVerbose event=NEO_TAP");
+        DiagnosticTimeline.Selection selection=timeline.select(null);
+        timeline.importStream(new ByteArrayInputStream("later evidence".getBytes(StandardCharsets.UTF_8)),"LSPOSED_MODULE");
+        HookHealthModel.Report neo=HookHealthModel.projectSelection(NEO,FrameworkSnapshot.disconnected(),selection);
+        HookHealthModel.Report other=HookHealthModel.projectSelection(OTHER,FrameworkSnapshot.disconnected(),selection);
+        assertEquals(1,neo.totalImports);assertEquals(neo.totalImports,other.totalImports);
+        assertEquals(2,HookHealthModel.project(NEO,FrameworkSnapshot.disconnected(),timeline).totalImports);
+        assertFalse(neo.executionVerified());assertFalse(other.executionVerified());
+    }
 }

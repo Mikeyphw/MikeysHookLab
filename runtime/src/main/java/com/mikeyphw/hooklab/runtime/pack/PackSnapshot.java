@@ -49,6 +49,36 @@ public final class PackSnapshot {
         }
         PackSnapshot result=create(key,lines[3],choices);if(!result.text.equals(text)||!result.generation.equals(generation))throw new IllegalArgumentException("snapshot identity");return result;
     }
+    /** Validate retired generations for manager retention only; never return an executable snapshot. */
+    static java.util.Set<String> retentionDigests(String text,String generation) throws GeneralSecurityException {
+        PackPolicy.requireHash(generation);
+        if(text==null||text.length()>8192)throw new IllegalArgumentException("pack snapshot size");
+        String[] lines=text.split("\n",-1);
+        if(lines.length>1&&"c42703e5dfdc1934963053784573980de79d7b89840b9cfede6aa8ef8a438c05".equals(lines[1])){
+            if(lines.length!=PackPolicy.hooks().size()+6||!HEADER.equals(lines[0])||!lines[lines.length-1].isEmpty()||!HookPack.digest(text.getBytes(StandardCharsets.US_ASCII)).equals(generation))throw new IllegalArgumentException("retired snapshot identity");
+            byte[] key="-".equals(lines[2])?null:Base64.getDecoder().decode(lines[2]);
+            if(key!=null&&!Base64.getEncoder().encodeToString(key).equals(lines[2]))throw new IllegalArgumentException("retired snapshot key");
+            Map<String,String> retained=new TreeMap<>();java.util.Set<String> hashes=new java.util.TreeSet<>();
+            String prior="";boolean retired=false;
+            for(int i=4;i<lines.length-1;i++){
+                String[] row=lines[i].split(" ",-1);
+                if(row.length!=2||prior.compareTo(row[0])>=0)throw new IllegalArgumentException("retired snapshot row");prior=row[0];
+                if(!BUILTIN.equals(row[1])&&!DISABLED.equals(row[1])){PackPolicy.requireHash(row[1]);if(key==null)throw new IllegalArgumentException("untrusted retired snapshot");hashes.add(row[1]);}
+                if("wordmaster.night.filter".equals(row[0]))retired=true;else retained.put(row[0],row[1]);
+            }
+            if(!retired)throw new IllegalArgumentException("retired snapshot roster");
+            create(key,lines[3],retained);return hashes;
+        }
+        PackSnapshot live=parse(text,generation);java.util.Set<String> hashes=new java.util.TreeSet<>();
+        for(String value:live.choices.values())if(!BUILTIN.equals(value)&&!DISABLED.equals(value))hashes.add(value);
+        return hashes;
+    }
+    static boolean retiredGeneration(Map<String,?> values)throws GeneralSecurityException {
+        if(values==null||Boolean.TRUE.equals(values.get(SAFE))||values.containsKey(SAFE)&&!(values.get(SAFE) instanceof Boolean))return false;
+        Object state=values.get(STATE),generation=values.get(GENERATION);
+        if(!(state instanceof String)||!(generation instanceof String)||!((String)state).startsWith(HEADER+"\nc42703e5dfdc1934963053784573980de79d7b89840b9cfede6aa8ef8a438c05\n"))return false;
+        retentionDigests((String)state,(String)generation);return true;
+    }
     /** Missing both keys denotes the previous APK-only architecture. Partial state never does. */
     public static PackSnapshot read(Map<String,?> values) throws GeneralSecurityException {
         if(values==null)throw new IllegalArgumentException("snapshot unavailable");

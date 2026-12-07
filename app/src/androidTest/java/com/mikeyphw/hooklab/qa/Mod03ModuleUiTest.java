@@ -65,10 +65,10 @@ public final class Mod03ModuleUiTest {
         PackStore store=new PackStore(new File(APP.getFilesDir(),"hookpacks").toPath());
         assertNull("fresh hosted pack store only",store.state().key());
         byte[] key=Files.readAllBytes(new File(DIR,"publisher.der").toPath());
-        byte[] bytes=Files.readAllBytes(new File(DIR,"wordmaster.hookpack").toPath());
+        byte[] bytes=Files.readAllBytes(new File(DIR,"chatgpt.hookpack").toPath());
         HookPack.Verified pack=HookPack.verify(bytes,key);PackPolicy.requireUiAdmission(pack,pack.archiveSha256);
         store.trust(key,pack.signer,"personal");
-        for(String module:java.util.List.of("wordmaster","chatgpt")){
+        for(String module:java.util.List.of("chatgpt")){
             phase=module.toUpperCase(java.util.Locale.ROOT)+"_ADMISSION";byte[] archive=Files.readAllBytes(new File(DIR,module+".hookpack").toPath());
             HookPack.Verified admitted=HookPack.verify(archive,key);PackPolicy.requireUiAdmission(admitted,admitted.archiveSha256);
             assertEquals(module,admitted.moduleId);store.install(new ByteArrayInputStream(archive),admitted.archiveSha256);
@@ -76,34 +76,35 @@ public final class Mod03ModuleUiTest {
         }
         phase="REPOSITORY";
         try(ActivityScenario<PackManagerActivity> activity=ActivityScenario.launch(PackManagerActivity.moduleIntent(APP,"chatgpt"))){
-            waitFor(R.string.mod04_title);tap(R.string.mod04_title);waitFor(R.string.mod04_token_set);
-            onView(withHint(R.string.mod04_repository)).check(matches(withText("Mikeyphw/MikeysHookLab")));
-            onView(withHint(R.string.mod04_token)).perform(scrollTo(),replaceText("github_pat_"+"a".repeat(30)),closeSoftKeyboard());
-            tap(R.string.mod04_token_set);onView(withText(R.string.mod04_token_set_done)).perform(scrollTo()).check(matches(isDisplayed()));
-            onView(withHint(R.string.mod04_token)).check(matches(withText("")));tap(R.string.mod04_token_remove);
+            waitFor(R.string.mod04_title);tap(R.string.mod04_title);waitFor(R.string.uxm04_session);
+            onView(withTagValue(is((Object)"uxm04:source"))).perform(scrollTo(),click());
+            onView(withHint(R.string.mod04_repository)).check(matches(withText("Mikeyphw/MikeysHookLab")));onView(withText(android.R.string.cancel)).perform(click());
+            tap(R.string.uxm04_session);onView(withHint(R.string.mod04_token)).perform(replaceText("github_pat_"+"a".repeat(30)),closeSoftKeyboard());
+            onView(withText(R.string.mod04_token_set)).perform(click());onView(withText(R.string.mod04_token_set_done)).perform(scrollTo()).check(matches(isDisplayed()));
+            tap(R.string.uxm04_session_active);onView(withHint(R.string.mod04_token)).check(matches(withText("")));onView(withText(R.string.mod04_token_remove)).perform(click());
             onView(withText(R.string.mod04_token_removed)).perform(scrollTo()).check(matches(isDisplayed()));
-            tap(R.string.mod04_select_repository);onView(withText(android.R.string.cancel)).perform(click());
+            onView(withTagValue(is((Object)"uxm04:source"))).perform(scrollTo(),click());onView(withText(R.string.mod04_select_repository)).perform(click());onView(withText(android.R.string.cancel)).perform(click());
             pressBack();activity.onActivity(a->assertFalse(a.isFinishing()));
         }
-        phase="RUNTIME_UNCHANGED";for(String id:java.util.List.of("wordmaster.night.filter","chatgpt.codeblock.copy.probe","chatgpt.codeblock.termux.handoff"))assertEquals("module navigation must not activate runtime","builtin",store.state().modes().get(id));
+        phase="RUNTIME_UNCHANGED";for(String id:java.util.List.of("chatgpt.codeblock.copy.probe","chatgpt.codeblock.termux.handoff"))assertEquals("module navigation must not activate runtime","builtin",store.state().modes().get(id));
     }
     private void exercise(String module)throws Exception{
-        boolean chat="chatgpt".equals(module);String prefix=chat?"chatgpt-":"",stage=chat?"CHATGPT_":"WORDMASTER_";phase=stage+"LAUNCH";
-        try(ActivityScenario<PackManagerActivity> activity=ActivityScenario.launch(PackManagerActivity.moduleIntent(APP,module))){
+        String prefix="chatgpt-",stage="CHATGPT_";phase=stage+"LAUNCH";
+        try(ActivityScenario<PackManagerActivity> activity=ActivityScenario.launch(PackManagerActivity.appsIntent(APP,module))){
             phase=stage+"OVERVIEW";waitFor(R.string.mod03_configure);capture(activity,prefix+"overview",R.string.mod03_overview);
             phase=stage+"CONFIGURE";tap(R.string.mod03_configure);waitFor(R.string.mod03_ui_open);capture(activity,prefix+"configure",R.string.mod03_configure);
             phase=stage+"CANCEL";tap(R.string.mod03_ui_open);onView(withText(android.R.string.cancel)).perform(click());
             onView(withText(R.string.mod03_ui_close)).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist());
             phase=stage+"ADMIT";tap(R.string.mod03_ui_open);onView(withText(R.string.mod03_ui_consent)).perform(click());waitFor(R.string.mod03_ui_close);
-            phase=stage+"CONTENT";onView(withText(chat?"ChatGPT custom settings":"Word Master custom settings")).perform(scrollTo()).check(matches(isDisplayed()));
-            onView(withText(chat?"Review and restart ChatGPT. Existing execution consent is unchanged. Profiles cannot enable direct execution.":"Changes require review and a host restart.")).perform(scrollTo()).check(matches(isDisplayed()));
+            phase=stage+"CONTENT";onView(withText("ChatGPT custom settings")).perform(scrollTo()).check(matches(isDisplayed()));
+            onView(withText("Review and restart ChatGPT. Existing execution consent is unchanged. Profiles cannot enable direct execution.")).perform(scrollTo()).check(matches(isDisplayed()));
             phase=stage+"CLOSE";tap(R.string.mod03_ui_close);onView(withText(R.string.mod03_ui_close)).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist());
             phase=stage+"READMIT";tap(R.string.mod03_ui_open);onView(withText(R.string.mod03_ui_consent)).perform(click());waitFor(R.string.mod03_ui_close);
             phase=stage+"RECREATE";activity.recreate();waitFor(R.string.mod03_ui_open);onView(withText(R.string.mod03_ui_close)).check(androidx.test.espresso.assertion.ViewAssertions.doesNotExist());
             phase=stage+"LOGS";tap(R.string.mod03_logs);capture(activity,prefix+"logs",R.string.mod03_logs);
             phase=stage+"VERSIONS";tap(R.string.mod03_versions);capture(activity,prefix+"versions",R.string.mod03_versions);
             activity.onActivity(a->{assertFalse(a.isFinishing());});
-            if(chat){phase="CHATGPT_EDITOR";com.mikeyphw.hooklab.packs.ChatGptProfileFixture.exercise(activity);}
+            {phase="CHATGPT_EDITOR";com.mikeyphw.hooklab.packs.ChatGptProfileFixture.exercise(activity);}
         }
     }
 }

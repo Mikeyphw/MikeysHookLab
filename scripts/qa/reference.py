@@ -1,11 +1,18 @@
-#!/usr/bin/env python3
 """Frozen reference admission, deterministic browser geometry and PNG evidence."""
 from __future__ import annotations
-import argparse, hashlib, json, re, sys, xml.etree.ElementTree as ET
-from pathlib import Path
-from datetime import datetime, timezone
 
-FILES={'hooklab_ux_revamp.html':'8df26c67823ad29bae220ff18ae86d685f5ad27ed87d94ba6bc607d6e0cb3a2d','hooklab_ux_revamp.svg':'59ca31cb43ed09fdd10de3739837f85c3ab522e85e32474831e8285021e578af'}
+import argparse
+import hashlib
+import json
+import re
+import sys
+import xml.etree.ElementTree as ET
+from datetime import UTC, datetime
+from pathlib import Path
+
+HISTORICAL_FILES={'hooklab_ux_revamp.html':'8df26c67823ad29bae220ff18ae86d685f5ad27ed87d94ba6bc607d6e0cb3a2d','hooklab_ux_revamp.svg':'59ca31cb43ed09fdd10de3739837f85c3ab522e85e32474831e8285021e578af'}
+
+FILES={**HISTORICAL_FILES,"hooklab_ux_retirement.html":"6d389dfc7562ff16f0e78c2ceee5ec9c4e0a0418d6558364c734e24b686ae743"}
 
 def require(ok,msg):
     if not ok:raise ValueError(msg)
@@ -13,7 +20,7 @@ def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def verify(root):
     base=root/'design/hooklab/01_REFERENCE'; manifest=json.loads((base/'reference-manifest.json').read_text())
     require(manifest['schema']=='hooklab.design.reference.v1' and manifest['revision']=='1.0','reference version drift')
-    require(manifest['files']==FILES,'unapproved reference manifest revision')
+    require(manifest['files']==HISTORICAL_FILES,'unapproved reference manifest revision')
     for n,h in FILES.items():require((base/n).is_file() and not (base/n).is_symlink() and digest(base/n)==h,'frozen reference drift '+n)
     svg=ET.parse(base/'hooklab_ux_revamp.svg').getroot()
     labels=[e.text for e in svg if e.tag.endswith('}text') and e.text and re.match(r'^\d\d · ',e.text)]
@@ -44,9 +51,9 @@ let items=[];for(const el of app.querySelectorAll('h1,h2,h3,.hero,.row,.panel,.b
 items.push({index:items.length,tag:el.tagName.toLowerCase(),class_name:el.className,role:el.getAttribute('role'),action:el.dataset.act||null,argument:el.dataset.arg||null,label:el.getAttribute('aria-label')||el.innerText||'',visible,bounds:[r.x,r.y,r.width,r.height].map(x=>Math.round(x*100)/100),color:s.color,background:s.backgroundColor,font_size:s.fontSize,radius:s.borderRadius,padding:s.padding});}
 return {viewport:[ar.width,ar.height],tokens,items,route:S.route,theme:S.theme,diagnostics:S.diag,dialog:document.querySelector('.sheet')?.getAttribute('aria-label')||null};}'''
 
-ROSTER_SHA256='b8e5016e9ebe0fd7026b5cb2ceeb72df7180b418db35226b885ca38cc448e96d'
+ROSTER_SHA256='9d6a5252ce822689010598437e018f6c8efdec9cf5eefb8f2c844cc3cdcedc5c'
 def browser_roster(root):
-    p=root/'design/hooklab/02_CONTRACT/browser-semantic-roster.json';require(p.is_file() and not p.is_symlink() and digest(p)==ROSTER_SHA256,'browser semantic roster drift');r=json.loads(p.read_text());require(r['schema']=='hooklab.browser.semantic.v1' and [x['id'] for x in r['cases']]==[f'VIS-{i:03}' for i in range(1,25)],'invalid semantic roster');return {x['id']:x for x in r['cases']}
+    p=root/'design/hooklab/02_CONTRACT/browser-semantic-retirement.json';require(p.is_file() and not p.is_symlink() and digest(p)==ROSTER_SHA256,'browser semantic roster drift');r=json.loads(p.read_text());require(r['schema']=='hooklab.browser.semantic.v1' and [x['id'] for x in r['cases']]==[f'VIS-{i:03}' for i in range(1,25)],'invalid semantic roster');return {x['id']:x for x in r['cases']}
 def verify_browser_case(roster,case_id,g):
     import math
     require(g['viewport']==[390,844] and 0<len(g['items'])<=1000,'invalid geometry viewport/roster')
@@ -71,11 +78,12 @@ def is_transient_screenshot(error):
 
 def capture_case(browser, base, roster, c, screenshot_error):
     from io import BytesIO
+
     from PIL import Image
     context=browser.new_context(viewport=c['viewport'],device_scale_factor=1,locale='en-US',timezone_id='UTC',color_scheme='dark',reduced_motion='reduce')
     try:
         page=context.new_page(); errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-        page.clock.install(time=datetime(2026,11,23,21,42,tzinfo=timezone.utc));page.clock.pause_at(datetime(2026,11,23,21,42,1,tzinfo=timezone.utc));page.set_content((base/'hooklab_ux_revamp.html').read_text(encoding='utf-8'));page.evaluate('document.fonts.ready');page.evaluate(FIXTURE,c)
+        page.clock.install(time=datetime(2026,11,23,21,42,tzinfo=UTC));page.clock.pause_at(datetime(2026,11,23,21,42,1,tzinfo=UTC));page.set_content((base/'hooklab_ux_retirement.html').read_text(encoding='utf-8'));page.evaluate('document.fonts.ready');page.evaluate(FIXTURE,c)
         geometry=page.evaluate(GEOMETRY);require(not errors,'browser errors '+str(errors));require(geometry['viewport']==[390,844] and geometry['route']==c['route'] and geometry['theme']==c['theme'] and geometry['items'],'incorrect/empty reference state')
         if c['sheet']:require(geometry['dialog'] is not None,'sheet missing')
         verify_browser_case(roster,c['id'],geometry)
@@ -116,7 +124,7 @@ def capture_with_recovery(launch, base, roster, cases, out, screenshot_error):
 
 
 def capture(root,out,browser_path=None):
-    from playwright.sync_api import sync_playwright, Error
+    from playwright.sync_api import Error, sync_playwright
     base,cases=verify(root); roster=browser_roster(root); require(not out.exists(),'fresh reference output required');out.mkdir(parents=True)
     with sync_playwright() as pw:
         records,version=capture_with_recovery(lambda:pw.chromium.launch(headless=True,executable_path=browser_path),base,roster,cases,out,Error)

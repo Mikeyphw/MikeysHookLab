@@ -5,11 +5,18 @@ sample glyphs, before migrated native production screens exist. No product
 pixels or native errors enter the specimen. Reuse the proven display lifecycle.
 """
 from __future__ import annotations
-import argparse, hashlib, math, re, subprocess
+
+import argparse
+import hashlib
+import math
+import re
+import subprocess
 from pathlib import Path
-from qualification import canonical,require
+
 import uxm_contract as u
-from uxm_calibration import obj,read,roster,sha,write
+from qualification import canonical, require
+from uxm_calibration import obj, read, roster, sha, write
+
 ROOT=u.ROOT;FOLDER=ROOT/u.REL/'review-candidates/f09';SCHEMA='hooklab.uxm.neutral-route.v1';REVIEW='PENDING_REVIEW'
 REGIONS={'full','content','navigation','header','controls','rows','empty','metrics','status'}
 # Real CSS geometry, neutral text lengths from measured line width, never text
@@ -43,6 +50,10 @@ def cases():
     from uxm_f07 import browser_cases
     r={x['id']:x for x in browser_cases()};require(len(r)==15,'Neutral route roster drift');return r
 
+def native_cases():
+    from phone_scope import phone_viewport
+    return {k:v for k,v in cases().items() if phone_viewport(v['viewport'])}
+
 def box(x):return type(x) is list and len(x)==4 and all(type(v) is int and -8192<=v<=8192 for v in x) and x[0]<x[2] and x[1]<x[3]
 def cut(a,b):return [max(a[0],b[0]),max(a[1],b[1]),min(a[2],b[2]),min(a[3],b[3])]
 def inside(a,b):return box(b) and cut(a,b)==b
@@ -74,7 +85,8 @@ def collect(page,c,data,path):
     layout=page.evaluate(LAYOUT);s={'schema':SCHEMA,'case':c['id'],'viewport':c['viewport'],'theme':c['theme'],'reference_geometry_sha256':digest(canonical(data)+b'\n'),**layout,'approval':REVIEW,'admission':False};write(path,validate_spec(s,c,s['reference_geometry_sha256'],data))
 
 def layouts(layout,ref,ident):
-    from uxm_f07 import verify_pair,FOLDER as F07
+    from uxm_f07 import FOLDER as F07
+    from uxm_f07 import verify_pair
     reference=verify_pair(ref);engine='PINNED_PLAYWRIGHT' if ident is not None else 'LOCAL_BROWSER_OVERRIDE';require(obj(ref/'binding.json')=={**(ident or {}),'engine':engine,'reference_sha256':u.HTML_SHA,'extensions':{k:sha(F07/k) for k in ('scroll.css','scroll.js','shell-cases.json','performance-proposal.json')},'approval':REVIEW,'records':reference},'Neutral reference identity drift')
     roster(layout,('first','second'));m=cases();result={}
     for p in ('first','second'):roster(layout/p,[k+'.json' for k in m])
@@ -94,9 +106,9 @@ def browser_binding(out,layout,ref,ident):
     r=browser_records(out,layout,ref,ident);require(obj(out/'binding.json')==r,'Neutral browser binding drift');return r
 
 def browser(out,layout,ref,executable=None):
+    import native_smoke as n
     from playwright.sync_api import sync_playwright
     from uxm_f07 import RASTER_ARGS
-    import native_smoke as n
     ident=None if executable else n.expected_identity();layouts(layout,ref,ident);out.mkdir(parents=True,exist_ok=False);m=cases()
     with sync_playwright() as p:
         driver=p.chromium.launch(executable_path=executable,headless=True,args=list(RASTER_ARGS))
@@ -108,7 +120,8 @@ def browser(out,layout,ref,executable=None):
     write(out/'binding.json',browser_records(out,layout,ref,ident));print('UXM_NEUTRAL_ROUTE_BROWSER_REPEAT_PASS 15; REVIEW_PENDING',flush=True)
 
 def capture_case(out,layout,ident,app,test,k,c,current):
-    import native_smoke as n, uxm_full_calibration as f
+    import native_smoke as n
+    import uxm_full_calibration as f
     raw=read(layout/'first'/(k+'.json'));h=digest(raw)
     def send(name,data):
         subprocess.run(['adb','-s',n.SERIAL,'shell','-T','run-as',n.PKG,'sh','-c',"'cat > "+f.BASE+name+"'"],input=data,check=True,timeout=30);require(f.pull(name)==data,'Neutral input drift '+name)
@@ -117,12 +130,13 @@ def capture_case(out,layout,ident,app,test,k,c,current):
         f.set_rotation(f.locked_state(current['rotation']));n.adb('shell','run-as',n.PKG,'rm','-f',f.BASE+'full.json',f.BASE+'full.png');f.instrument('fullComposition',out,ident,app,test,'neutral:'+k,part,rotation=current['rotation']);(out/part/(k+'.json')).write_bytes(f.pull('full.json'));(out/part/(k+'.png')).write_bytes(f.pull('full.png'));print('UXM_NEUTRAL_NATIVE',k,part,flush=True)
 
 def native(out,layout,ref,browser_path):
-    import native_smoke as n,uxm_full_calibration as f
+    import native_smoke as n
+    import uxm_full_calibration as f
     n.guard();ident=n.expected_identity();browser_binding(browser_path,layout,ref,ident);out.mkdir(parents=True,exist_ok=False);app=n.digest(n.one('app/build/outputs/apk/debug/*.apk'));test=n.digest(n.one('app/build/outputs/apk/androidTest/debug/*.apk'));n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test);original=f.display_snapshot(out,ident,app,test);write(out/'original.json',original);(out/'first').mkdir();(out/'second').mkdir();primary=None
     try:
         # Minimize transitions; same size still checked by each instrumentation.
         previous=None;current=None
-        for k,c in sorted(cases().items(),key=lambda row:tuple(row[1]['viewport'])):
+        for k,c in sorted(native_cases().items(),key=lambda row:tuple(row[1]['viewport'])):
             size=c['viewport']
             if size!=previous:current=f.configure_viewport(size,out,ident,app,test,'neutral:'+k);previous=size
             capture_case(out,layout,ident,app,test,k,c,current)
@@ -138,7 +152,7 @@ def native_records(out,layout,ref,ident):
     import uxm_full_calibration as f
     from uxm_admission import viewport
     from uxm_visual import image
-    m=cases();specs=layouts(layout,ref,ident);roster(out,{'original.json','restored.json','first','second'}|({'binding.json'} if (out/'binding.json').exists() else set()));original=obj(out/'original.json');require(original==obj(out/'restored.json') and set(original)=={'size','rotation_state','viewport'} and f.valid_rotation_state(original['rotation_state']),'Neutral display restoration drift');w=original['viewport'];require(set(w)=={'source','hardware_accelerated','density','screen_px','insets_px','rotation'} and w['hardware_accelerated'] is True and type(w['rotation']) is int and w['rotation'] in range(4) and type(w['density']) in (int,float) and w['density']==2 and isinstance(original['size'],list) and len(original['size'])==2 and re.fullmatch(r'[1-9][0-9]*x[1-9][0-9]*',original['size'][0]) and (original['size'][1] is None or re.fullmatch(r'[1-9][0-9]*x[1-9][0-9]*',original['size'][1])) and w['source']==ident['source_sha'] and f.natural_size(w['screen_px'],w['rotation'])==(original['size'][1] or original['size'][0]),'Neutral restoration source/geometry drift');r={}
+    m=native_cases();specs=layouts(layout,ref,ident);roster(out,{'original.json','restored.json','first','second'}|({'binding.json'} if (out/'binding.json').exists() else set()));original=obj(out/'original.json');require(original==obj(out/'restored.json') and set(original)=={'size','rotation_state','viewport'} and f.valid_rotation_state(original['rotation_state']),'Neutral display restoration drift');w=original['viewport'];require(set(w)=={'source','hardware_accelerated','density','screen_px','insets_px','rotation'} and w['hardware_accelerated'] is True and type(w['rotation']) is int and w['rotation'] in range(4) and type(w['density']) in (int,float) and w['density']==2 and isinstance(original['size'],list) and len(original['size'])==2 and re.fullmatch(r'[1-9][0-9]*x[1-9][0-9]*',original['size'][0]) and (original['size'][1] is None or re.fullmatch(r'[1-9][0-9]*x[1-9][0-9]*',original['size'][1])) and w['source']==ident['source_sha'] and f.natural_size(w['screen_px'],w['rotation'])==(original['size'][1] or original['size'][0]),'Neutral restoration source/geometry drift');r={}
     for part in ('first','second'):roster(out/part,[k+e for k in m for e in ('.json','.png')])
     for k,c in m.items():
         r[k]={}
@@ -151,7 +165,7 @@ def compare(layout,ref,browser_path,native_path,baseline,ident):
     from uxm_visual import image
     from visual import metrics
     b=browser_binding(browser_path,layout,ref,ident);nr=native_records(native_path,layout,ref,ident);nb=obj(native_path/'binding.json');base=obj(baseline/'receipt.json');require(all(base[k]==v for k,v in ident.items()) and nb=={'identity':ident,'apk_sha256':base['app_apk_sha256'],'test_apk_sha256':base['android_test_apk_sha256'],'records':nr,'approval':REVIEW,'admission':False},'Neutral APK/run binding drift');r={}
-    for k,c in cases().items():
+    for k,c in native_cases().items():
         spec=obj(layout/'first'/(k+'.json'));a=image(browser_path/'first'/(k+'.png'),c['viewport']);row={};native_images={}
         for part in ('first','second'):
             v=image(native_path/part/(k+'.png')).crop(tuple(nr[k][part]['bounds_px'])).resize(tuple(c['viewport']),Image.Resampling.BOX);native_images[part]=v;row[part]={name:metrics(a.crop(tuple(bx)),v.crop(tuple(bx))) for name,bx in spec['regions'].items()}
@@ -168,5 +182,5 @@ def main():
     if a.mode=='compare':
         with a.out.open('xb') as f:f.write(data)
     else:require(read(a.out)==data,'Neutral independent recomputation drift')
-    print('UXM_NEUTRAL_ROUTE_'+a.mode.upper()+'_PASS 15; REVIEW_PENDING',flush=True)
+    print('UXM_NEUTRAL_ROUTE_'+a.mode.upper()+f'_PASS {len(native_cases())}; REVIEW_PENDING',flush=True)
 if __name__=='__main__':main()
