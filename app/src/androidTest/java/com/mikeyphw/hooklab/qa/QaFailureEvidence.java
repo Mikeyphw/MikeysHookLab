@@ -34,6 +34,15 @@ public final class QaFailureEvidence {
             }
             JSONObject row=new JSONObject().put("schema","hooklab.qa.failure.v1").put("source",source).put("test",test).put("phase",phase)
                 .put("exception_classes",new JSONArray(categories)).put("accessibility_checks",new JSONArray(checks)).put("source_frames",new JSONArray(frames));
+            // Only enum values from this test-owned exception, never raw UI text or messages.
+            Throwable current=failure;
+            for(int depth=0;depth<8&&current!=null;depth++,current=current.getCause()){
+                if(current instanceof TransitionReadiness.Failure readiness){
+                    JSONArray missing=new JSONArray();for(var item:readiness.missing())missing.put(item.name());
+                    row.put("readiness",new JSONObject().put("operation",readiness.operation.name()).put("missing",missing));break;
+                }
+                if(current.getCause()==current)break;
+            }
             File root=new File(context.getFilesDir(),"uxr04-adaptive");if(!root.mkdirs()&&!root.isDirectory())return;
             File tmp=new File(root,"failure-detail.tmp"),out=new File(root,"failure-detail.json");
             Files.write(tmp.toPath(),row.toString().getBytes(StandardCharsets.UTF_8));Files.move(tmp.toPath(),out.toPath(),StandardCopyOption.REPLACE_EXISTING);

@@ -73,6 +73,19 @@ public final class RemainingSurfaceUi {
         field.setMinimumHeight(dp(field.getContext(),Ui08QualityPolicy.MIN_TOUCH_DP));
         field.setMinimumWidth(dp(field.getContext(),Ui08QualityPolicy.MIN_TOUCH_DP));
     }
+    /** For long provenance/configuration reviews, keep the complete message scrollable
+     * without allowing it to consume the independently laid-out action panel. */
+    public static View reviewMessage(Context context,CharSequence message){
+        ScrollView scroll=new ScrollView(context){
+            @Override protected void onMeasure(int widthSpec,int heightSpec){
+                int cap=dp(getContext(),UiLayoutPolicy.reviewMessageHeightDp(getResources().getConfiguration().screenHeightDp));
+                if(View.MeasureSpec.getMode(heightSpec)!=View.MeasureSpec.UNSPECIFIED)cap=Math.min(cap,View.MeasureSpec.getSize(heightSpec));
+                super.onMeasure(widthSpec,View.MeasureSpec.makeMeasureSpec(cap,View.MeasureSpec.AT_MOST));
+            }
+        };
+        TextView text=label(context,message,16,false);text.setPadding(dp(context,24),dp(context,8),dp(context,24),dp(context,12));
+        scroll.addView(text,new ScrollView.LayoutParams(-1,-2));return scroll;
+    }
     public static AlertDialog review(AlertDialog dialog){
         dialog.show();for(int which:new int[]{AlertDialog.BUTTON_POSITIVE,AlertDialog.BUTTON_NEGATIVE,AlertDialog.BUTTON_NEUTRAL}){
             android.widget.Button action=dialog.getButton(which);if(action!=null){

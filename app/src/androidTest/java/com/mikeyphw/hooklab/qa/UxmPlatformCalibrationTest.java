@@ -397,14 +397,37 @@ public final class UxmPlatformCalibrationTest {
         if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(workspaceControl(g.getChildAt(i),label,button))return true;}
         return false;
     }
+    private static int workspaceIndex(int tab){
+        if(tab==R.string.mod03_overview)return 0;if(tab==R.string.mod03_configure)return 1;
+        if(tab==R.string.mod03_logs)return 2;if(tab==R.string.mod03_versions)return 3;
+        throw new IllegalArgumentException("unknown workspace tab");
+    }
+    private static View workspaceTagged(View v,String tag){
+        if(tag.equals(v.getTag()))return v;
+        if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;for(int i=0;i<group.getChildCount();i++){View found=workspaceTagged(group.getChildAt(i),tag);if(found!=null)return found;}}
+        return null;
+    }
     private static View workspaceReady(ActivityScenario<PackManagerActivity> s,String title,int tab){
-        var ins=InstrumentationRegistry.getInstrumentation();View previous=null;String label=app().getString(tab),selected=label+" · "+app().getString(R.string.mod03_selected);
+        var ins=InstrumentationRegistry.getInstrumentation();TransitionReadiness stable=new TransitionReadiness();
+        String label=app().getString(tab),selected=label+" · "+app().getString(R.string.mod03_selected);int index=workspaceIndex(tab);
         for(int i=0;i<75;i++){
-            ins.waitForIdleSync();final View[] observed={null};s.onActivity(a->{View root=a.getWindow().getDecorView();MaterialToolbar toolbar=find(root,MaterialToolbar.class);
-                if(root.isAttachedToWindow()&&root.hasWindowFocus()&&root.isHardwareAccelerated()&&root.getWidth()>0&&root.getHeight()>0&&toolbar!=null&&title.contentEquals(toolbar.getTitle()==null?"":toolbar.getTitle())&&workspaceControl(root,selected,true)&&workspaceControl(root,label,false))observed[0]=root;});
-            if(observed[0]!=null&&observed[0]==previous)return observed[0];previous=observed[0];SystemClock.sleep(observed[0]==null?200:16);
+            ins.waitForIdleSync();final View[] observed={null};final boolean[] ready={false};s.onActivity(a->{
+                View root=a.getWindow().getDecorView();MaterialToolbar toolbar=find(root,MaterialToolbar.class);
+                View button=workspaceTagged(root,"uxm02:tab:"+index),heading=workspaceTagged(root,"uxm02:heading:"+index);
+                var missing=java.util.EnumSet.noneOf(TransitionReadiness.Condition.class);
+                if(!root.isAttachedToWindow())missing.add(TransitionReadiness.Condition.ATTACHED);
+                if(!root.hasWindowFocus())missing.add(TransitionReadiness.Condition.FOCUSED);
+                if(!root.isHardwareAccelerated())missing.add(TransitionReadiness.Condition.HARDWARE);
+                if(root.getWidth()<=0||root.getHeight()<=0)missing.add(TransitionReadiness.Condition.SIZE);
+                if(toolbar==null||!title.contentEquals(toolbar.getTitle()==null?"":toolbar.getTitle()))missing.add(TransitionReadiness.Condition.TITLE);
+                if(!(button instanceof Button)||!button.isSelected()||!selected.contentEquals(((Button)button).getText()))missing.add(TransitionReadiness.Condition.SELECTED);
+                if(button==null||!button.isAttachedToWindow()||!button.isShown()||!button.isEnabled())missing.add(TransitionReadiness.Condition.ENABLED);
+                if(!(heading instanceof TextView)||heading instanceof Button||!heading.isAttachedToWindow()||!heading.isShown()||!heading.isEnabled()||!label.contentEquals(((TextView)heading).getText()))missing.add(TransitionReadiness.Condition.HEADING);
+                ready[0]=missing.isEmpty();if(stable.observe(root,button,heading,null,missing))observed[0]=root;
+            });
+            if(observed[0]!=null)return observed[0];SystemClock.sleep(ready[0]?16:200);
         }
-        throw new AssertionError("Legacy module tab not ready");
+        throw stable.failure(TransitionReadiness.Operation.WORKSPACE_DESTINATION);
     }
     private static void workspaceFrame(ActivityScenario<PackManagerActivity> s,String title,int tab)throws Exception{
         View observed=workspaceReady(s,title,tab);CountDownLatch latch=new CountDownLatch(1);
@@ -418,7 +441,11 @@ public final class UxmPlatformCalibrationTest {
     private void workspaceAction(Map<String,JSONArray> data,int sample,String operation,ActivityScenario<PackManagerActivity> s,String title,int tab,Action action)throws Exception{
         phase="WORKSPACE_"+sample+"_"+operation.replace('-','_').toUpperCase(java.util.Locale.ROOT)+"_ACTION";long start=SystemClock.elapsedRealtimeNanos();action.run();workspaceElapsed(data,sample,operation,s,title,tab,start);
     }
-    private static void workspaceTab(int label){onView(allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(Button.class),androidx.test.espresso.matcher.ViewMatchers.withText(label))).perform(scrollTo(),click());}
+    private static void workspaceTab(int label){
+        var target=allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(Button.class),withTagValue(is((Object)("uxm02:tab:"+workspaceIndex(label)))),androidx.test.espresso.matcher.ViewMatchers.withText(label));
+        onView(target).perform(scrollTo());
+        TransitionActions.clickReady(target,null,null,TransitionReadiness.Operation.WORKSPACE_TAB);
+    }
     @Test public void workspacePerformance()throws Exception{
         phase="WORKSPACE_SETUP";
         try{

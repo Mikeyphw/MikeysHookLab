@@ -265,10 +265,21 @@ def failure_checkpoint(source,test_id,phases):
         data=raw('exec-out','run-as',PKG,'cat','files/uxr04-adaptive/failure-detail.json')
         if not 0<len(data)<=16384:return None
         row=json.loads(data)
-        if set(row)!={'schema','source','test','phase','exception_classes','accessibility_checks','source_frames'} or row['schema']!='hooklab.qa.failure.v1' or row['source']!=source or row['test']!=test_id.split('#')[-1] or row['phase'] not in phases:return None
+        required={'schema','source','test','phase','exception_classes','accessibility_checks','source_frames'}
+        if set(row) not in (required,required|{'readiness'}) or row['schema']!='hooklab.qa.failure.v1' or row['source']!=source or row['test']!=test_id.split('#')[-1] or row['phase'] not in phases:return None
         for key,limit,matcher in [('exception_classes',8,lambda x:FAILURE_CAUSE_CLASS.fullmatch(x)),('accessibility_checks',10,lambda x:x in FAILURE_CHECKS),('source_frames',32,lambda x:FAILURE_CAUSE_FRAME.fullmatch(x))]:
             values=row[key]
             if not isinstance(values,list) or len(values)>limit or any(not isinstance(x,str) or not matcher(x) for x in values) or len(set(values))!=len(values):return None
+        if 'readiness' in row:
+            readiness=row['readiness']
+            operations={'M03_DIALOG','M03_CONFLICT_RELOAD','M03_LATEST_USE','M03_USE_CANCEL','M03_USE_CONFIRM','M04_DIALOG','WORKSPACE_TAB','WORKSPACE_DESTINATION'}
+            conditions={'TARGET','ATTACHED','FOCUSED','SHOWN','ENABLED','CLICKABLE','VISIBLE','TITLE','STABLE','HARDWARE','SIZE','SELECTED','HEADING'}
+            if not isinstance(readiness,dict) or set(readiness)!={'operation','missing'} or readiness['operation'] not in operations:return None
+            operation=readiness['operation']
+            expected_tests={'M03':{'m03CandidatePerformance','m03CandidateDraftStage','m03CandidateDraftRestore'},'M04':{'candidateRepositoryPerformance'},'WORKSPACE':{'workspacePerformance'}}
+            if row['test'] not in expected_tests[operation.split('_',1)[0]]:return None
+            missing=readiness['missing']
+            if not isinstance(missing,list) or not 0<len(missing)<=len(conditions) or any(not isinstance(x,str) or x not in conditions for x in missing) or len(set(missing))!=len(missing):return None
         return row
     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
 

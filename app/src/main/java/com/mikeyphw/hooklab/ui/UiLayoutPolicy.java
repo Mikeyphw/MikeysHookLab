@@ -22,6 +22,10 @@ public final class UiLayoutPolicy {
     public static boolean stackActions(int widthDp,float fontScale) {
         return widthDp < 360 || fontScale >= 1.6f;
     }
+    /** Bound long review bodies independently of action rows; retain the complete text in a scroll container. */
+    public static int reviewMessageHeightDp(int screenHeightDp){
+        return Math.max(1,Math.min(360,Math.max(0,screenHeightDp)*2/5));
+    }
     public static int contentWidthDp(int screenWidthDp,float fontScale) {
         if (!useRail(screenWidthDp)) return Math.max(0, screenWidthDp);
         return Math.min(MAX_CONTENT_WIDTH_DP,
