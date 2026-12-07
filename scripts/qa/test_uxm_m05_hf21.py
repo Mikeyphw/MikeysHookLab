@@ -7,10 +7,10 @@ from unittest.mock import patch
 
 import native_smoke as n
 import uxm_calibration as c
+import uxm_m02_legacy as m02
 import uxm_m03_candidate as m03
 import uxm_m04_candidate as m04
 import uxm_m04_legacy as legacy
-import uxm_m02_legacy as m02
 import uxm_m05_legacy as m05
 import uxm_timing_policy as policy
 
@@ -46,8 +46,9 @@ class HF21(unittest.TestCase):
                 self.assertEqual(removal['median_target_ns'], 1200 * MS)
                 self.assertEqual(removal['absolute_ceiling_ns'], 1800 * MS)
                 self.assertEqual(removal['samples'], samples)
-                for op in set(legacy.OPS) - {'session-remove'}:
+                for op in set(legacy.OPS) - {'session-remove', 'publisher-revoke-review'}:
                     self.assertEqual(result[op], policy.evaluate([4] * 7, self.original['prospective_caps_ns'][op]))
+                self.assertEqual(result['publisher-revoke-review'], policy.publisher_revoke_review([4] * 7, 850 * MS))
         with self.assertRaises(ValueError): policy.session_remove(actual, 500 * MS)
         for bad in ([1] * 6, [True] * 7, [0] * 7, [1] * 8):
             with self.subTest(bad=bad), self.assertRaises(ValueError): policy.session_remove(bad, 450 * MS)
@@ -78,7 +79,7 @@ class HF21(unittest.TestCase):
         for test, phase, operation, missing in [('m01CandidatePerformance','M01_3_MODULES_READY','M01_DESTINATION',['IME','SEARCH']),
                                                 ('m03CandidatePerformance','M03_MEASURE_1','M03_POPUP',['FOCUSED'])]:
             row = {'schema':'hooklab.qa.failure.v1','source':'a'*40,'test':test,'phase':phase,'exception_classes':[],'accessibility_checks':[],'source_frames':[], 'readiness':{'operation':operation,'missing':missing}}
-            def verify(value):
+            def verify(value, test=test, phase=phase):
                 with patch.object(n, 'raw', return_value=json.dumps(value).encode()):
                     return n.failure_checkpoint('a'*40, 'fixture#'+test, {phase})
             self.assertEqual(verify(row),row)

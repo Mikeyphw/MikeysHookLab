@@ -62,6 +62,15 @@ def session_remove(samples, cap):
             'pass': result['median_ns'] <= 1_200_000_000 and result['max_ns'] <= 1_800_000_000}
 
 
+def publisher_revoke_review(samples, cap):
+    """HF25 owner-approved publisher-information plus revocation review journey."""
+    require(type(cap) is int and cap == 850_000_000, 'Publisher revocation predecessor cap drift')
+    result = evaluate(samples, cap)
+    return {**result, 'policy': 'hooklab.uxm.timing.publisher-revoke-review.hf25.v1',
+            'comparison_kind': 'expanded-journey', 'median_target_ns': 1_250_000_000,
+            'pass': result['median_ns'] <= 1_250_000_000 and result['max_ns'] <= result['absolute_ceiling_ns']}
+
+
 # HF23: owner-reviewed expanded journeys, calibrated against HF22's seven
 # complete hosted trials (run 47863022638, attempt 1). Frozen caps remain intact.
 M03_EXPANDED = {

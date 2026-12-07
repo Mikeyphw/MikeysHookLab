@@ -62,7 +62,12 @@ def compare(row, ident, original):
         policy.validate_samples(values)
         cap=legacy.performance_proposal(original['samples'][op])
         require(cap==original['prospective_caps_ns'][op],'M04 predecessor cap drift')
-        results[op]=policy.session_remove(values,cap) if op=='session-remove' else policy.evaluate(values,cap)
+        if op=='session-remove':
+            results[op]=policy.session_remove(values,cap)
+        elif op=='publisher-revoke-review':
+            results[op]=policy.publisher_revoke_review(values,cap)
+        else:
+            results[op]=policy.evaluate(values,cap)
     results['session-remove']['phase_names']=['open-dispatch','empty-field-observation','remove-dispatch','destination-frame']
     results['session-remove']['phase_samples_ns']=phases
     results['session-remove']['internal_mark_names']=['construction-start','show-start','show-return','first-frame-callback','remove-handler-start','zeroization-complete','dismiss-cleanup-complete']
@@ -79,7 +84,7 @@ def binding(out,ident,env,app,test,before,after):
     require(set(v)=={'source','hardware_accelerated','density','screen_px','insets_px','rotation'} and v['source']==ident['source_sha'] and v['hardware_accelerated'] is True and v['density']==2 and v['rotation']==0 and v['screen_px']==[env['width_px'],env['height_px']] and full.natural_size(v['screen_px'],v['rotation'])==(before['size'][1] or before['size'][0]),'M04 viewport drift')
     require(all(legacy.re.fullmatch('[0-9a-f]{64}',h) for h in (app,test)),'Invalid APK digests')
     row=c.obj(out/'performance.json');comparison=compare(row,ident,original)
-    return {'schema':'hooklab.uxm.m04-candidate-performance.v3','identity':ident,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'performance_sha256':c.sha(out/'performance.json'),'predecessor_binding_sha256':BINDING_SHA,'predecessor_archive_sha256':ARCHIVE_SHA,'unmeasured':list(legacy.UNMEASURED),'comparison':comparison,'timing_policy':'hooklab.uxm.timing.m04.hf21.v1','admission':False,'physical_framework_qualified':False}
+    return {'schema':'hooklab.uxm.m04-candidate-performance.v3','identity':ident,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'performance_sha256':c.sha(out/'performance.json'),'predecessor_binding_sha256':BINDING_SHA,'predecessor_archive_sha256':ARCHIVE_SHA,'unmeasured':list(legacy.UNMEASURED),'comparison':comparison,'timing_policy':'hooklab.uxm.timing.m04.hf25.v1','admission':False,'physical_framework_qualified':False}
 
 
 def exists(path):
