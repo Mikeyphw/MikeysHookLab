@@ -112,7 +112,7 @@ class WorkspaceLifecycle(unittest.TestCase):
                 order.append(('restore',None))
                 if fail_restore:raise ValueError('cleanup fault')
                 return original
-            with patch.object(n,'guard'),patch.object(n,'expected_identity',return_value=IDENT),patch.object(n,'digest',return_value=APP),patch.object(n,'one'),patch.object(n,'installed_digest'),patch.object(c,'verify_browser'),patch.object(f,'display_snapshot',return_value=original),patch.object(f,'configure_viewport',side_effect=setup),patch.object(c,'capture_case',side_effect=capture),patch.object(f,'restore_display',side_effect=restore),patch.object(c,'native_records',return_value={}):
+            with patch('uxm_transport.boot_identity',return_value='a'*8+'-aaaa-aaaa-aaaa-'+'a'*12),patch('uxm_transport.ensure_same_boot',return_value=False),patch.object(n,'guard'),patch.object(n,'expected_identity',return_value=IDENT),patch.object(n,'digest',return_value=APP),patch.object(n,'one'),patch.object(n,'installed_digest'),patch.object(c,'verify_browser'),patch.object(f,'display_snapshot',return_value=original),patch.object(f,'configure_viewport',side_effect=setup),patch.object(c,'capture_case',side_effect=capture),patch.object(f,'restore_display',side_effect=restore),patch.object(c,'native_records',return_value={}):
                 if fail_capture or fail_restore:
                     with self.assertRaisesRegex(ValueError,'primary capture fault' if fail_capture else 'cleanup fault'):c.native(out,None)
                     self.assertFalse((out/'binding.json').exists());self.assertEqual((out/'restoration-failure.json').exists(),fail_restore)

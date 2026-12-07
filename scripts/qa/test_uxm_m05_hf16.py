@@ -57,7 +57,7 @@ class HF16(unittest.TestCase):
                     elif 'rm' in args:state.pop(args[-1])
                     elif 'rmdir' in args:
                         self.assertFalse(any(p.startswith(args[-1]+'/') for p in state));state.pop(args[-1])
-                with patch.object(campaign.n,'guard'),patch.object(campaign.n,'adb',side_effect=adb),patch.object(campaign,'exists',side_effect=lambda p,state=state:p in state):
+                with patch.object(campaign.transport,'boot_identity',return_value='a'*8+'-aaaa-aaaa-aaaa-'+'a'*12),patch.object(campaign.transport,'ensure_same_boot',return_value=False),patch.object(campaign,'apk_pair',return_value=('a'*64,'b'*64)),patch.object(campaign.n,'installed_digest'),patch.object(campaign.n,'guard'),patch.object(campaign.n,'adb',side_effect=adb),patch.object(campaign,'exists',side_effect=lambda p,state=state:p in state):
                     try:
                         with campaign.isolated_stage(IDENT):
                             self.assertFalse(any(p in state for p in campaign.STATE))
@@ -76,7 +76,7 @@ class HF16(unittest.TestCase):
             if 'mv' in args:state[args[-1]]=state.pop(args[-2])
             elif 'mkdir' in args:state[args[-1]]='directory'
             elif 'rm' in args or 'rmdir' in args:self.fail('unsafe destructive cleanup')
-        with patch.object(campaign.n,'guard'),patch.object(campaign.n,'adb',side_effect=adb),patch.object(campaign,'exists',side_effect=lambda p:p in state):
+        with patch.object(campaign.transport,'boot_identity',return_value='a'*8+'-aaaa-aaaa-aaaa-'+'a'*12),patch.object(campaign.transport,'ensure_same_boot',return_value=False),patch.object(campaign,'apk_pair',return_value=('a'*64,'b'*64)),patch.object(campaign.n,'installed_digest'),patch.object(campaign.n,'guard'),patch.object(campaign.n,'adb',side_effect=adb),patch.object(campaign,'exists',side_effect=lambda p:p in state):
             with self.assertRaisesRegex(ValueError,'Unresolved nested'),campaign.isolated_stage(IDENT):state[nested]='recovery'
             self.assertEqual(state[backup+'/0'],'original');self.assertIn(nested,state)
             with self.assertRaisesRegex(ValueError,'Unresolved campaign'),campaign.isolated_stage(IDENT):self.fail('unsafe entry')

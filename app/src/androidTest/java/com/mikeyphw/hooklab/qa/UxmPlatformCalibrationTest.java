@@ -443,8 +443,7 @@ public final class UxmPlatformCalibrationTest {
     }
     private static void workspaceTab(int label){
         var target=allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(Button.class),withTagValue(is((Object)("uxm02:tab:"+workspaceIndex(label)))),androidx.test.espresso.matcher.ViewMatchers.withText(label));
-        onView(target).perform(scrollTo());
-        TransitionActions.clickReady(target,null,null,TransitionReadiness.Operation.WORKSPACE_TAB);
+        TransitionActions.scrollClickReady(target,null,null,TransitionReadiness.Operation.WORKSPACE_TAB);
     }
     @Test public void workspacePerformance()throws Exception{
         phase="WORKSPACE_SETUP";

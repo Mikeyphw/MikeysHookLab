@@ -5,6 +5,8 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import androidx.test.core.app.ActivityScenario;
 import com.mikeyphw.hooklab.R;
+import com.mikeyphw.hooklab.qa.TransitionActions;
+import com.mikeyphw.hooklab.qa.TransitionReadiness;
 import com.mikeyphw.hooklab.sdk.ChatGptConfig;
 import com.mikeyphw.hooklab.sdk.ModuleConfig;
 import java.util.concurrent.atomic.AtomicReference;
@@ -74,7 +76,7 @@ public final class UxmM03ConfigurationFixture {
     }
     private static org.hamcrest.Matcher<View> m03Button(int label){return org.hamcrest.Matchers.allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(Button.class),androidx.test.espresso.matcher.ViewMatchers.withText(label));}
     private static org.hamcrest.Matcher<View> m03Spinner(int label){return org.hamcrest.Matchers.allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(android.widget.Spinner.class),androidx.test.espresso.matcher.ViewMatchers.withContentDescription(label));}
-    private static void m03Tap(int label){androidx.test.espresso.Espresso.onView(m03Button(label)).perform(androidx.test.espresso.action.ViewActions.scrollTo(),androidx.test.espresso.action.ViewActions.click());}
+    private static void m03Tap(int label){TransitionActions.scrollClickReady(m03Button(label),null,null,TransitionReadiness.Operation.M03_CONTROL);}
     private static void m03Choose(int label,String option){
         androidx.test.espresso.Espresso.onView(m03Spinner(label)).perform(androidx.test.espresso.action.ViewActions.scrollTo(),androidx.test.espresso.action.ViewActions.click());
         androidx.test.espresso.Espresso.onData(org.hamcrest.Matchers.is((Object)option)).perform(androidx.test.espresso.action.ViewActions.click());
@@ -116,8 +118,8 @@ public final class UxmM03ConfigurationFixture {
         Connection(String module){var ctx=context();app=(com.mikeyphw.hooklab.HookLabApp)ctx.getApplicationContext();assertEquals(36,android.os.Build.VERSION.SDK_INT);assertTrue(android.os.Build.HARDWARE.contains("ranchu")||android.os.Build.HARDWARE.contains("goldfish"));assertTrue((app.getApplicationInfo().flags&android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0);assertNull(app.currentService());fixture=new M03Binder(module);android.os.Bundle args=new android.os.Bundle();args.putBinder("binder",fixture);assertNotNull(ctx.getContentResolver().call(android.net.Uri.parse("content://"+ctx.getPackageName()+".XposedService"),"SendBinder",null,args));service=app.currentService();assertNotNull(service);assertEquals("Isolated M03 timing fixture",service.getFrameworkName());}
         public void close(){if(app.currentService()==service)app.onServiceDied(service);assertNull(app.currentService());}
     }
-    private static void tap(int label){androidx.test.espresso.Espresso.onView(m03Button(label)).perform(androidx.test.espresso.action.ViewActions.click());}
-    private static void dialogControl(String name){androidx.test.espresso.Espresso.onView(org.hamcrest.Matchers.allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(Button.class),androidx.test.espresso.matcher.ViewMatchers.withText(name))).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(androidx.test.espresso.action.ViewActions.scrollTo(),androidx.test.espresso.action.ViewActions.click());}
+    private static void tap(int label){m03Tap(label);}
+    private static void dialogControl(String name){TransitionActions.scrollClickReady(org.hamcrest.Matchers.allOf(androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom(Button.class),androidx.test.espresso.matcher.ViewMatchers.withText(name)),androidx.test.espresso.matcher.RootMatchers.isDialog(),null,TransitionReadiness.Operation.M03_CONTROL);}
     private static void manage(){m03Tap(R.string.uxm03_manage_profiles);}
     private static void create(ActivityScenario<PackManagerActivity> s)throws Exception{manage();androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withHint(R.string.mod03_profile_hint)).inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).perform(androidx.test.espresso.action.ViewActions.scrollTo(),androidx.test.espresso.action.ViewActions.replaceText("quiet"),androidx.test.espresso.action.ViewActions.closeSoftKeyboard());dialogControl(context().getString(R.string.mod03_new_profile));m03Frame(s);m03Selected(R.string.mod03_edit_profile,"quiet");}
     private static void activate(ActivityScenario<PackManagerActivity> s)throws Exception{manage();dialogControl(context().getString(R.string.uxm03_activate_profile,"quiet"));m03Dialog(android.R.string.ok);m03Frame(s);}
@@ -151,15 +153,22 @@ public final class UxmM03ConfigurationFixture {
             }
         }
     }
+    private static void workspaceTab(int index,int label){
+        var target=org.hamcrest.Matchers.allOf(m03Button(label),androidx.test.espresso.matcher.ViewMatchers.withTagValue(org.hamcrest.Matchers.is((Object)("uxm02:tab:"+index))));
+        TransitionActions.scrollClickReady(target,null,null,TransitionReadiness.Operation.M03_TAB);
+        String selected=context().getString(label)+" · "+context().getString(R.string.mod03_selected);
+        androidx.test.espresso.Espresso.onView(org.hamcrest.Matchers.allOf(androidx.test.espresso.matcher.ViewMatchers.withTagValue(org.hamcrest.Matchers.is((Object)("uxm02:tab:"+index))),androidx.test.espresso.matcher.ViewMatchers.withText(selected))).check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isSelected()));
+        androidx.test.espresso.Espresso.onView(org.hamcrest.Matchers.allOf(androidx.test.espresso.matcher.ViewMatchers.withTagValue(org.hamcrest.Matchers.is((Object)("uxm02:heading:"+index))),androidx.test.espresso.matcher.ViewMatchers.withText(label))).check(androidx.test.espresso.assertion.ViewAssertions.matches(androidx.test.espresso.matcher.ViewMatchers.isDisplayed()));
+    }
     /** Real workspace navigation, service loss, and typed reset/undo reviews. */
     public static void lifecycle(String module)throws Exception{
         assertNull(store().read(module));try(Connection c=new Connection(module)){
             ConfigurationSession session=new ConfigurationSession(store(),module);
             try(ActivityScenario<PackManagerActivity> s=ActivityScenario.launch(PackManagerActivity.moduleIntent(context(),module))){
                 open(s);create(s);activate(s);var expected=session.read();assertNotNull(expected);assertTrue(expected.dirty());
-                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withTagValue(org.hamcrest.Matchers.is((Object)"uxm02:tab:0"))).perform(androidx.test.espresso.action.ViewActions.click());
+                workspaceTab(0,R.string.mod03_overview);
                 m03Frame(s);assertDraft(module,expected.document);
-                androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withTagValue(org.hamcrest.Matchers.is((Object)"uxm02:tab:1"))).perform(androidx.test.espresso.action.ViewActions.click());
+                workspaceTab(1,R.string.mod03_configure);
                 open(s);m03Selected(R.string.mod03_edit_profile,"quiet");assertDraft(module,expected.document);
                 c.app.onServiceDied(c.service);s.recreate();
                 // Offline controls retain the typed draft but cannot write.

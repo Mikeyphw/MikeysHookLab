@@ -202,7 +202,8 @@ def prepare_parallel():
 
 def native(out,browser_path):
     import native_smoke as n
-    n.guard();ident=n.expected_identity();verify_browser(browser_path,ident);out.mkdir(parents=True,exist_ok=False);app=n.digest(n.one('app/build/outputs/apk/debug/*.apk'));test=n.digest(n.one('app/build/outputs/apk/androidTest/debug/*.apk'));n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test);original=full.display_snapshot(out,ident,app,test);write(out/'original.json',original);(out/'first').mkdir();(out/'second').mkdir();primary=None
+    from uxm_transport import boot_identity, ensure_same_boot
+    n.guard();boot=boot_identity();ident=n.expected_identity();verify_browser(browser_path,ident);out.mkdir(parents=True,exist_ok=False);app=n.digest(n.one('app/build/outputs/apk/debug/*.apk'));test=n.digest(n.one('app/build/outputs/apk/androidTest/debug/*.apk'));n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test);original=full.display_snapshot(out,ident,app,test);write(out/'original.json',original);(out/'first').mkdir();(out/'second').mkdir();primary=None
     try:
         previous=None;current=None
         for key,c in capture_order(cases()):
@@ -211,10 +212,28 @@ def native(out,browser_path):
             capture_case(out,browser_path,ident,app,test,key,c,current)
     except BaseException as failure:primary=failure;raise
     finally:
-        try:write(out/'restored.json',full.restore_display(original,out,ident,app,test))
+        try:
+            interrupted=ensure_same_boot(boot)
+            n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test)
+            try:
+                restored=full.restore_display(original,out,ident,app,test)
+            except (ValueError,OSError,subprocess.SubprocessError):
+                # Restoration commands may themselves lose transport. Retry only
+                # exact idempotent restoration, not an acquisition or timing sample.
+                if not ensure_same_boot(boot):raise
+                n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test)
+                restored=full.restore_display(original,out,ident,app,test)
+                interrupted=True
+            require(restored==original,'Workspace exact restoration drift')
+            write(out/'restored.json',restored)
+            if interrupted:
+                # Even a successful recovery invalidates the interrupted capture.
+                write(out/'transport-interruption.json',{**ident,'schema':'hooklab.uxm.workspace-transport.v1','status':'FAILED_NOT_APPROVAL','restored':True})
         except (ValueError,OSError,subprocess.SubprocessError):
             write(out/'restoration-failure.json',{**ident,'schema':'hooklab.uxm.workspace-restoration-failure.v1','status':'FAILED_NOT_APPROVAL','primary_failure':primary is not None,'app_apk_sha256':app,'android_test_apk_sha256':test})
             if primary is None:raise
+        else:
+            if interrupted and primary is None:raise ValueError('Workspace transport interrupted; evidence not admissible')
     n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test);write(out/'binding.json',{'identity':ident,'apk_sha256':app,'test_apk_sha256':test,'records':native_records(out,browser_path,ident),'approval':REVIEW,'admission':False})
 
 

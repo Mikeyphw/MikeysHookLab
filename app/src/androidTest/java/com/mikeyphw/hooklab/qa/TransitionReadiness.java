@@ -4,14 +4,18 @@ import java.util.EnumSet;
 
 /** Pure two-observation gate. Identity, geometry and every predicate must agree. */
 public final class TransitionReadiness {
-    public enum Operation { M03_DIALOG, M03_CONFLICT_RELOAD, M03_LATEST_USE, M03_USE_CANCEL, M03_USE_CONFIRM, M04_DIALOG, WORKSPACE_TAB, WORKSPACE_DESTINATION }
-    public enum Condition { TARGET, ATTACHED, FOCUSED, SHOWN, ENABLED, CLICKABLE, VISIBLE, TITLE, STABLE, HARDWARE, SIZE, SELECTED, HEADING }
+    public enum Operation { M03_TAB, M03_CONTROL, M03_DIALOG, M03_CONFLICT_RELOAD, M03_LATEST_USE, M03_USE_CANCEL, M03_USE_CONFIRM, M04_DIALOG, WORKSPACE_TAB, WORKSPACE_DESTINATION }
+    public enum Condition { TARGET, ATTACHED, FOCUSED, SHOWN, ENABLED, CLICKABLE, VISIBLE, TITLE, STABLE, HARDWARE, SIZE, SELECTED, HEADING, DISPATCH }
     public static final class Failure extends AssertionError {
         private static final long serialVersionUID=1L;
         public final Operation operation;
         private final EnumSet<Condition> missing;
         Failure(Operation operation, EnumSet<Condition> missing) {
+            this(operation,missing,null);
+        }
+        Failure(Operation operation, EnumSet<Condition> missing, Throwable cause) {
             super("UI transition readiness: " + operation + " " + missing);
+            if(cause!=null)initCause(cause);
             this.operation=operation; this.missing=missing.clone();
         }
         public EnumSet<Condition> missing(){return missing.clone();}

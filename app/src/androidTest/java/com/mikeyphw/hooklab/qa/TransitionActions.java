@@ -22,6 +22,12 @@ public final class TransitionActions {
         ViewInteraction action=onView(target);return root==null?action:action.inRoot(root);
     }
     public static void clickReady(Matcher<View> target,Matcher<Root> root,Matcher<View> expectedRoot,TransitionReadiness.Operation operation){
+        clickReady(target,root,expectedRoot,operation,false);
+    }
+    public static void scrollClickReady(Matcher<View> target,Matcher<Root> root,Matcher<View> expectedRoot,TransitionReadiness.Operation operation){
+        clickReady(target,root,expectedRoot,operation,true);
+    }
+    private static void clickReady(Matcher<View> target,Matcher<Root> root,Matcher<View> expectedRoot,TransitionReadiness.Operation operation,boolean scroll){
         TransitionReadiness stable=new TransitionReadiness();
         long deadline=SystemClock.elapsedRealtime()+15000;
         do{
@@ -36,7 +42,11 @@ public final class TransitionActions {
                     if(!v.isShown())missing.add(SHOWN);
                     if(!v.isEnabled())missing.add(ENABLED);
                     if(!v.isClickable())missing.add(CLICKABLE);
-                    if(!isDisplayingAtLeast(90).matches(v)||!v.getGlobalVisibleRect(bounds)||bounds.isEmpty())missing.add(VISIBLE);
+                    if(!isDisplayingAtLeast(90).matches(v)||!v.getGlobalVisibleRect(bounds)||bounds.isEmpty()){
+                        missing.add(VISIBLE);
+                        if(scroll&&v.isAttachedToWindow()&&v.isShown()&&v.isEnabled()&&decor.hasWindowFocus())
+                            v.requestRectangleOnScreen(new Rect(0,0,v.getWidth(),v.getHeight()),true);
+                    }
                     if(expectedRoot!=null&&!expectedRoot.matches(decor))missing.add(TITLE);
                     geometry.set(bounds);
                 });
@@ -45,7 +55,8 @@ public final class TransitionActions {
             if(stable.observe(current==null?null:current.getRootView(),current,null,geometry.get(),missing)){
                 // Espresso re-resolves the exact view and enforces its click constraints.
                 // Any failure after this point propagates; no duplicate click is attempted.
-                interaction(allOf(target,sameInstance(current)),root).perform(click());return;
+                try{interaction(allOf(target,sameInstance(current)),root).perform(click());return;}
+                catch(androidx.test.espresso.PerformException failure){throw new TransitionReadiness.Failure(operation,EnumSet.of(DISPATCH),failure);}
             }
             SystemClock.sleep(missing.isEmpty()?16:50);
         }while(SystemClock.elapsedRealtime()<deadline);

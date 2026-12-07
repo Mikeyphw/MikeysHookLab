@@ -17,6 +17,7 @@ from pathlib import Path
 import native_smoke as n
 import uxm_calibration as c
 import uxm_full_calibration as full
+import uxm_transport as transport
 from qualification import require
 from uxm_m01_baseline import apk_pair
 
@@ -74,7 +75,7 @@ def protected_state():
     for path in STATE:
         entries[path] = (archive_inventory(n.raw('exec-out','run-as',n.PKG,'tar','-cf','-',path))
                          if exists(path) else None)
-    return {'app_apk_sha256':app,'test_apk_sha256':test,'environment':n.environment(),
+    return {'boot_sha256':hashlib.sha256(transport.boot_identity().encode()).hexdigest(),'app_apk_sha256':app,'test_apk_sha256':test,'environment':n.environment(),
             'display_size':list(full.display_size()),'rotation':full.rotation_state(),
             'density':n.txt('shell','wm','density'),'font_scale':n.txt('shell','settings','get','system','font_scale'),
             'state_sha256':hashlib.sha256(c.canonical(entries)).hexdigest()}
@@ -88,6 +89,7 @@ def isolated_stage(identity):
     outer transaction is retained and prevents all further stage execution.
     """
     n.guard()
+    boot=transport.boot_identity()
     n.adb('shell','am','force-stop',n.PKG)
     *nested, backup = transaction_paths(identity)
     require(not any(exists(path) for path in (*nested,backup)), 'Unresolved campaign fixture transaction')
@@ -95,6 +97,7 @@ def isolated_stage(identity):
     n.adb('shell','run-as',n.PKG,'mkdir',backup)
     isolated=[]
     saved=[]
+    primary=None
     try:
         for i,path in enumerate(STATE):
             dst=backup+'/'+str(i)
@@ -104,7 +107,13 @@ def isolated_stage(identity):
                 require(exists(dst) and not exists(path),'Campaign state isolation drift')
             isolated.append(path)
         yield
+    except BaseException as failure:
+        primary=failure
+        raise
     finally:
+        interrupted=transport.ensure_same_boot(boot)
+        app,test=apk_pair()
+        n.installed_digest(n.PKG,app);n.installed_digest(n.PKG+'.test',test)
         n.adb('shell','am','force-stop',n.PKG)
         require(not any(exists(path) for path in nested), 'Unresolved nested fixture transaction; originals retained')
         require(all(exists(dst) for _,dst in saved), 'Campaign rollback material drift')
@@ -115,6 +124,8 @@ def isolated_stage(identity):
             n.adb('shell','run-as',n.PKG,'mv',dst,path)
             require(exists(path) and not exists(dst),'Campaign state restoration drift')
         n.adb('shell','run-as',n.PKG,'rmdir',backup)
+        if interrupted and primary is None:
+            raise ValueError('Stage transport interrupted; evidence not admissible')
 
 
 def stages(root, mode):

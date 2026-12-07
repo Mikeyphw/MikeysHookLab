@@ -110,17 +110,37 @@ public final class UxmM04RepositoryCandidateTest {
         });
     }
     private static void committed(Matcher<View> target,boolean scroll) throws Exception {
-        waitReady(target,scroll);
-        focusedFrame(()->{
-            AtomicReference<View> ref=new AtomicReference<>();
-            try {
+        // Resolve the exact destination and register its frame in the same main-thread
+        // observation. Avoid a separate scroll/idle/check sequence for visible controls.
+        long end=SystemClock.elapsedRealtime()+30000;
+        View previous=null,committedRoot=null;
+        CountDownLatch latch=new CountDownLatch(1);
+        do{
+            AtomicReference<View> found=new AtomicReference<>();
+            AtomicReference<View> registered=new AtomicReference<>();
+            final View last=previous;
+            try{
                 onView(target).check((v,e)->{
                     if(e!=null)throw e;
-                    if(isDisplayed().matches(v)&&v.isEnabled())ref.set(v.getRootView());
+                    View root=v.getRootView();
+                    if(!v.isAttachedToWindow()||!v.isShown()||!v.isEnabled()||!root.hasWindowFocus()||!root.isHardwareAccelerated()||root.getWidth()<=0||root.getHeight()<=0||!root.getViewTreeObserver().isAlive())return;
+                    if(!isDisplayed().matches(v)||(scroll&&!isDisplayingAtLeast(90).matches(v))){
+                        if(scroll)v.requestRectangleOnScreen(new android.graphics.Rect(0,0,v.getWidth(),v.getHeight()),true);
+                        return;
+                    }
+                    found.set(v);
+                    if(v!=last)return;
+                    root.getViewTreeObserver().registerFrameCommitCallback(latch::countDown);
+                    root.invalidate();root.postInvalidateOnAnimation();registered.set(root);
                 });
-            } catch(androidx.test.espresso.NoMatchingViewException e){return null;}
-            return ref.get();
-        });
+            }catch(androidx.test.espresso.NoMatchingViewException|androidx.test.espresso.NoActivityResumedException ignored){/* destination pending */}
+            if(registered.get()!=null){committedRoot=registered.get();break;}
+            previous=found.get();SystemClock.sleep(previous==null?50:16);
+        }while(SystemClock.elapsedRealtime()<end);
+        assertNotNull("M04 focused hardware destination did not settle",committedRoot);
+        assertTrue("M04 native frame not committed",latch.await(10,TimeUnit.SECONDS));
+        INS.waitForIdleSync();View root=committedRoot;
+        INS.runOnMainSync(()->assertTrue("M04 committed destination lost focus",root.isAttachedToWindow()&&root.hasWindowFocus()&&root.isHardwareAccelerated()));
     }
     // Espresso click requires 90% visibility. isDisplayed() alone permits a
     // clipped tab while the horizontal strip is still settling after render.
