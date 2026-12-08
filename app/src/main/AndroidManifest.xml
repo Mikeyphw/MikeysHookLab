@@ -7,6 +7,7 @@
         <package android:name="com.machiav3lli.fdroid" />
         <package android:name="com.looker.droidify" />
         <package android:name="com.openai.chatgpt" />
+        <package android:name="com.labs.merlinbirdid.app" />
         <package android:name="dev.bikram.obtainx" />
         <package android:name="com.termux" />
     </queries>

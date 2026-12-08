@@ -31,6 +31,18 @@
         "schema": 2,
         "fields": {}
       }
+    },
+    "merlin": {
+      "builtin_fallback": false,
+      "source": "direct",
+      "ui": false,
+      "ui_allowed": false,
+      "test_version": "1.0.0",
+      "first_release": "1.0.0",
+      "settings": {
+        "1": "1.0.0"
+      },
+      "configuration": null
     }
   },
   "retired_generations": {
@@ -46,6 +58,12 @@
       "droidify.obtainx.manual",
       "neostore.obtainx.manual",
       "wordmaster.night.filter"
+    ],
+    "e480e2bbc83c13d58f3f96667af521935e47d759c19df7b6ea34177d4184e9ae": [
+      "chatgpt.codeblock.copy.probe",
+      "chatgpt.codeblock.termux.handoff",
+      "droidify.obtainx.manual",
+      "neostore.obtainx.manual"
     ]
   }
 }

@@ -93,8 +93,10 @@ public class M05StateCheck {
         original = self.original
         ident = {**original['acquisition_identity'], 'source_sha':'a'*40}
         preinit,initialized=m.candidate_state_digests(original)
-        self.assertEqual(preinit,'a75edc333106a29e7326a4da60dbfe33d394094913aa62ceb3c0b1eaa21d9340')
-        self.assertEqual(initialized,'022d55e8d2fedd39a1f865965f7ec13f456b1bf9e422e2f39282a7df83a24616')
+        from unittest.mock import patch
+        frozen_modes={**dict.fromkeys(m.PACK_HOOKS,'builtin'),'merlin.soundid.new_species':'disabled'}
+        with patch.object(m,'reviewed_pack_modes',return_value=frozen_modes):
+            self.assertEqual(m.candidate_state_digests(original),('05c014c00f664f2d0a003f99f27bd98e63963ac5ce9e15d0306104d9ddbc55ac','abe32b08a41b27da9ef0215732b0599cd3d3fb31d24ebdf9497e3f7da9abf61a'))
         row = {'source':ident['source_sha'], 'unit':'nanoseconds', 'scope':'candidate-m05-offline-disposable',
                'before_state_sha256':initialized, 'after_state_sha256':initialized,
                'preinit_state_sha256':preinit, 'trial_state_sha256':[initialized]*7,

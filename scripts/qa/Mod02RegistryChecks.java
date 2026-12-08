@@ -134,8 +134,27 @@ public final class Mod02RegistryChecks {
         Files.writeString(statePath,retiredJournal);check(migrated.state().snapshot().choice(ID).equals(aa),"migration preserves supported selection");
         check(Files.readString(statePath).equals(current)&&migrated.state().snapshot().choice(ID).equals(aa),"migration persists exactly once");
         Files.writeString(statePath,retiredJournal+"hook wordmaster.night.filter builtin\n");refuse(()->migrated.state(),"duplicate retired row refused");Files.writeString(statePath,current);
+        // MFK-A01: the exact previous combined generation is retained, not executable.
+        String previousGeneration="e480e2bbc83c13d58f3f96667af521935e47d759c19df7b6ea34177d4184e9ae";
+        String merlin="merlin.soundid.new_species";
+        String oldState=current;
+        for(String hook:PackPolicy.hooks().keySet())if(!PackPolicy.builtinFallback(hook))oldState=oldState.replace("hook "+hook+" disabled\n", "");
+        Files.writeString(statePath,oldState);
+        check(migrated.state().snapshot().choice(ID).equals(aa)&&migrated.state().snapshot().choice(merlin).equals(PackSnapshot.DISABLED),"additive direct pack migration preserves selected archive and starts disabled");
+        check(Files.readString(statePath).equals(current),"additive migration durable exact state");
+        for(String hook:PackPolicy.hooks().keySet())if(!PackPolicy.builtinFallback(hook))check(migrated.state().snapshot().choice(hook).equals(PackSnapshot.DISABLED),"new direct hook disabled");
+        Remote predecessor=new Remote();predecessor.scopes.add(PKG);
+        String beforeMerlin=migrated.state().snapshot().text.replace(PackPolicy.generation(),previousGeneration);
+        for(String hook:PackPolicy.hooks().keySet())if(!PackPolicy.retiredRoster(previousGeneration).contains(hook))beforeMerlin=beforeMerlin.replace(hook+" disabled\n", "");
+        predecessor.values.put(PackSnapshot.STATE,beforeMerlin);predecessor.values.put(PackSnapshot.GENERATION,HookPack.digest(beforeMerlin.getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+        refuse(()->PackSnapshot.read(predecessor.state()),"pre-Merlin generation retention only");
+        check(!PackPublication.reconcile(migrated,predecessor)&&predecessor.commits==0,"pre-Merlin requires explicit republish");
+        check(PackPublication.publish(migrated,predecessor).choice(merlin).equals(PackSnapshot.DISABLED),"republish retains disabled Merlin");
         Remote oldRemote=new Remote();oldRemote.scopes.add(PKG);
-        PackSnapshot desired=migrated.state().snapshot();String oldText=desired.text.replace(PackPolicy.generation(),"c42703e5dfdc1934963053784573980de79d7b89840b9cfede6aa8ef8a438c05")+"wordmaster.night.filter builtin\n";
+        PackSnapshot desired=migrated.state().snapshot();String retiredGeneration="c42703e5dfdc1934963053784573980de79d7b89840b9cfede6aa8ef8a438c05";
+        String oldText=desired.text.replace(PackPolicy.generation(),retiredGeneration);
+        for(String hook:PackPolicy.hooks().keySet())if(!PackPolicy.retiredRoster(retiredGeneration).contains(hook))oldText=oldText.replace(hook+" disabled\n", "");
+        oldText+="wordmaster.night.filter builtin\n";
         oldRemote.values.put(PackSnapshot.STATE,oldText);oldRemote.values.put(PackSnapshot.GENERATION,HookPack.digest(oldText.getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
         refuse(()->PackSnapshot.read(oldRemote.state()),"retired generation never executes");
         check(!PackPublication.reconcile(migrated,oldRemote)&&oldRemote.commits==0,"historical publication requires explicit replacement");

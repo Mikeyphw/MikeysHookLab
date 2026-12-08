@@ -1,6 +1,15 @@
 package com.mikeyphw.hooklab.qa;
 
 import android.content.Context;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+import androidx.test.core.app.ActivityScenario;
+import com.mikeyphw.hooklab.R;
+import com.mikeyphw.hooklab.packs.PackManagerActivity;
+import com.mikeyphw.hooklab.runtime.BuiltinRegistry;
+import com.mikeyphw.hooklab.runtime.pack.PackStore;
+import com.mikeyphw.hooklab.sdk.PackDefinitions;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.mikeyphw.hooklab.packs.VerifiedPackLoader;
@@ -13,7 +22,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import static org.junit.Assert.*;
 
-/** Loads independently built, signed real migration DEX. No third-party host or framework is invoked. */
+/** Loads independently built, signed real DEX and verifies external-only manager admission. No third-party host is invoked. */
 @RunWith(AndroidJUnit4.class)
 public final class Mod02PackArtTest {
     private static byte[] bytes(File path,int max)throws Exception {
@@ -30,5 +39,33 @@ public final class Mod02PackArtTest {
             archive[archive.length/2]^=1;
             try{HookPack.verify(archive,pub);fail("tampered archive accepted");}catch(IllegalArgumentException|java.security.GeneralSecurityException expected){/* fail closed */}
         }
+        // Verify the generic manager route for every runtime-only direct pack,
+        // without trusting a test key or selecting a pack for runtime execution.
+        PackStore store=new PackStore(new File(context.getFilesDir(),"hookpacks").toPath());
+        String before=store.state().reviewDigest();
+        for(HookSdk.ModuleDescriptor module:BuiltinRegistry.current().modules()){
+            if(!PackPolicy.MODULES.contains(module.id)||PackDefinitions.current().definition(module.id).builtinFallback)continue;
+            for(HookSdk.HookDescriptor hook:BuiltinRegistry.current().hooks()){
+                if(!hook.moduleId.equals(module.id))continue;
+                assertFalse(PackPolicy.builtinFallback(hook.id));
+                assertEquals("external-only hooks start disabled",com.mikeyphw.hooklab.runtime.pack.PackSnapshot.DISABLED,store.state().modes().get(hook.id));
+            }
+            try(ActivityScenario<PackManagerActivity> activity=ActivityScenario.launch(PackManagerActivity.appsIntent(context,module.id))){
+                long until=android.os.SystemClock.elapsedRealtime()+15000;
+                java.util.concurrent.atomic.AtomicBoolean ready=new java.util.concurrent.atomic.AtomicBoolean();
+                do{
+                    InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                    activity.onActivity(a->ready.set(!a.isFinishing()&&contains(a.getWindow().getDecorView(),module.title)&&contains(a.getWindow().getDecorView(),a.getString(R.string.mod03_pack_only))));
+                    if(!ready.get())Thread.sleep(100);
+                }while(!ready.get()&&android.os.SystemClock.elapsedRealtime()<until);
+                assertTrue("external-only manager route not ready: "+module.id,ready.get());
+            }
+        }
+        assertEquals("manager navigation must not activate packs",before,store.state().reviewDigest());
+    }
+    private static boolean contains(View view,String label){
+        if(view instanceof TextView&&view.isShown()&&label.contentEquals(((TextView)view).getText()))return true;
+        if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++)if(contains(group.getChildAt(i),label))return true;}
+        return false;
     }
 }
