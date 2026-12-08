@@ -51,13 +51,14 @@ public final class MerlinHookChecks {
         invoke(b,"render",null,state);check(Toast.shown==0,"no foreground session");
         invoke(b,"resume",activity,null);invoke(b,"render",null,state);check(Toast.shown==0,"baseline");
         state.i=List.of(new cyg("private-a"),new cyg("private-b"));SystemClock.now=1000;invoke(b,"render",null,state);check(Toast.shown==0,"rate limit");
-        SystemClock.now=5000;invoke(b,"render",null,state);check(Toast.shown==1&&Toast.last.equals("Sound ID: 1 newly detected species"),"count-only notice");
+        SystemClock.now=5000;invoke(b,"render",null,state);check(Toast.shown==1&&Toast.last.equals("Sound ID: 1 newly detected species · first observed +00:00:01"),"count-only notice");
         SystemClock.now=10000;invoke(b,"render",null,state);check(Toast.shown==1,"deduplicate");
         state.b=true;invoke(b,"render",null,state);check(Toast.cancelled==1,"pause cancels notice");
         state.b=false;state.i=List.of(new cyg("private-c"));invoke(b,"render",null,state);check(Toast.shown==1,"resume baseline");
         state.i=List.of(new cyg("private-c"),new cyg("private-d"));SystemClock.now=15000;Looper.main=false;invoke(b,"render",null,state);check(Toast.shown==1,"background thread pass-through");Looper.main=true;
         invoke(b,"render",null,state);check(Toast.shown==2,"foreground render");activity.focused=false;invoke(b,"render",null,state);check(Toast.cancelled==2,"focus loss cancels");
         activity.focused=true;invoke(b,"render",null,state);check(Toast.shown==2,"focus regain baseline");
+        state.i=List.of(new cyg("private-a"),new cyg("private-c"));SystemClock.now=20000;invoke(b,"render",null,state);check(Toast.shown==2,"same-session reappearance after focus gap suppressed");
         state.j=null;invoke(b,"render",null,state);check(Toast.shown==2,"missing session refused");state.j=new j$.time.LocalDateTime();invoke(b,"render",null,state);check(Toast.shown==2,"new valid session baseline");invoke(b,"pause",activity,null);SystemClock.now=30000;state.i=List.of(new cyg("private-e"));invoke(b,"render",null,state);check(Toast.shown==2,"no paused output");
         invoke(b,"resume",activity,null);invoke(b,"render",null,state);active.set(false);SystemClock.now=35000;state.i=List.of(new cyg("private-f"));invoke(b,"render",null,state);check(Toast.shown==2,"revocation pass-through");active.set(true);
         Chain hostFailure=new Chain(null,state);hostFailure.failure=new IllegalStateException("host original");try{b.callbacks.get(PREFIX+"render").intercept(hostFailure);throw new AssertionError("Host failure suppressed");}catch(IllegalStateException e){check(e==hostFailure.failure&&hostFailure.calls==1&&t.active()&&b.failures==0,"preserve original exception");}

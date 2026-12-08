@@ -32,6 +32,13 @@ class MerlinPackTests(unittest.TestCase):
         self.assertEqual(descriptor,render['descriptor'])
         self.assertIn('params[names.length] = int.class;',java)
 
+    def test_session_observation_contract(self):
+        policy = json.loads((ROOT / "modules/merlin/evidence/mfk01a-observation-policy.json").read_text())
+        self.assertEqual(policy["time_origin"], "first_valid_foreground_observation")
+        self.assertEqual(policy["clock"], "elapsedRealtime")
+        self.assertFalse(policy["persists_species"])
+        self.assertFalse(policy["acoustic_event_timestamp"])
+
     def test_detection_state(self):
         with tempfile.TemporaryDirectory() as td:
             subprocess.run(['javac', '--release', '17', '-Xlint:all', '-Werror', '-d', td, str(ROOT/'modules/merlin/src/DetectionTracker.java'), str(ROOT/'scripts/qa/MerlinDetectionChecks.java')], check=True, timeout=30)

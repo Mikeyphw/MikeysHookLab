@@ -31,6 +31,22 @@ public final class MerlinDetectionChecks {
         expect(t.observe("four",true,false,Set.of("new"),12000),0,"saturated session suppressed");
         expect(t.observe("five",true,false,Set.of("new"),18000),0,"next session recovery");
         expect(t.observe("five",true,false,Set.of("newer"),24000),1,"capacity recovers after session");
+        t.reset();
+        expect(t.observe("six",true,false,Set.of("a"),10000),0,"timestamp baseline");
+        expect(t.observe("six",true,false,Set.of("a","b"),11000),0,"timestamp queued");
+        expect(t.observe("six",true,false,Set.of("b","c"),15000),2,"batch timestamp");
+        if(t.firstObservedMillis("a")!=0 || t.firstObservedMillis("b")!=1000 || t.firstObservedMillis("c")!=5000 || t.noticeFirstObservedMillis()!=1000) throw new AssertionError("first observations not stable"); checks++;
+        if(!DetectionTracker.noticeText(2,3661000).equals("Sound ID: 2 newly detected species · first observed +01:01:01")) throw new AssertionError("elapsed timestamp"); checks++;
+        t.suspend();
+        expect(t.observe("six",true,false,Set.of("d"),20000),0,"gap baseline");
+        expect(t.observe("six",true,false,Set.of("a","b","c","d"),25000),0,"gap reappearance not duplicated");
+        if(t.firstObservedMillis("a")!=0 || t.firstObservedMillis("d")!=10000) throw new AssertionError("gap history"); checks++;
+        expect(t.observe("six",true,false,Set.of(""),26000),0,"malformed identity");
+        expect(t.observe("six",true,false,Set.of("e"),27000),0,"malformed frame rebaseline");
+        expect(t.observe("six",true,false,Set.of("a","e"),32000),0,"malformed frame preserves deduplication");
+        expect(t.observe("seven",true,false,Set.of("a"),33000),0,"new session resets timestamp");
+        if(t.firstObservedMillis("a")!=0 || t.firstObservedMillis("d")!=-1) throw new AssertionError("new session history"); checks++;
+        t.reset(); if(t.firstObservedMillis("a")!=-1 || t.noticeFirstObservedMillis()!=-1) throw new AssertionError("revocation wipes observations"); checks++;
         System.out.println("MERLIN_DETECTION_CHECKS_PASS checks="+checks);
     }
 }
