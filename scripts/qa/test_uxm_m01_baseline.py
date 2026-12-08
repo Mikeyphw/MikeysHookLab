@@ -1,10 +1,14 @@
 """Fail-closed controls for the new read-only M01 measurement campaign."""
 import copy
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+# Native forward validation imports this module from the repository root.
+qa_path=str(Path(__file__).resolve().parent)
+if qa_path not in sys.path:sys.path.insert(0,qa_path)
 import native_smoke as n
 import uxm_calibration as c
 import uxm_m01_baseline as m
@@ -162,7 +166,7 @@ class M01Baseline(unittest.TestCase):
         setup_phases={f'M01_{i}_{step}' for i in range(1,9) for step in ('HOME_ACTION','HOME_READY','MODULES_ACTION','MODULES_READY')}
         self.assertEqual(len(legacy_phases),170)
         self.assertEqual(len(setup_phases),32)
-        self.assertEqual(c.M01_PHASES,legacy_phases|setup_phases)
+        self.assertEqual(c.M01_PHASES,legacy_phases|setup_phases|{f'M01_{i}_APPS_SEARCH_IME' for i in range(1,9)})
         self.assertIn('M01_3_SETTINGS_BACK_FRAME',c.M01_PHASES)
         java=c.ROOT/'app/src/androidTest/java/com/mikeyphw/hooklab/qa'
         evidence=(java/'QaFailureEvidence.java').read_text()

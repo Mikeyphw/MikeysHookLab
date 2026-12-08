@@ -42,7 +42,7 @@ public final class PackStore {
         private final Map<String,String> modes=new TreeMap<>();
         private final Map<String,String> pins=new TreeMap<>();
         private final Set<String> revoked=new TreeSet<>();
-        private State(){for(String id:PackPolicy.hooks().keySet())modes.put(id,PackSnapshot.BUILTIN);}
+        private State(){for(String id:PackPolicy.hooks().keySet())modes.put(id,PackPolicy.defaultChoice(id));}
         public byte[] key(){return key==null?null:key.clone();}
         public String channel(){return channel;}
         public Map<String,Version> versions(){return Collections.unmodifiableMap(new TreeMap<>(versions));}
@@ -123,14 +123,17 @@ public final class PackStore {
             else throw new IOException("store row");
         }
         boolean retired=s.modes.containsKey(RETIRED_HOOK);Set<String> roster=new TreeSet<>(PackPolicy.hooks().keySet());if(retired)roster.add(RETIRED_HOOK);
-        if(s.revoked.size()>MAX_REVOKED||s.key!=null&&s.revoked.contains(HookPack.signerFingerprint(s.key))||!s.modes.keySet().equals(roster)||s.key==null&&!s.versions.isEmpty()||!java.util.Arrays.equals(bytes,encode(s)))throw new IOException("store identity");
+        boolean migrate=!s.modes.keySet().equals(roster)&&PackPolicy.knownRoster(s.modes.keySet())&&roster.containsAll(s.modes.keySet());
+        if(migrate)for(String missing:roster)if(!s.modes.containsKey(missing)&&!PackSnapshot.DISABLED.equals(PackPolicy.defaultChoice(missing)))throw new IOException("missing reviewed builtin state");
+        if(s.revoked.size()>MAX_REVOKED||s.key!=null&&s.revoked.contains(HookPack.signerFingerprint(s.key))||!s.modes.keySet().equals(roster)&&!migrate||s.key==null&&!s.versions.isEmpty()||!java.util.Arrays.equals(bytes,encode(s)))throw new IOException("store identity");
         for(Map.Entry<String,Version> e:s.versions.entrySet()){String[] high=s.highWater.get(e.getKey());if(high==null||!high[0].equals(e.getValue().highestVersion)||!high[1].equals(e.getValue().highestDigest))throw new IOException("highwater mismatch");}
         if(s.key==null&&!s.highWater.isEmpty())throw new IOException("untrusted highwater");
         if(retired){
             if("pack".equals(s.modes.get(RETIRED_HOOK))&&!s.versions.containsKey(RETIRED_MODULE))throw new IOException("missing retired selection");
-            s.modes.remove(RETIRED_HOOK);s.versions.remove(RETIRED_MODULE);s.highWater.remove(RETIRED_MODULE);s.pins.remove(RETIRED_MODULE);save(s);
+            s.modes.remove(RETIRED_HOOK);s.versions.remove(RETIRED_MODULE);s.highWater.remove(RETIRED_MODULE);s.pins.remove(RETIRED_MODULE);
         }else if(s.versions.containsKey(RETIRED_MODULE)||s.highWater.containsKey(RETIRED_MODULE)||s.pins.containsKey(RETIRED_MODULE))throw new IOException("retired store identity");
-        s.snapshot();return s;
+        if(migrate)for(String id:PackPolicy.hooks().keySet())s.modes.putIfAbsent(id,PackPolicy.defaultChoice(id));
+        if(retired||migrate)save(s);s.snapshot();return s;
     }
     private void save(State s)throws IOException,GeneralSecurityException{s.snapshot();byte[] bytes=encode(s);if(bytes.length>MAX_STATE)throw new IOException("store size");atomic(journal,bytes,"STATE");}
     public State state()throws IOException,GeneralSecurityException{return locked(s->s);}

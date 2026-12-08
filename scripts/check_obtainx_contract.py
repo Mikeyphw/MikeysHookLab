@@ -2,6 +2,8 @@
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from check_apk import reviewed_scope
+
 ROOT=Path(__file__).resolve().parents[1]
 J=ROOT/'app/src/main/java/com/mikeyphw/hooklab/obtainx'
 
@@ -20,11 +22,9 @@ cat=(ROOT/'app/src/main/java/com/mikeyphw/hooklab/core/TweakCatalog.java').read_
 manifest=ET.parse(ROOT/'app/src/main/AndroidManifest.xml')
 ns='{http://schemas.android.com/apk/res/android}'
 queries=manifest.findall('./queries/package')
-assert [x.get(ns+'name') for x in queries]==[
-    'br.art.code.meucronogramacapilar','com.machiav3lli.fdroid',
-    'com.looker.droidify','com.openai.chatgpt','dev.bikram.obtainx','com.termux']
+assert [x.get(ns+'name') for x in queries]==reviewed_scope()+['dev.bikram.obtainx','com.termux']
 assert [p.get(ns+'name') for p in manifest.findall('uses-permission')]==['com.termux.permission.RUN_COMMAND','android.permission.INTERNET']
-assert {a.get(ns+'name') for a in manifest.findall('./application/activity')}=={'.ui.MainActivity','.mcc.MccControlActivity','.termux.TermuxBridgeActivity','.packs.PackManagerActivity','.packs.RepositoryActivity'}
+assert {a.get(ns+'name') for a in manifest.findall('./application/activity')}=={'.ui.MainActivity','.mcc.MccControlActivity','.termux.TermuxBridgeActivity','.packs.PackManagerActivity','.packs.RepositoryActivity','.root.RootCapabilityActivity'}
 for required in ['NEO_CODE = 1304L','DROIDIFY_CODE = 780L',
     'NEO_VERSION = "1.3.3"','DROIDIFY_VERSION = "0.7.8"',
     'neostore.obtainx.manual','droidify.obtainx.manual']:
@@ -72,8 +72,7 @@ assert 'dev.bikram.obtainx' not in cat # never scope destination
 assert 'versionCode 11' in (ROOT/'app/build.gradle').read_text()
 assert "versionName '0.8.0'" in (ROOT/'app/build.gradle').read_text()
 scope=(ROOT/'app/src/main/resources/META-INF/xposed/scope.list').read_text(encoding='utf-8').splitlines()
-assert scope==['br.art.code.meucronogramacapilar','com.machiav3lli.fdroid',
-               'com.looker.droidify','com.openai.chatgpt']
+assert scope==reviewed_scope()
 assert 'dev.bikram.obtainx' not in scope
 assert 'staticScope=false' in (ROOT/'app/src/main/resources/META-INF/xposed/module.prop').read_text()
 assert (ROOT/'app/src/test/java/com/mikeyphw/hooklab/obtainx/SourcePolicyTest.java').is_file()

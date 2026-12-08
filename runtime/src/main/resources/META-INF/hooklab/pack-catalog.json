@@ -1,0 +1,51 @@
+{
+  "schema": "hooklab.reviewed.pack.catalog.v1",
+  "packs": {
+    "obtainx": {
+      "builtin_fallback": true,
+      "source": "migration",
+      "ui": false,
+      "ui_allowed": true,
+      "test_version": "1.0.0",
+      "first_release": "1.1.0",
+      "settings": {
+        "1": "0.0.0"
+      },
+      "configuration": null
+    },
+    "chatgpt": {
+      "builtin_fallback": true,
+      "source": "migration",
+      "ui": true,
+      "ui_allowed": true,
+      "test_version": "1.1.0",
+      "first_release": "1.2.0",
+      "settings": {
+        "1": "0.0.0",
+        "2": "1.1.0"
+      },
+      "configuration": {
+        "kind": "legacy_chatgpt",
+        "hook": "chatgpt.codeblock.termux.handoff",
+        "target": "com.openai.chatgpt",
+        "schema": 2,
+        "fields": {}
+      }
+    }
+  },
+  "retired_generations": {
+    "c2f233ab5e39fcdeb3f971318e70f60b438a19615bcb7c3a56643ac82a0679f3": [
+      "chatgpt.codeblock.copy.probe",
+      "chatgpt.codeblock.termux.handoff",
+      "droidify.obtainx.manual",
+      "neostore.obtainx.manual"
+    ],
+    "c42703e5dfdc1934963053784573980de79d7b89840b9cfede6aa8ef8a438c05": [
+      "chatgpt.codeblock.copy.probe",
+      "chatgpt.codeblock.termux.handoff",
+      "droidify.obtainx.manual",
+      "neostore.obtainx.manual",
+      "wordmaster.night.filter"
+    ]
+  }
+}

@@ -49,6 +49,16 @@ class GitPlanTests(unittest.TestCase):
         p=self.plan({'tools/hooklabctl/main.go':'package main','tools/hooklabctl/go.mod':'module fixture'});self.assertEqual(required(p),{'source','go'})
     def test_reviewed_runtime_boundary(self):
         p=self.plan({RUNTIME:'after'});self.assertEqual(required(p),{'source','android','ci24'});self.assertFalse(p['gates']['visual']['required'])
+    def test_reviewed_root_backend_boundaries(self):
+        for path in sorted(q.ROOT_BACKEND_PATHS):write(self.root,path,'before')
+        self.base=commit(self.root)
+        p=self.plan({path:'after' for path in q.ROOT_BACKEND_PATHS})
+        self.assertEqual(required(p),{'source','android','ci24'});self.assertFalse(p['gates']['visual']['required'])
+        self.assertEqual(required(self.plan({'app/src/main/assets/root01/unknown.sh':'new'})),q.FULL)
+    def test_root_backend_addition_not_a_reviewed_modification(self):
+        path='app/src/main/assets/root01/lease.sh'
+        if (self.root/path).exists():(self.root/path).unlink();self.base=commit(self.root)
+        self.assertEqual(required(self.plan({path:'new'})),q.FULL)
     def test_reviewed_functional_boundary(self):
         p=self.plan({FUNCTIONAL:'after'});self.assertEqual(required(p),{'source','android','ci24','terminal','functional','adaptive'});self.assertEqual(p['adaptive_cases'],['api36-390']);self.assertEqual(p['functional_tests'],['termux'])
     def test_shared_sdk_fans_out(self):

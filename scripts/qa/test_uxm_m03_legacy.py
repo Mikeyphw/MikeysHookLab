@@ -1,9 +1,13 @@
 """Independent test-only source derivation and failure/evidence controls."""
 import copy
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+# Native forward validation imports this module from the repository root.
+qa_path=str(Path(__file__).resolve().parent)
+if qa_path not in sys.path:sys.path.insert(0,qa_path)
 import uxm_calibration as c
 import uxm_m01_legacy as old
 import uxm_m03_legacy as m
@@ -75,7 +79,10 @@ class LegacyM03Tests(unittest.TestCase):
         for name in ('android.yml','hooklab-ci24.yml','hooklab-uxm02-acquisition.yml'):
             path='.github/workflows/'+name
             original=git(c.ROOT,'show','d24a105234bc2e53303e53f38ef6eb1a7a5c8dad:'+path,raw=True)
-            self.assertEqual((c.ROOT/path).read_bytes(),migrated_workflow(original,'02') if name=='hooklab-uxm02-acquisition.yml' else original)
+            if name=='android.yml':
+                from reviewed_ci_migration import assert_reviewed_workflow
+                assert_reviewed_workflow(self,name,original)
+            else:self.assertEqual((c.ROOT/path).read_bytes(),migrated_workflow(original,'02') if name=='hooklab-uxm02-acquisition.yml' else original)
 
         from test_uxm_m03_candidate import verify_workflow
         verify_workflow()

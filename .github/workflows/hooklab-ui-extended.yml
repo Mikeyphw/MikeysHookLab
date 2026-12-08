@@ -23,6 +23,7 @@ on:
         default: full
 permissions:
   contents: read
+  actions: read
 jobs:
   build:
     if: ${{ !inputs.shared_apks }}
@@ -104,9 +105,11 @@ jobs:
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         with:
-          name: hooklab-matrix-apks-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-matrix-apks-${{ github.run_id }}-{attempt}
+          producer: Android build, unit tests and lint
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/matrix-apks
       - uses: actions/setup-python@v6
         with:
@@ -152,13 +155,16 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install 'Pillow==11.3.0'
       - uses: actions/download-artifact@v8
+        if: github.run_attempt == 1 || github.workflow != 'HookLab Android CI' || github.event_name != 'pull_request'
         with:
           pattern: hooklab-extended-${{ github.run_id }}-${{ github.run_attempt }}-*
           path: artifacts
           merge-multiple: false
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         with:
-          name: hooklab-matrix-apks-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-matrix-apks-${{ github.run_id }}-{attempt}
+          producer: Android build, unit tests and lint
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/matrix-apks
       - name: Verify exact matrix roster and all evidence
         env:
@@ -167,13 +173,19 @@ jobs:
           MATRIX_CASES: ${{ inputs.matrix_cases }}
           MATRIX_PHASE: ${{ inputs.phase || 'full' }}
           MATRIX_RESULT: ${{ needs.adaptive.result }}
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -Eeuo pipefail
-          mkdir -p cases
-          for path in artifacts/hooklab-extended-${{ github.run_id }}-${{ github.run_attempt }}-*; do
-            name="${path##*/}"
-            mv -- "$path" "cases/${name#hooklab-extended-${{ github.run_id }}-${{ github.run_attempt }}-}"
-          done
+          if [[ "$GITHUB_RUN_ATTEMPT" -gt 1 && "$GITHUB_WORKFLOW" == 'HookLab Android CI' && "$EVENT_NAME" == pull_request ]]; then
+            python3 -B scripts/qa/rerun_artifacts.py --matrix "$SELECTED_CASES" --phase "$MATRIX_PHASE" --out cases
+          else
+            mkdir -p cases
+            for path in artifacts/hooklab-extended-${{ github.run_id }}-${{ github.run_attempt }}-*; do
+              name="${path##*/}"
+              mv -- "$path" "cases/${name#hooklab-extended-${{ github.run_id }}-${{ github.run_attempt }}-}"
+            done
+          fi
           python3 -B scripts/qa/adaptive_matrix.py aggregate --out cases --apks "$RUNNER_TEMP/matrix-apks" --selected-json "$SELECTED_CASES" --matrix-phase "$MATRIX_PHASE" --matrix-cases "$MATRIX_CASES" --matrix-result "$MATRIX_RESULT" > "$RUNNER_TEMP/extended-summary.json"
           if [ "$SHARED_APKS" = true ]; then test '${{ needs.build.result }}' = skipped; else test '${{ needs.build.result }}' = success; fi
       - uses: actions/upload-artifact@v7.0.2

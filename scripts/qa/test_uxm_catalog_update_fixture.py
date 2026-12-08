@@ -1,7 +1,14 @@
 """The exact local signed input format is exercised by production JVM readers."""
-import subprocess, tempfile, unittest
+import subprocess
+import sys
+import tempfile
+import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 import uxm_catalog_update_fixture as fixture
+
 
 class SignedCatalogFixtureTests(unittest.TestCase):
     def test_production_pack_cache_and_update_projection(self):
@@ -16,7 +23,7 @@ class SignedCatalogFixtureTests(unittest.TestCase):
             subprocess.run(['javac','--release','17','-Xlint:all','-Werror','-d',str(classes),*map(str,sources)],check=True,timeout=60)
             result=subprocess.run(['java','-cp',str(classes)+':'+str(root/'runtime/src/main/resources'),'UxmCatalogUpdateChecks',str(data),str(path/'store')],check=True,capture_output=True,text=True,timeout=30)
             self.assertIn('UXM_SIGNED_CATALOG_FIXTURE_PASS NOT_ACTIVATED NOT_QUALIFIED',result.stdout)
-            self.assertEqual(set(x.name for x in data.iterdir()),set(fixture.FILES))
+            self.assertEqual({x.name for x in data.iterdir()},set(fixture.FILES))
             with self.assertRaises(ValueError):fixture.generate(data)
 
 if __name__=='__main__':unittest.main()

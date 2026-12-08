@@ -254,23 +254,27 @@ def performance(out):
     write(out/'binding.json',{'identity':ident,'environment':env,'app_apk_sha256':app,'test_apk_sha256':test,'display_before':before,'display_after':after,'performance_sha256':sha(out/'performance.json'),'observations':performance_records(out,ident),'approval':REVIEW,'budgets':None})
 
 
-def verify_performance(folder,baseline,ident):
+def verify_performance(folder,baseline,ident,baseline_ident=None):
     import native_smoke as n
-    roster(folder,('performance.json','binding.json'));b=obj(folder/'binding.json');base=obj(baseline/'receipt.json');require(all(base[k]==v for k,v in ident.items()) and base['status']=='BASELINE_PASS_NOT_VISUAL_APPROVAL','Workspace performance baseline identity');env=obj(baseline/'environment.json');require(sha(baseline/'environment.json')==base['environment_sha256'],'Workspace environment hash drift');n.validate_environment(env);display=b['display_before'];require(display==b['display_after'] and set(display)=={'size','rotation_state','viewport'} and full.valid_rotation_state(display['rotation_state']),'Workspace performance display drift');v=display['viewport'];require(set(v)=={'source','hardware_accelerated','density','screen_px','insets_px','rotation'} and v['source']==ident['source_sha'] and v['hardware_accelerated'] is True and v['density']==2 and v['rotation']==0 and v['screen_px']==[env['width_px'],env['height_px']] and full.natural_size(v['screen_px'],v['rotation'])==(display['size'][1] or display['size'][0]),'Workspace performance display witness drift')
+    from rerun_artifacts import same_acquisition_scope
+    baseline_ident=same_acquisition_scope(ident,ident if baseline_ident is None else baseline_ident)
+    roster(folder,('performance.json','binding.json'));b=obj(folder/'binding.json');base=obj(baseline/'receipt.json');require(all(base[k]==v for k,v in (baseline_ident or ident).items()) and base['status']=='BASELINE_PASS_NOT_VISUAL_APPROVAL','Workspace performance baseline identity');env=obj(baseline/'environment.json');require(sha(baseline/'environment.json')==base['environment_sha256'],'Workspace environment hash drift');n.validate_environment(env);display=b['display_before'];require(display==b['display_after'] and set(display)=={'size','rotation_state','viewport'} and full.valid_rotation_state(display['rotation_state']),'Workspace performance display drift');v=display['viewport'];require(set(v)=={'source','hardware_accelerated','density','screen_px','insets_px','rotation'} and v['source']==ident['source_sha'] and v['hardware_accelerated'] is True and v['density']==2 and v['rotation']==0 and v['screen_px']==[env['width_px'],env['height_px']] and full.natural_size(v['screen_px'],v['rotation'])==(display['size'][1] or display['size'][0]),'Workspace performance display witness drift')
     require(b=={'identity':ident,'environment':env,'app_apk_sha256':base['app_apk_sha256'],'test_apk_sha256':base['android_test_apk_sha256'],'display_before':display,'display_after':display,'performance_sha256':sha(folder/'performance.json'),'observations':performance_records(folder,ident),'approval':REVIEW,'budgets':None},'Workspace performance binding drift');return b
 
 
-def compare(browser_path,native_path,baseline,performance_path,ident):
+def compare(browser_path,native_path,baseline,performance_path,ident,baseline_ident=None):
+    from rerun_artifacts import same_acquisition_scope
+    baseline_ident=same_acquisition_scope(ident,ident if baseline_ident is None else baseline_ident)
     from PIL import Image
     from uxm_visual import image
     from visual import metrics
-    b=verify_browser(browser_path,ident);nr=native_records(native_path,browser_path,ident);nb=obj(native_path/'binding.json');base=obj(baseline/'receipt.json');require(all(base[k]==v for k,v in ident.items()) and nb=={'identity':ident,'apk_sha256':base['app_apk_sha256'],'test_apk_sha256':base['android_test_apk_sha256'],'records':nr,'approval':REVIEW,'admission':False},'Workspace APK/run binding drift');records={}
+    b=verify_browser(browser_path,ident);nr=native_records(native_path,browser_path,ident);nb=obj(native_path/'binding.json');base=obj(baseline/'receipt.json');require(all(base[k]==v for k,v in (baseline_ident or ident).items()) and nb=={'identity':ident,'apk_sha256':base['app_apk_sha256'],'test_apk_sha256':base['android_test_apk_sha256'],'records':nr,'approval':REVIEW,'admission':False},'Workspace APK/run binding drift');records={}
     for key,c in cases().items():
         s=obj(browser_path/'first'/(key+'.spec.json'));a=image(browser_path/'first'/(key+'.neutral.png'),c['viewport']);row={};native_images={}
         for part in ('first','second'):
             v=image(native_path/part/(key+'.png')).crop(tuple(nr[key][part]['bounds_px'])).resize(tuple(c['viewport']),Image.Resampling.BOX);native_images[part]=v;row[part]={name:metrics(a.crop(tuple(bx)),v.crop(tuple(bx))) for name,bx in s['regions'].items()}
         records[key]={'native_repeat_observation':metrics(native_images['first'],native_images['second']),'region_bounds':s['regions'],'observations':row,'candidate_envelope':{name:{'observed_min_ssim':min(row[p][name]['ssim'] for p in row),'observed_max_changed_pixel_ratio':max(row[p][name]['changed_pixel_ratio'] for p in row)} for name in s['regions']}}
-    return {'schema':'hooklab.uxm.workspace-calibration-report.v1','identity':ident,'browser':b,'native':nr,'apk_sha256':nb['apk_sha256'],'test_apk_sha256':nb['test_apk_sha256'],'cases':records,'legacy_performance':verify_performance(performance_path,baseline,ident),'approval':REVIEW,'admission':False,'raster_limits':None,'performance_budgets':None,'goldens':None}
+    return {'schema':'hooklab.uxm.workspace-calibration-report.v1','identity':ident,'browser':b,'native':nr,'apk_sha256':nb['apk_sha256'],'test_apk_sha256':nb['test_apk_sha256'],'cases':records,'legacy_performance':verify_performance(performance_path,baseline,ident,baseline_ident),'approval':REVIEW,'admission':False,'raster_limits':None,'performance_budgets':None,'goldens':None}
 
 
 LEGACY_PARTS={'browser','native','f07-browser','route-layouts','route-browser','full-browser','full-native','route-native','report.json','full-report.json','route-report.json'}
@@ -278,17 +282,20 @@ WORKSPACE_PARTS={'workspace-browser','workspace-native','workspace-performance'}
 
 
 def merge_parts(legacy,workspace,baseline,out,ident):
-    """Join disjoint exact-attempt evidence only after independently checking it."""
+    """Join disjoint verified acquisition evidence; retain each original identity."""
+    from rerun_artifacts import identity_for
+    legacy_ident=identity_for(legacy,ident);baseline_ident=identity_for(baseline,ident);workspace_ident=identity_for(workspace,ident)
+    require(legacy_ident==baseline_ident,'Legacy/baseline acquisition mismatch')
     roster(legacy,LEGACY_PARTS);roster(workspace,WORKSPACE_PARTS)
     for part in (legacy,workspace,baseline):
         require(not part.is_symlink() and all(not x.is_symlink() for x in part.rglob('*')),'Calibration artifact symlink refused')
     # The legacy worker must pass independently before this job starts. The
     # final Android aggregate independently recomputes every legacy receipt.
     # Check run/attempt and APK identities here without a third legacy raster pass.
-    base=obj(baseline/'receipt.json');require(all(base.get(k)==v for k,v in ident.items()) and base.get('status')=='BASELINE_PASS_NOT_VISUAL_APPROVAL','Workspace join baseline identity drift')
+    base=obj(baseline/'receipt.json');require(all(base.get(k)==v for k,v in baseline_ident.items()) and base.get('status')=='BASELINE_PASS_NOT_VISUAL_APPROVAL','Workspace join baseline identity drift')
     for name in ('report.json','full-report.json','route-report.json'):
-        report=obj(legacy/name);require(report.get('identity')==ident and report.get('apk_sha256')==base.get('app_apk_sha256') and report.get('test_apk_sha256')==base.get('android_test_apk_sha256') and report.get('admission') is False,'Legacy partition identity drift ' + name)
-    report=compare(workspace/'workspace-browser',workspace/'workspace-native',baseline,workspace/'workspace-performance',ident)
+        report=obj(legacy/name);require(report.get('identity')==legacy_ident and report.get('apk_sha256')==base.get('app_apk_sha256') and report.get('test_apk_sha256')==base.get('android_test_apk_sha256') and report.get('admission') is False,'Legacy partition identity drift ' + name)
+    report=compare(workspace/'workspace-browser',workspace/'workspace-native',baseline,workspace/'workspace-performance',workspace_ident,baseline_ident)
     require(not out.exists() and not out.is_symlink(),'Fresh combined calibration output required')
     out.mkdir(parents=True)
     try:
@@ -299,7 +306,7 @@ def merge_parts(legacy,workspace,baseline,out,ident):
                 if item.is_dir():shutil.copytree(item,target)
                 else:shutil.copyfile(item,target)
         write(out/'workspace-report.json',report)
-        require(read(out/'workspace-report.json')==canonical(compare(out/'workspace-browser',out/'workspace-native',baseline,out/'workspace-performance',ident))+b'\n','Workspace independent recomputation drift')
+        require(read(out/'workspace-report.json')==canonical(compare(out/'workspace-browser',out/'workspace-native',baseline,out/'workspace-performance',workspace_ident,baseline_ident))+b'\n','Workspace independent recomputation drift')
         roster(out,LEGACY_PARTS|WORKSPACE_PARTS|{'workspace-report.json'})
     except BaseException:
         # No combined success artifact may survive a failed join. Original
@@ -321,7 +328,9 @@ def main():
     if a.mode=='performance':performance(a.out);return
     require(a.browser is not None,'Workspace browser evidence required')
     if a.mode=='native':native(a.out,a.browser);return
-    require(a.native is not None and a.baseline is not None and a.performance is not None,'Workspace native/baseline/performance required');data=canonical(compare(a.browser,a.native,a.baseline,a.performance,n.expected_identity()))+b'\n'
+    from rerun_artifacts import identity_for
+    ident=n.expected_identity()
+    require(a.native is not None and a.baseline is not None and a.performance is not None,'Workspace native/baseline/performance required');data=canonical(compare(a.browser,a.native,a.baseline,a.performance,identity_for(a.native,ident),identity_for(a.baseline,ident)))+b'\n'
     if a.mode=='compare':
         with a.out.open('xb') as f:f.write(data)
     else:require(read(a.out)==data,'Workspace independent recomputation drift')

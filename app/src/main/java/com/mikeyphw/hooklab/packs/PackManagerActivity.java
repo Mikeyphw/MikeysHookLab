@@ -194,7 +194,7 @@ public final class PackManagerActivity extends AppCompatActivity {
             else if(PackPublication.reconcile(store,r)){state=getString(R.string.pack_remote_ready);generation=PackSnapshot.read(r.state()).generation;if(!generation.equals(catalog.state.snapshot().generation)){state=getString(R.string.pack_remote_pending);generation="";}}
             else state=getString(R.string.pack_remote_pending);
             scope=r.scope();enabled=r.flags(TweakKeys.GROUP,false);locked=r.flags(TweakDiagnostics.GROUP,true);
-            for(String module:List.of(ChatGptConfig.MODULE))try{
+            for(String module:com.mikeyphw.hooklab.sdk.PackDefinitions.current().configuredModules())try{
                 ConfigurationSession currentSession=new ConfigurationSession(drafts,module);ConfigurationDraftStore.Draft beforeDraft=null;
                 try{beforeDraft=currentSession.read();}catch(IOException ignored){/* corrupt local draft is reported separately */}
                 FrameworkPackRemote.Configuration observed=r.configuration(module);configurations.put(module,observed);
@@ -218,8 +218,9 @@ public final class PackManagerActivity extends AppCompatActivity {
         if(previous!=null)previous.dismiss();
     }
     private void confirmDistribution(int title,CharSequence message,Runnable yes){showDistribution(new MaterialAlertDialogBuilder(this).setTitle(title).setView(RemainingSurfaceUi.reviewMessage(this,message)).setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok,(d,w)->{if(visible&&alive()&&!busy)yes.run();}));}
+    private String noArchive(String module){return getString(PackPolicy.MODULES.contains(module)&&!com.mikeyphw.hooklab.sdk.PackDefinitions.current().definition(module).builtinFallback?R.string.mod03_pack_only:R.string.mod03_builtin);}
     private String archiveDetails(PackStore.PackMetadata p){return getString(R.string.mod03_archive,p.version,p.channel,p.archiveSha256)+"\n"+getString(R.string.mod03_provenance,p.signer,p.sourceSha,p.sourceTree,p.runId,p.runAttempt,p.settingsSchema);}
-    private void versionHistory(Model m,HookSdk.ModuleDescriptor module){PackStore.PackMetadata current=m.catalog.current.get(module.id),previous=m.catalog.previous.get(module.id);String message=getString(R.string.mod03_current_archive)+"\n"+(current==null?getString(R.string.mod03_builtin):archiveDetails(current))+"\n\n"+getString(R.string.mod03_previous_archive)+"\n"+(previous==null?getString(R.string.uxm04_no_previous):archiveDetails(previous));
+    private void versionHistory(Model m,HookSdk.ModuleDescriptor module){PackStore.PackMetadata current=m.catalog.current.get(module.id),previous=m.catalog.previous.get(module.id);String message=getString(R.string.mod03_current_archive)+"\n"+(current==null?noArchive(module.id):archiveDetails(current))+"\n\n"+getString(R.string.mod03_previous_archive)+"\n"+(previous==null?getString(R.string.uxm04_no_previous):archiveDetails(previous));
         MaterialAlertDialogBuilder builder=new MaterialAlertDialogBuilder(this).setTitle(R.string.uxm04_version_history).setView(RemainingSurfaceUi.reviewMessage(this,message)).setNegativeButton(android.R.string.cancel,null);
         if(previous!=null&&current!=null)builder.setPositiveButton(R.string.pack_rollback,(d,w)->confirmDistribution(R.string.pack_rollback,getString(R.string.uxm04_rollback_review,current.version,previous.version)+"\n\n"+getString(R.string.pack_rollback_prompt)+"\n"+previous.archiveSha256,()->execute(()->{store.rollbackReviewed(module.id,m.local.reviewDigest());return null;},ignored->refresh())));
         showDistribution(builder);
@@ -243,7 +244,7 @@ public final class PackManagerActivity extends AppCompatActivity {
         String compatibility=version==null?getString(R.string.mod03_unknown):getString(version>=hook.minVersion&&version<=hook.maxVersion?R.string.mod03_compatible:R.string.mod03_incompatible);
         String scope=m.scope==null?getString(R.string.mod03_unknown):getString(m.scope.contains(hook.packageName)?R.string.mod03_yes:R.string.mod03_no);
         Boolean on=m.enabled.get(hook.id),lock=m.locked.get(hook.id);String mode=m.local.modes().get(hook.id);
-        return getString(R.string.mod03_hook_state,hook.packageName,installed,compatibility,scope,on==null?getString(R.string.mod03_unknown):getString(on?R.string.mod03_yes:R.string.mod03_no),lock==null?getString(R.string.mod03_unknown):getString(lock?R.string.mod03_yes:R.string.mod03_no),mode==null?getString(R.string.mod03_builtin):mode);
+        return getString(R.string.mod03_hook_state,hook.packageName,installed,compatibility,scope,on==null?getString(R.string.mod03_unknown):getString(on?R.string.mod03_yes:R.string.mod03_no),lock==null?getString(R.string.mod03_unknown):getString(lock?R.string.mod03_yes:R.string.mod03_no),mode==null?noArchive(hook.moduleId):mode);
     }
     private void hooks(Model m,HookSdk.ModuleDescriptor module){
         heading(getString(R.string.ui05_group_hooks));
@@ -279,10 +280,12 @@ public final class PackManagerActivity extends AppCompatActivity {
         hero.removeAllViews();hero.setVisibility(View.VISIBLE);tabStrip.setVisibility(View.VISIBLE);
         ImageView icon=new ImageView(this);icon.setImageResource(R.drawable.ic_hooklab);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         UnifiedCatalog.Module entry=CatalogHolder.INSTANCE.module(module.id);
-        if(entry!=null&&entry.group.packages.size()==1)try{icon.setImageDrawable(getPackageManager().getApplicationIcon(entry.group.packages.iterator().next()));}catch(PackageManager.NameNotFoundException|RuntimeException ignored){}
+        int reviewedIcon=com.mikeyphw.hooklab.ui.PackIconProvider.resource(this,module.id);
+        if(reviewedIcon!=0)icon.setImageResource(reviewedIcon);
+        else if(entry!=null&&entry.group.packages.size()==1)try{icon.setImageDrawable(getPackageManager().getApplicationIcon(entry.group.packages.iterator().next()));}catch(PackageManager.NameNotFoundException|RuntimeException ignored){}
         boolean compact=getResources().getConfiguration().screenHeightDp<420||getResources().getConfiguration().fontScale>=1.6f;LinearLayout summary=WorkspaceUi.column(this);
         PackStore.PackMetadata current=m.catalog.current.get(module.id);
-        summary.addView(WorkspaceUi.label(this,current==null?getString(R.string.mod03_builtin):getString(R.string.mod03_selected_version,current.version)+" · "+current.channel,13,false));
+        summary.addView(WorkspaceUi.label(this,current==null?noArchive(module.id):getString(R.string.mod03_selected_version,current.version)+" · "+current.channel,13,false));
         if(!compact)summary.addView(WorkspaceUi.label(this,m.remote,13,true));
         summary.addView(WorkspaceUi.label(this,getString(m.generation.isEmpty()?R.string.uxm02_publication_unknown:R.string.uxm02_published),13,true));
         hero.addView(WorkspaceUi.header(this,icon,summary,compact));
@@ -356,6 +359,8 @@ public final class PackManagerActivity extends AppCompatActivity {
                             @Override public com.mikeyphw.hooklab.sdk.ModuleUiResources resources(){return verified.uiResources;}
                             @Override public ChatGptConfig.Document chatGptSettings(){if(!ChatGptConfig.MODULE.equals(id)||m.configuration(id)==null||!configurationSupported(m,id))throw new IllegalStateException("configuration unavailable");return (ChatGptConfig.Document)m.configuration(id).current;}
                             @Override public void reviewChatGptSettings(ChatGptConfig.Document draft){if(importedProvider!=custom||!visible||busy||latest!=m||!ChatGptConfig.MODULE.equals(id))throw new IllegalStateException("provider inactive");saveConfiguration(m,java.util.Objects.requireNonNull(draft));}
+                            @Override public ModuleConfig.ProfileDocument<?,?> configuration(){if(importedProvider!=custom||!visible||latest!=m||m.configuration(id)==null||!configurationSupported(m,id))throw new IllegalStateException("configuration unavailable");return m.configuration(id).current;}
+                            @Override public void reviewConfiguration(ModuleConfig.ProfileDocument<?,?> draft){if(importedProvider!=custom||!visible||busy||latest!=m||!configurationSupported(m,id)||draft==null||!id.equals(draft.module()))throw new IllegalStateException("provider inactive");saveConfiguration(m,draft);}
                             @Override public TextView heading(CharSequence label){TextView t=new TextView(PackManagerActivity.this);t.setText(label);t.setTextSize(20);FlatUi.sectionHeading(t);return t;}
                             @Override public Button button(CharSequence label,Runnable callback){MaterialButton b=new MaterialButton(PackManagerActivity.this);FlatUi.button(b);b.setText(label);b.setOnClickListener(v->{if(importedProvider==custom&&visible&&!busy&&latest==m)try{callback.run();}catch(RuntimeException|LinkageError|AssertionError failure){destroyImported();status.setText(R.string.mod03_ui_failed);}});return b;}
                         };
@@ -366,11 +371,13 @@ public final class PackManagerActivity extends AppCompatActivity {
                 });
             }).show());
     }
-    private static boolean typedModule(String module){return ChatGptConfig.MODULE.equals(module);}
+    private static boolean typedModule(String module){return ModuleConfig.configured(module);}
     private boolean configurationSupported(Model m,String module){
-        String hook=ChatGptConfig.MODULE.equals(module)?ChatGptConfig.HOOK:null;
-        if(hook==null)return false;String mode=m.local.modes().get(hook);PackStore.PackMetadata pack=m.catalog.current.get(module);
-        return PackSnapshot.BUILTIN.equals(mode)||"pack".equals(mode)&&pack!=null&&pack.settingsSchema==2;
+        if(!typedModule(module))return false;
+        com.mikeyphw.hooklab.sdk.PackDefinitions.Configuration config=ModuleConfig.definition(module);
+        PackStore.PackMetadata pack=m.catalog.current.get(module);
+        if(ChatGptConfig.MODULE.equals(module)&&PackSnapshot.BUILTIN.equals(m.local.modes().get(config.hook)))return true;
+        return pack!=null&&pack.settingsSchema==config.schema&&config.readers().stream().anyMatch(id->"pack".equals(m.local.modes().get(id)));
     }
     private boolean conflicts(Model m){FrameworkPackRemote.Configuration frame=m.configuration(moduleId);return localDraft!=null&&frame!=null&&localDraft.conflicts(frame.current,frame.previous);}
     private boolean canEdit(Model m){return session!=null&&!draftError&&configurationSupported(m,moduleId)&&m.configuration(moduleId)!=null&&m.configuration(moduleId).service==app.currentService()&&!conflicts(m)&&(localDraft==null||!localDraft.pending());}
@@ -415,7 +422,7 @@ public final class PackManagerActivity extends AppCompatActivity {
         default:throw new IllegalArgumentException("unknown configuration field");}}
     private String reviewText(ModuleConfig.ProfileDocument<?,?> before,ModuleConfig.ProfileDocument<?,?> after){
         StringBuilder text=new StringBuilder();for(ConfigurationDiff.Change change:ConfigurationDiff.between(before,after)){
-            if(text.length()>0)text.append("\n\n");String name=getString(fieldLabel(change.field)),old=reviewValue(change.field,change.before),value=reviewValue(change.field,change.after);
+            if(text.length()>0)text.append("\n\n");String name=change.optionLabel==null?getString(fieldLabel(change.field)):change.optionLabel,old=reviewValue(change.field,change.before),value=reviewValue(change.field,change.after);
             text.append(change.profile.isEmpty()?getString(R.string.uxm03_diff_row,name,old,value):getString(R.string.uxm03_diff_profile_row,change.profile,name,old,value));
         }return text.length()==0?getString(R.string.uxm03_no_changes):text.toString();
     }
@@ -425,7 +432,7 @@ public final class PackManagerActivity extends AppCompatActivity {
         if(observed==null||!configurationSupported(m,moduleId))return;
         if(reviewed.pending()||conflicts(m)){reviewConflict(m,reviewed,observed);return;}
         if(!reviewed.dirty())return;
-        int message=R.string.mod03_chatgpt_restart_config;
+        int message=ChatGptConfig.MODULE.equals(moduleId)?R.string.mod03_chatgpt_restart_config:R.string.mod03_restart;
         new MaterialAlertDialogBuilder(this).setTitle(R.string.mod03_config_review).setMessage(reviewText(reviewed.base,reviewed.document)+"\n\n"+getString(message)).setNegativeButton(android.R.string.cancel,null).setPositiveButton(R.string.uxm03_confirm_save,(d,w)->{
             if(!visible||!activityResumed||latest!=m||busy||localDraft==null||!reviewed.revision.equals(localDraft.revision))return;
             execute(()->{try{session.save(reviewed.revision,new FrameworkPackRemote(app).configurationPort(moduleId,observed));return true;}catch(IOException|RuntimeException|LinkageError failure){return false;}},ok->{configurationNotice=getString(ok?R.string.uxm03_save_confirmed:R.string.uxm03_save_failed);refresh();});
@@ -482,6 +489,7 @@ public final class PackManagerActivity extends AppCompatActivity {
         if(doc!=null&&!draftError){
             try{
                 if(doc instanceof ChatGptConfig.Document)provider=new ChatGptUiProvider(this,(ChatGptConfig.Document)doc,draft->saveConfiguration(m,draft));
+                else if(doc instanceof com.mikeyphw.hooklab.sdk.FieldConfig)provider=new FieldUiProvider(this,(com.mikeyphw.hooklab.sdk.FieldConfig)doc,draft->saveConfiguration(m,draft));
                 else throw new IllegalStateException("unknown typed configuration");
                 provider.durable((draft,editing)->stageEdit(m,draft,editing));if(localDraft!=null)provider.restore(doc,localDraft.editing);
                 controls.addView(provider.create());if(activityResumed&&editable)provider.resume();else provider.pause();
@@ -492,7 +500,7 @@ public final class PackManagerActivity extends AppCompatActivity {
         if(doc!=null)action(R.string.mod03_config_export,()->requestExport(localDraft!=null?localDraft.document:doc));
         if(!editable)return;
         action(R.string.mod03_config_import,()->{Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json");startActivityForResult(intent,IMPORT_CONFIG);});
-        action(R.string.mod03_config_reset,()->saveConfiguration(m,ChatGptConfig.defaults()));
+        action(R.string.mod03_config_reset,()->saveConfiguration(m,ModuleConfig.defaults(moduleId)));
         if(frame.previous!=null)action(R.string.mod03_config_undo,()->saveConfiguration(m,frame.previous));
     }
     private void maybeOpenOverride(Model m){if(openOverride&&tab==0&&canEdit(m)&&visible&&activityResumed&&!busy){openOverride=false;controls.post(()->{if(latest==m&&visible&&activityResumed&&!busy)editOverride(m);});}}
@@ -526,9 +534,9 @@ public final class PackManagerActivity extends AppCompatActivity {
             int[] names={R.string.mod03_overview,R.string.mod03_configure,R.string.mod03_logs,R.string.mod03_versions};
             heading(getString(names[tab]));controls.getChildAt(controls.getChildCount()-1).setTag("uxm02:heading:"+tab);PackStore.PackMetadata current=m.catalog.current.get(module.id),previous=m.catalog.previous.get(module.id);
             switch(tab){case 0:apps(m,module);break;
-                case 1:hooks(m,module);if(ChatGptConfig.MODULE.equals(module.id)){text(getString(R.string.mod03_config_caution));configuration(m);}else text(getString(R.string.uxm02_no_configuration));customUi(m,module);controls.addView(WorkspaceUi.notice(this,getString(R.string.mod03_restart)));break;
+                case 1:hooks(m,module);if(typedModule(module.id)){text(getString(ChatGptConfig.MODULE.equals(module.id)?R.string.mod03_config_caution:R.string.mod03_restart));configuration(m);}else text(getString(R.string.uxm02_no_configuration));customUi(m,module);controls.addView(WorkspaceUi.notice(this,getString(R.string.mod03_restart)));break;
                 case 2:logs(m,module);break;
-                case 3:text(module.description);heading(getString(R.string.uxm04_selected));text(current==null?getString(R.string.mod03_builtin):getString(R.string.mod03_selected_version,current.version)+" · "+current.channel);
+                case 3:text(module.description);heading(getString(R.string.uxm04_selected));text(current==null?noArchive(module.id):getString(R.string.mod03_selected_version,current.version)+" · "+current.channel);
                     action(R.string.uxm04_version_history,()->versionHistory(m,module));action(R.string.uxm04_publisher_signature,()->publisherReview(m,module));
                     heading(getString(R.string.uxm04_recovery));
                     if(current!=null){String pin=m.local.pins().get(module.id);action(pin==null?R.string.mod04_pin:R.string.mod04_unpin,()->confirmDistribution(pin==null?R.string.mod04_pin:R.string.mod04_unpin,getString(R.string.mod04_module,module.id,current.version,pin==null?"-":pin),()->execute(()->{store.pin(module.id,pin==null,m.local.reviewDigest());return null;},ignored->refresh())));action(R.string.pack_remove,()->confirmDistribution(R.string.pack_remove,getString(R.string.pack_remove_prompt)+"\n"+current.archiveSha256,()->stopAndChange(m,()->{store.removeReviewed(module.id,m.local.reviewDigest());return null;})));}

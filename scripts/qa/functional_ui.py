@@ -1,9 +1,16 @@
 """Run reviewed production Activity fixtures independently of screenshot comparison."""
-import argparse,json,os,re,subprocess,sys
+import argparse
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
-import native_smoke as n
+
 import adaptive_matrix as a
+import native_smoke as n
 from qualification import FUNCTIONS
+from rerun_artifacts import identity_for
+
 METHODS={'diagnostics':n.FIXTURE,'framework':n.FRAMEWORK_TEST,'termux':n.TERMUX_TEST}
 
 def selected(raw):
@@ -13,10 +20,10 @@ def run(out,apks,names):
     ident=n.expected_identity();ident['schema']='hooklab.functional.receipt.v1';roster=[METHODS[k] for k in names]
     n.require(not out.exists(),'fresh output required');out.mkdir(parents=True)
     (out/'receipt.json').write_text(json.dumps({**ident,'status':'IN_PROGRESS','completed_tests':[]}))
-    n.guard();n.configure_renderer();build=a.shared_apks(apks,ident)
+    n.guard();n.configure_renderer();build=a.shared_apks(apks,identity_for(apks,ident))
     n.require(not any(os.environ.get(k) for k in ('HOOKLAB_SIGNING_KEYSTORE_PATH','HOOKLAB_SIGNING_STORE_PASSWORD','HOOKLAB_SIGNING_KEY_ALIAS','HOOKLAB_SIGNING_KEY_PASSWORD')),'release credentials refused')
     for name in (n.PKG,n.PKG+'.test'):
-        res=subprocess.run(['adb','-s',n.SERIAL,'shell','pm','path',name],capture_output=True,text=True,timeout=20);n.require(not res.stdout.strip(),'preexisting app refused')
+        res=subprocess.run(['adb','-s',n.SERIAL,'shell','pm','path',name],capture_output=True,text=True,timeout=20,check=False);n.require(not res.stdout.strip() and not res.stderr.strip() and res.returncode in (0,1),'preexisting app or unresolved Package Manager refused')
     for apk in (apks/'app.apk',apks/'android-test.apk'):n.install_apk(apk)
     ah=n.installed_digest(n.PKG,build['apks']['app']['sha256']);th=n.installed_digest(n.PKG+'.test',build['apks']['test']['sha256'])
     n.adb('shell','wm','size','780x1688');n.adb('shell','wm','density','320');n.adb('shell','settings','put','system','font_scale','1.0');n.adb('shell','cmd','uimode','night','yes')
@@ -31,10 +38,10 @@ def run(out,apks,names):
     (out/'receipt.json').write_text(json.dumps(result,sort_keys=True)+'\n');verify(out,apks,names,ident)
 
 def verify(out,apks,names,ident):
-    build=a.shared_apks(apks,ident);p=out/'receipt.json';n.require(out.is_dir() and not out.is_symlink() and p.is_file() and not p.is_symlink() and p.stat().st_size<65536,'unsafe functional evidence');r=json.loads(p.read_text())
+    build=a.shared_apks(apks,identity_for(apks,ident));p=out/'receipt.json';n.require(out.is_dir() and not out.is_symlink() and p.is_file() and not p.is_symlink() and p.stat().st_size<65536,'unsafe functional evidence');r=json.loads(p.read_text())
     names_files={'fixture.json':n.FIXTURE_EVIDENCE} if 'diagnostics' in names else {}
     if 'framework' in names:names_files['framework-fixture.json']=n.FRAMEWORK_EVIDENCE
-    n.require(set(x.name for x in out.iterdir())=={'receipt.json'}|set(names_files),'functional evidence roster drift')
+    n.require({x.name for x in out.iterdir()}=={'receipt.json'}|set(names_files),'functional evidence roster drift')
     for filename,expect in names_files.items():
         q=out/filename;n.require(q.is_file() and not q.is_symlink() and q.stat().st_size<65536 and json.loads(q.read_text())==expect,'fixture evidence mismatch')
     expected={**ident,'status':'PASS_FUNCTIONAL_NOT_VISUAL','completed_tests':[METHODS[k] for k in names],'selected':names,'apk_build':build,'installed_app_sha256':build['apks']['app']['sha256'],'installed_test_sha256':build['apks']['test']['sha256'],'files':{name:n.digest(out/name) for name in names_files}}

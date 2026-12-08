@@ -1,10 +1,15 @@
 """APK ZIP regression checks for the current libxposed scope."""
+import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from check_apk import (
+    CATALOG_MEMBER,
+    CATALOG_PATH,
     ENTRY,
     EXPECTED_PROPS,
     EXPECTED_SCOPE,
@@ -15,6 +20,7 @@ from check_apk import (
 )
 
 DEFAULT_REGISTRY = REGISTRY_PATH.read_bytes()
+DEFAULT_CATALOG = CATALOG_PATH.read_bytes()
 
 
 class ApkScopeContractTest(unittest.TestCase):
@@ -24,7 +30,7 @@ class ApkScopeContractTest(unittest.TestCase):
         self.apk = Path(self.directory.name) / "synthetic.apk"
 
     def packaged(self, *, scope=EXPECTED_SCOPE, entry=ENTRY, props=None,
-                 legacy=False, dex=True, duplicate_scope=False, registry=DEFAULT_REGISTRY):
+                 legacy=False, dex=True, duplicate_scope=False, registry=DEFAULT_REGISTRY, catalog=DEFAULT_CATALOG):
         if props is None:
             props = EXPECTED_PROPS
         with zipfile.ZipFile(self.apk, "w", compression=zipfile.ZIP_DEFLATED) as z:
@@ -39,6 +45,8 @@ class ApkScopeContractTest(unittest.TestCase):
                 z.writestr("assets/xposed_init", "old module")
             if registry is not None:
                 z.writestr(REGISTRY_MEMBER, registry)
+            if catalog is not None:
+                z.writestr(CATALOG_MEMBER, catalog)
             if dex:
                 z.writestr("classes.dex", "synthetic test")
         return self.apk
@@ -98,6 +106,12 @@ class ApkScopeContractTest(unittest.TestCase):
 
     def test_registry_changed_refused(self):
         self.reject(registry=b"{}")
+
+    def test_catalog_missing_refused(self):
+        self.reject(catalog=None)
+
+    def test_catalog_changed_refused(self):
+        self.reject(catalog=b"{}")
 
     def test_missing_dex_refused(self):
         self.reject(dex=False)

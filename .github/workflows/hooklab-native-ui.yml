@@ -8,6 +8,7 @@ on:
         required: true
 permissions:
   contents: read
+  actions: read
 jobs:
   baseline:
     name: Real Activity native visual candidate gate
@@ -53,23 +54,29 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         if: ${{ inputs.shared_apks }}
         with:
-          name: hooklab-matrix-apks-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-matrix-apks-${{ github.run_id }}-{attempt}
+          producer: Android build, unit tests and lint
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/matrix-apks
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         if: ${{ inputs.shared_apks }}
         with:
-          name: hooklab-shared-release-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-shared-release-${{ github.run_id }}-{attempt}
+          producer: Android build, unit tests and lint
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/shared-release
       - name: Verify exact shared APKs and restore native input paths
         if: ${{ inputs.shared_apks }}
         run: python3 -B scripts/qa/shared_native_apks.py restore --apks "$RUNNER_TEMP/matrix-apks" --release "$RUNNER_TEMP/shared-release"
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         if: ${{ inputs.shared_apks }}
         with:
-          name: hooklab-mod01-probe-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-mod01-probe-${{ github.run_id }}-{attempt}
+          producer: Android build, unit tests and lint
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/mod01-probe
       - name: Bind standalone probe APKs to the exact source and attempt
         if: ${{ !inputs.shared_apks }}
@@ -331,13 +338,17 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         with:
-          name: hooklab-matrix-apks-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-matrix-apks-${{ github.run_id }}-{attempt}
+          producer: Android build, unit tests and lint
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/matrix-apks
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         with:
-          name: hooklab-shared-release-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-shared-release-${{ github.run_id }}-{attempt}
+          producer: Android build, unit tests and lint
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/shared-release
       - name: Verify exact shared APKs and restore workspace inputs
         run: python3 -B scripts/qa/shared_native_apks.py restore --apks "$RUNNER_TEMP/matrix-apks" --release "$RUNNER_TEMP/shared-release"
@@ -449,45 +460,61 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install 'Pillow==11.3.0' 'numpy==2.3.5'
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         with:
-          name: hooklab-uxm-calibration-legacy-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-uxm-calibration-legacy-${{ github.run_id }}-{attempt}
+          producer: visual / Real Activity native visual candidate gate
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/legacy-calibration
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         with:
-          name: hooklab-uxm-calibration-workspace-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-uxm-calibration-workspace-${{ github.run_id }}-{attempt}
+          producer: visual / Workspace calibration on isolated API36 emulator
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/workspace-calibration
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         with:
-          name: hooklab-native-baseline-${{ github.run_attempt }}
+          name: hooklab-native-baseline-{attempt}
+          producer: visual / Real Activity native visual candidate gate
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/native-baseline
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         with:
-          name: hooklab-uxm-m01-candidate-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-uxm-m01-candidate-performance-${{ github.run_id }}-{attempt}
+          producer: visual / Workspace calibration on isolated API36 emulator
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/m01-candidate-performance
       - name: Independently verify legacy M01 task observations (not admission)
         run: python3 -B scripts/qa/uxm_m01_baseline.py verify --out "$RUNNER_TEMP/m01-candidate-performance" --baseline "$RUNNER_TEMP/native-baseline"
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         with:
-          name: hooklab-uxm-m02-candidate-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-uxm-m02-candidate-performance-${{ github.run_id }}-{attempt}
+          producer: visual / Workspace calibration on isolated API36 emulator
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/m02-candidate-performance
       - name: Independently verify M02 candidate timing caps against baseline
         run: python3 -B scripts/qa/uxm_m02_candidate.py verify --out "$RUNNER_TEMP/m02-candidate-performance" --baseline "$RUNNER_TEMP/native-baseline"
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         with:
-          name: hooklab-uxm-m03-candidate-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-uxm-m03-candidate-performance-${{ github.run_id }}-{attempt}
+          producer: visual / Workspace calibration on isolated API36 emulator
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/m03-candidate-performance
       - name: Independently verify M03 candidate timing caps against baseline
         run: python3 -B scripts/qa/uxm_m03_candidate.py verify --out "$RUNNER_TEMP/m03-candidate-performance" --baseline "$RUNNER_TEMP/native-baseline"
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         with:
-          name: hooklab-uxm-m04-candidate-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-uxm-m04-candidate-performance-${{ github.run_id }}-{attempt}
+          producer: visual / Workspace calibration on isolated API36 emulator
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/m04-candidate-performance
       - name: Independently verify M04 candidate timing caps against baseline
         run: python3 -B scripts/qa/uxm_m04_candidate.py verify --out "$RUNNER_TEMP/m04-candidate-performance" --baseline "$RUNNER_TEMP/native-baseline"
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         with:
-          name: hooklab-uxm-m05-candidate-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-uxm-m05-candidate-performance-${{ github.run_id }}-{attempt}
+          producer: visual / Workspace calibration on isolated API36 emulator
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/m05-candidate-performance
       - name: Independently verify M05 candidate timing caps against baseline
         run: python3 -B scripts/qa/uxm_m05_candidate.py verify --out "$RUNNER_TEMP/m05-candidate-performance" --baseline "$RUNNER_TEMP/native-baseline"
@@ -541,13 +568,17 @@ jobs:
           import uxm_m01_review
           print("M01_SETTINGS_DEPENDENCIES_VERIFIED")
           PYTHON
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         with:
-          name: hooklab-native-baseline-${{ github.run_attempt }}
+          name: hooklab-native-baseline-{attempt}
+          producer: visual / Real Activity native visual candidate gate
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/native-baseline
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         with:
-          name: hooklab-uxm-m01-candidate-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-uxm-m01-candidate-performance-${{ github.run_id }}-{attempt}
+          producer: visual / Workspace calibration on isolated API36 emulator
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/m01-candidate-performance
       - name: Recompute source-bound comparison
         run: python3 -B scripts/qa/uxm_m01_legacy.py compare --out design/hooklab/03_UXM/calibration/m01-legacy-settings --candidate "$RUNNER_TEMP/m01-candidate-performance" --baseline "$RUNNER_TEMP/native-baseline" --receipt "$RUNNER_TEMP/m01-settings-comparison.json"

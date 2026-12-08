@@ -155,9 +155,11 @@ def verify(out,ident,app,test):
     return b
 
 
-def verify_with_baseline(out,baseline,ident):
+def verify_with_baseline(out,baseline,ident,baseline_ident=None):
+    from rerun_artifacts import same_acquisition_scope
+    baseline_ident=same_acquisition_scope(ident,ident if baseline_ident is None else baseline_ident)
     b=c.obj(baseline/'receipt.json')
-    require(all(b[k]==v for k,v in ident.items()) and b['status']=='BASELINE_PASS_NOT_VISUAL_APPROVAL' and c.sha(baseline/'environment.json')==b['environment_sha256'],'M04 baseline binding drift')
+    require(all(b[k]==v for k,v in baseline_ident.items()) and b['status']=='BASELINE_PASS_NOT_VISUAL_APPROVAL' and c.sha(baseline/'environment.json')==b['environment_sha256'],'M04 baseline binding drift')
     result=verify(out,ident,b['app_apk_sha256'],b['android_test_apk_sha256'])
     require(result['environment']==c.obj(baseline/'environment.json'),'M04 baseline renderer drift')
     return result
@@ -167,7 +169,8 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('mode',choices=('capture','verify'));p.add_argument('--out',type=Path,required=True);p.add_argument('--baseline',type=Path);a=p.parse_args()
     if a.mode=='capture': capture(a.out);return
     ident=n.expected_identity()
-    result=verify_with_baseline(a.out,a.baseline,ident) if a.baseline else verify(a.out,ident,*apk_pair())
+    from rerun_artifacts import identity_for
+    result=verify_with_baseline(a.out,a.baseline,identity_for(a.out,ident),identity_for(a.baseline,ident)) if a.baseline else verify(a.out,ident,*apk_pair())
     print('UXM_M04_TIMINGS_PASS_NOT_ADMISSION',result['comparison'],flush=True)
 
 if __name__=='__main__':main()

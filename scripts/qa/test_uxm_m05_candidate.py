@@ -4,10 +4,14 @@ import difflib
 import hashlib
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+# Native forward validation imports this module from the repository root.
+qa_path=str(Path(__file__).resolve().parent)
+if qa_path not in sys.path:sys.path.insert(0,qa_path)
 import uxm_calibration as c
 import uxm_m05_candidate as m
 import uxm_m05_legacy as legacy
@@ -31,7 +35,8 @@ class CandidateM05Tests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(new.encode()).hexdigest(), 'ed9e2151d3fcc4db02623f6eb86af124d34519cb27206c8d865b7c2fd0188124')
         reviewed = git(c.ROOT, 'show', '30ce124f7f6075d1a3e44e2b301bfad63e01999d:'+path, raw=True)
         self.assertEqual(hashlib.sha256(reviewed).hexdigest(), '61ee7b19089cc4ab8fd8c1117d2a261e440e0adbd36a9c8dca8d35b4733933cd')
-        current=(c.ROOT/path).read_bytes()
+        from reviewed_ci_migration import assert_reviewed_workflow
+        current=assert_reviewed_workflow(self, "hooklab-native-ui.yml")
         self.assertEqual(hashlib.sha256(current).hexdigest(), '0b311f0b9acb620d9b59fd1460b9642a477465fa53b832abf149bdc875d46036')
         delta = list(difflib.unified_diff(reviewed.decode().splitlines(True), current.decode().splitlines(True)))
         self.assertFalse(any(line.startswith('-') and not line.startswith('---') for line in delta))

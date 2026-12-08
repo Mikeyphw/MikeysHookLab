@@ -1,11 +1,15 @@
 """Signed fixture verification, exact derivation and fail-closed evidence."""
 import copy
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+# Native forward validation imports this module from the repository root.
+qa_path=str(Path(__file__).resolve().parent)
+if qa_path not in sys.path:sys.path.insert(0,qa_path)
 import uxm_calibration as c
 import uxm_m01_legacy as old
 import uxm_m04_legacy as m
@@ -155,7 +159,10 @@ class LegacyM04Tests(unittest.TestCase):
             path = '.github/workflows/'+name
             from test_uxm_m05_hf01 import migrated_workflow
             original=git(c.ROOT, 'show', m.BASE+':'+path, raw=True)
-            self.assertEqual((c.ROOT/path).read_bytes(), migrated_workflow(original,name[11:13]) if name.startswith('hooklab-uxm') else original)
+            if name=='android.yml':
+                from reviewed_ci_migration import assert_reviewed_workflow
+                assert_reviewed_workflow(self,name,original)
+            else:self.assertEqual((c.ROOT/path).read_bytes(), migrated_workflow(original,name[11:13]) if name.startswith('hooklab-uxm') else original)
         # The acquisition must remain an immutable test-only historical change.
         acquired = '84ef9257d9af36374eda57a837eba4dfd2b46e6a'
         self.assertEqual(git(c.ROOT, 'rev-parse', acquired+'^{tree}'), 'dd987d71ea65e159a8d98f4b2f47e45f9e2b35fd')

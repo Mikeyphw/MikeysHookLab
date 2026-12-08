@@ -1,0 +1,28 @@
+"""Exact reviewed migration of active coordinator workflows, not historical acquisition evidence."""
+import difflib
+import hashlib
+import json
+import subprocess
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parents[2]
+PREIMAGE="22313283adca67baf1f251184f1aa7f21ec5ee9b"
+PINS={'android.yml': ('6306eaa2e16398ef0b7dc1a61c7fffd3e7e2a41a034e5cb7bb5b974e9e2bd17b', '5af50eeb1cc62a4ec5fbde9256cd8bae79d6ac9de6425e142305b049d587f3ad'), 'hooklab-native-ui.yml': ('0b311f0b9acb620d9b59fd1460b9642a477465fa53b832abf149bdc875d46036', '4d6c6b7cb5a41c364e8c36c81ac7d4cbf58fe0e0f20c135a9b1793f9021f4e54')}
+
+
+def assert_reviewed_workflow(test, name, historical=None):
+    path='.github/workflows/'+name
+    old=subprocess.check_output(['git','show',PREIMAGE+':'+path],cwd=ROOT)
+    preimage_pin,delta_pin=PINS[name]
+    test.assertEqual(hashlib.sha256(old).hexdigest(),preimage_pin)
+    if historical is not None:test.assertEqual(old,historical)
+    current=(ROOT/path).read_bytes()
+    fixture=json.loads((ROOT/'scripts/qa/fixtures'/('ci-recovery-'+name+'.json')).read_text())
+    test.assertEqual(set(fixture),{'schema','workflow','unified_diff'})
+    test.assertEqual(fixture['schema'],'hooklab.reviewed-workflow-delta.v1')
+    test.assertEqual(fixture['workflow'],name)
+    fixture=fixture['unified_diff'].encode()
+    test.assertEqual(hashlib.sha256(fixture).hexdigest(),delta_pin)
+    actual=''.join(difflib.unified_diff(old.decode().splitlines(True),current.decode().splitlines(True),fromfile='before',tofile='after')).encode()
+    test.assertEqual(actual,fixture)
+    return old

@@ -6,7 +6,6 @@ import android.system.Os;
 import android.system.OsConstants;
 import com.mikeyphw.hooklab.HookLabApp;
 import com.mikeyphw.hooklab.sdk.ModuleConfig;
-import com.mikeyphw.hooklab.sdk.ChatGptConfig;
 import com.mikeyphw.hooklab.runtime.pack.HookPack;
 import com.mikeyphw.hooklab.runtime.pack.PackPublication;
 import com.mikeyphw.hooklab.runtime.pack.PackSnapshot;
@@ -48,11 +47,8 @@ final class FrameworkPackRemote implements PackPublication.Remote {
         ConfigurationDraftStore.Observation observation(){return new ConfigurationDraftStore.Observation(observationId,true,current,previous);}
         boolean same(Configuration other){return other!=null&&service==other.service&&module.equals(other.module)&&current.canonical().equals(other.current.canonical())&&(previous==null?other.previous==null:other.previous!=null&&previous.canonical().equals(other.previous.canonical()));}
     }
-    private static String configGroup(String module){if(ChatGptConfig.MODULE.equals(module))return ChatGptConfig.GROUP;throw new IllegalArgumentException("unknown configuration module");}
-    private Configuration frame(String module,Map<String,?> state){
-        if(ChatGptConfig.MODULE.equals(module)){ChatGptConfig.Frame f=ChatGptConfig.read(state);return new Configuration(service,module,f.current,f.previous);}
-        throw new IllegalArgumentException("unknown configuration module");
-    }
+    private static String configGroup(String module){return ModuleConfig.group(module);}
+    private Configuration frame(String module,Map<String,?> state){ModuleConfig.Frame f=ModuleConfig.read(module,state);return new Configuration(service,module,f.current,f.previous);}
     Configuration configuration(String module)throws IOException {
         require();Map<String,?> state=HookLabConfigurationTransport.read(service,configGroup(module));require();return frame(module,state);
     }

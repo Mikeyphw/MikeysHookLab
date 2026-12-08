@@ -313,9 +313,11 @@ jobs:
           ref: ${{ env.SOURCE_SHA }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         with:
-          name: hooklab-impact-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-impact-${{ github.run_id }}-{attempt}
+          producer: HookLab / impact plan
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/qualification
       - name: Install prior evidence verifier dependencies
         if: github.event_name == 'push'
@@ -328,26 +330,51 @@ jobs:
       - name: Install mandatory UX-M independent verifier dependencies
         if: needs.visual.result == 'success'
         run: python3 -m pip install 'Pillow==11.3.0' 'numpy==2.3.5'
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         if: needs.visual.result == 'success'
         with:
-          name: hooklab-uxm-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-uxm-evidence-${{ github.run_id }}-{attempt}
+          producer: visual / Real Activity native visual candidate gate
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/uxm-independent/uxm
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         if: needs.visual.result == 'success'
         with:
-          name: hooklab-native-baseline-${{ github.run_attempt }}
+          name: hooklab-native-baseline-{attempt}
+          producer: visual / Real Activity native visual candidate gate
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/uxm-independent/native
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         if: needs.visual.result == 'success'
         with:
-          name: hooklab-mod03-visual-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-mod03-visual-${{ github.run_id }}-{attempt}
+          producer: visual / Real Activity native visual candidate gate
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/uxm-independent/module
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         if: needs.visual.result == 'success'
         with:
-          name: hooklab-uxm-calibration-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-uxm-calibration-${{ github.run_id }}-{attempt}
+          producer: visual / Exact visual calibration partition aggregate
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/uxm-independent/calibration
+      - uses: ./.github/actions/hooklab-evidence-download
+        if: needs.visual.result == 'success' && github.run_attempt > 1 && github.event_name == 'pull_request'
+        with:
+          name: hooklab-uxm-calibration-legacy-${{ github.run_id }}-{attempt}
+          producer: visual / Real Activity native visual candidate gate
+          token: ${{ github.token }}
+          path: ${{ runner.temp }}/uxm-independent/original-legacy
+      - uses: ./.github/actions/hooklab-evidence-download
+        if: needs.visual.result == 'success' && github.run_attempt > 1 && github.event_name == 'pull_request'
+        with:
+          name: hooklab-uxm-calibration-workspace-${{ github.run_id }}-{attempt}
+          producer: visual / Workspace calibration on isolated API36 emulator
+          token: ${{ github.token }}
+          path: ${{ runner.temp }}/uxm-independent/original-workspace
+      - name: Bind combined calibration to original acquisition bytes
+        if: needs.visual.result == 'success' && github.run_attempt > 1 && github.event_name == 'pull_request'
+        run: python3 -B scripts/qa/rerun_artifacts.py --out "$RUNNER_TEMP/uxm-independent/calibration" --legacy "$RUNNER_TEMP/uxm-independent/original-legacy" --workspace "$RUNNER_TEMP/uxm-independent/original-workspace"
       - name: Independently recompute UX-M gate from original evidence
         if: needs.visual.result == 'success'
         run: |

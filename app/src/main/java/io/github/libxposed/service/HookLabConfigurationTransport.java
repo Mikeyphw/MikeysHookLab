@@ -2,7 +2,6 @@ package io.github.libxposed.service;
 
 import android.os.Bundle;
 import android.os.RemoteException;
-import com.mikeyphw.hooklab.sdk.ChatGptConfig;
 import com.mikeyphw.hooklab.sdk.ModuleConfig;
 import java.io.IOException;
 import java.util.HashMap;
@@ -19,7 +18,7 @@ public final class HookLabConfigurationTransport {
     private HookLabConfigurationTransport(){}
     private static final Set<String> KEYS=Set.of(ModuleConfig.CURRENT,ModuleConfig.GENERATION,ModuleConfig.PREVIOUS);
     private static void group(String group)throws IOException{
-        if(!ChatGptConfig.GROUP.equals(group))throw new IOException("configuration group refused");
+        if(!ModuleConfig.knownGroup(group))throw new IOException("configuration group refused");
     }
     @SuppressWarnings("deprecation")
     public static Map<String,String> read(XposedService service,String group)throws IOException{

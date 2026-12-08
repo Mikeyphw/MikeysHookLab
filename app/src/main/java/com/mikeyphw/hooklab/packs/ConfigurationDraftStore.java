@@ -1,7 +1,6 @@
 package com.mikeyphw.hooklab.packs;
 
 import com.mikeyphw.hooklab.sdk.ModuleConfig;
-import com.mikeyphw.hooklab.sdk.ChatGptConfig;
 import java.io.*;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
@@ -49,7 +48,7 @@ final class ConfigurationDraftStore {
         private static final long serialVersionUID=1L;
         Conflict(){super("draft revision changed");}
     }
-    private static String module(String m){if(!ChatGptConfig.MODULE.equals(m))throw new IllegalArgumentException("unknown module");return m;}
+    private static String module(String m){if(!ModuleConfig.configured(m))throw new IllegalArgumentException("unknown module");return m;}
     private static ModuleConfig.ProfileDocument<?,?> checked(ModuleConfig.ProfileDocument<?,?> d){Objects.requireNonNull(d);String text=d.canonical();ModuleConfig.ProfileDocument<?,?> result=ModuleConfig.parseForModule(module(d.module()),text.getBytes(StandardCharsets.UTF_8));if(!result.canonical().equals(text))throw new IllegalArgumentException("noncanonical configuration");return result;}
     private static boolean same(ModuleConfig.ProfileDocument<?,?> a,ModuleConfig.ProfileDocument<?,?> b){return a==null?b==null:b!=null&&a.canonical().equals(b.canonical());}
     private static boolean token(String s){return s!=null&&s.matches("[a-f0-9]{32}");}

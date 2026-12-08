@@ -1,11 +1,15 @@
 """Reference review, deterministic source derivation and fail-closed evidence."""
 import copy
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+# Native forward validation imports this module from the repository root.
+qa_path=str(Path(__file__).resolve().parent)
+if qa_path not in sys.path:sys.path.insert(0,qa_path)
 import uxm_calibration as c
 import uxm_m01_legacy as old
 import uxm_m05_legacy as m
@@ -146,7 +150,10 @@ class LegacyM05Tests(unittest.TestCase):
             path = '.github/workflows/'+name
             from test_uxm_m05_hf01 import migrated_workflow
             original=git(c.ROOT, 'show', m.BASE+':'+path, raw=True)
-            self.assertEqual((c.ROOT/path).read_bytes(), migrated_workflow(original,name[11:13]) if name.startswith('hooklab-uxm') else original)
+            if name=='android.yml':
+                from reviewed_ci_migration import assert_reviewed_workflow
+                assert_reviewed_workflow(self,name,original)
+            else:self.assertEqual((c.ROOT/path).read_bytes(), migrated_workflow(original,name[11:13]) if name.startswith('hooklab-uxm') else original)
         # Existing production, reference, matrix and deferred landscape tests remain unchanged.
         for prefix in ('app/src/main', 'runtime', 'app/src/androidTest'):
             self.assertEqual(git(c.ROOT, 'diff', '--name-only', m.BASE, '77e8cc7e81b24f466ce080a7fa9d490c13b3b03c', '--', prefix), '')

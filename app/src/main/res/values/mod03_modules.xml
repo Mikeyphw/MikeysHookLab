@@ -8,6 +8,7 @@
     <string name="mod03_logs">Activity</string>
     <string name="mod03_versions">About</string>
     <string name="mod03_selected">Selected</string>
+    <string name="mod03_pack_only">No signed archive selected; pack-only hooks unavailable</string>
     <string name="mod03_builtin">Built-in available; no signed archive selected</string>
     <string name="mod03_selected_version">Selected archive version %1$s</string>
     <string name="mod03_archive">Version %1$s · %2$s\nArchive SHA-256: %3$s</string>

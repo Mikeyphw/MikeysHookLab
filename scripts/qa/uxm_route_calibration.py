@@ -178,7 +178,8 @@ def main():
     require(a.browser is not None,'Neutral browser evidence required')
     if a.mode=='native':native(a.out,a.layouts,a.reference,a.browser);return
     import native_smoke as n
-    require(a.native is not None and a.baseline is not None,'Neutral native/baseline required');data=canonical(compare(a.layouts,a.reference,a.browser,a.native,a.baseline,n.expected_identity()))+b'\n'
+    from rerun_artifacts import identity_for
+    require(a.native is not None and a.baseline is not None,'Neutral native/baseline required');data=canonical(compare(a.layouts,a.reference,a.browser,a.native,a.baseline,identity_for(a.baseline,n.expected_identity())))+b'\n'
     if a.mode=='compare':
         with a.out.open('xb') as f:f.write(data)
     else:require(read(a.out)==data,'Neutral independent recomputation drift')

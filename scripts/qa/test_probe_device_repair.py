@@ -1,9 +1,20 @@
 """F08 source route checks; actual ART/window assertions belong to hosted instrumentation."""
+import hashlib
+import inspect
+import json
+import os
+import sys
+import tempfile
+import unittest
 from pathlib import Path
-import inspect, unittest, tempfile, json, os, hashlib
 from subprocess import CompletedProcess
 from unittest.mock import patch
+
+# Native forward validation imports this module from the repository root.
+qa_path=str(Path(__file__).resolve().parent)
+if qa_path not in sys.path:sys.path.insert(0,qa_path)
 import native_smoke
+
 ROOT=Path(__file__).resolve().parents[2]
 class ProbeDeviceRepairTests(unittest.TestCase):
     def test_loader_uses_verified_direct_buffer_and_rejection_stages(self):
@@ -28,7 +39,7 @@ class ProbeDeviceRepairTests(unittest.TestCase):
         self.assertLess(text.index('instrument(PROBE_TEST)'),text.index('repeat=compare_native_repeats'))
         wf=(ROOT/'.github/workflows/hooklab-native-ui.yml').read_text()
         self.assertIn('--probe-dir "$RUNNER_TEMP/mod01-probe"',wf)
-        self.assertIn('hooklab-mod01-probe-${{ github.run_id }}-${{ github.run_attempt }}',wf)
+        self.assertIn('hooklab-mod01-probe-${{ github.run_id }}-{attempt}',wf)
         java=(ROOT/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/ProbeArtFixtureTest.java').read_text()
         for expected in ('ProbeDexLoader.loadVerified(payload,payload.clone(),digest)','MOD01_PROBE_OK','tampered DEX accepted','getRootWindowInsets()','safeBounds.get().contains(b)','text("BASE")'):
             self.assertIn(expected,java)
@@ -57,7 +68,7 @@ class ProbeDeviceRepairTests(unittest.TestCase):
                     checked.append(package);return CompletedProcess(argv,0,hashlib.sha256(packages[package].read_bytes()).hexdigest()+'  '+path+'\n','')
                 self.fail('Unexpected ADB command: '+repr(argv))
             def find_apk(pattern):return app if '/debug/' in pattern and '/androidTest/' not in pattern else test if '/androidTest/' in pattern else release
-            with patch.object(native_smoke,'expected_identity',return_value=expected),patch.object(native_smoke,'guard'),patch.object(native_smoke,'configure_renderer'),patch.object(native_smoke,'one',side_effect=find_apk),patch.object(native_smoke.subprocess,'check_output',return_value='Signer #1 certificate SHA-256 digest: '+'b'*64),patch.object(native_smoke.subprocess,'run',side_effect=fake_run),patch.object(native_smoke,'adb',side_effect=ReachedDisplaySetup),patch('mod01_probe_apk.check',return_value=expected),patch.dict(os.environ,{'ANDROID_HOME':str(root)}):
-                with self.assertRaises(ReachedDisplaySetup):native_smoke.run(root/'out',probes)
+            with patch.object(native_smoke,'expected_identity',return_value=expected),patch.object(native_smoke,'guard'),patch.object(native_smoke,'configure_renderer'),patch.object(native_smoke,'one',side_effect=find_apk),patch.object(native_smoke.subprocess,'check_output',return_value='Signer #1 certificate SHA-256 digest: '+'b'*64),patch.object(native_smoke.subprocess,'run',side_effect=fake_run),patch.object(native_smoke,'adb',side_effect=ReachedDisplaySetup),patch('mod01_probe_apk.check',return_value=expected),patch.dict(os.environ,{'ANDROID_HOME':str(root)}),self.assertRaises(ReachedDisplaySetup):
+                native_smoke.run(root/'out',probes)
             self.assertEqual(installed,{app,test,target})
             self.assertEqual(checked,['com.mikeyphw.hooklab.probetarget','com.mikeyphw.hooklab','com.mikeyphw.hooklab.test'])

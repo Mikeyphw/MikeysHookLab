@@ -49,10 +49,12 @@ abstract class ProfileEditor<D extends ModuleConfig.ProfileDocument<D,V>,V> {
     private MaterialButton button(LinearLayout parent,CharSequence title,Runnable run){MaterialButton b=new MaterialButton(context);FlatUi.button(b);b.setText(title);b.setOnClickListener(v->{if(usable())run.run();});parent.addView(b);return b;}
     protected interface Choice {void select(int index);}
     protected void choice(int label,List<String> options,int selected,Choice update){choice(panel,label,options,selected,update);}
-    private void choice(LinearLayout parent,int label,List<String> options,int selected,Choice update){
-        label(parent,context.getString(label));final boolean managed=parent!=panel;
+    private void choice(LinearLayout parent,int label,List<String> options,int selected,Choice update){choice(parent,context.getString(label),options,selected,update);}
+    protected void choice(CharSequence label,List<String> options,int selected,Choice update){choice(panel,label,options,selected,update);}
+    private void choice(LinearLayout parent,CharSequence label,List<String> options,int selected,Choice update){
+        label(parent,label);final boolean managed=parent!=panel;
         final long generation=managed?managementGeneration:renderGeneration;
-        Spinner spinner=new Spinner(context,Spinner.MODE_DROPDOWN);spinner.setMinimumHeight(dp(48));spinner.setContentDescription(context.getString(label));
+        Spinner spinner=new Spinner(context,Spinner.MODE_DROPDOWN);spinner.setMinimumHeight(dp(48));spinner.setContentDescription(label);
         ArrayAdapter<String> adapter=new ArrayAdapter<>(context,android.R.layout.simple_spinner_dropdown_item,options);spinner.setAdapter(adapter);spinner.setSelection(selected,false);parent.addView(spinner);
         spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
             private int previous=selected;
@@ -109,12 +111,14 @@ abstract class ProfileEditor<D extends ModuleConfig.ProfileDocument<D,V>,V> {
     }finally{rendering=false;enabled(panel,active&&!busy);}}
     protected abstract int overrideLabel();
     protected abstract void renderOptions(V value);
-    protected void switchControl(int id,boolean initial,java.util.function.Consumer<Boolean> update){
-        SwitchMaterial control=new SwitchMaterial(context);control.setText(id);control.setMinHeight(dp(48));control.setChecked(initial);panel.addView(control);
+    protected void switchControl(int id,boolean initial,java.util.function.Consumer<Boolean> update){switchControl(context.getString(id),initial,update);}
+    protected void switchControl(CharSequence label,boolean initial,java.util.function.Consumer<Boolean> update){
+        SwitchMaterial control=new SwitchMaterial(context);control.setText(label);control.setMinHeight(dp(48));control.setChecked(initial);panel.addView(control);
         final long generation=renderGeneration;control.setOnCheckedChangeListener((v,on)->{if(usable()&&generation==renderGeneration)update.accept(on);});
     }
-    protected void sliderControl(int id,int minimum,int maximum,int step,int initial,java.util.function.IntConsumer update){
-        label(id);Slider slider=new Slider(context);slider.setContentDescription(context.getString(id));slider.setValueFrom(minimum);slider.setValueTo(maximum);slider.setStepSize(step);slider.setValue(initial);slider.setMinimumHeight(dp(48));panel.addView(slider);
+    protected void sliderControl(int id,int minimum,int maximum,int step,int initial,java.util.function.IntConsumer update){sliderControl(context.getString(id),minimum,maximum,step,initial,update);}
+    protected void sliderControl(CharSequence label,int minimum,int maximum,int step,int initial,java.util.function.IntConsumer update){
+        label(panel,label);Slider slider=new Slider(context);slider.setContentDescription(label);slider.setValueFrom(minimum);slider.setValueTo(maximum);slider.setStepSize(step);slider.setValue(initial);slider.setMinimumHeight(dp(48));panel.addView(slider);
         final long generation=renderGeneration;slider.addOnChangeListener((view,value,fromUser)->{if(fromUser&&usable()&&generation==renderGeneration)update.accept(Math.round(value));});
     }
 }

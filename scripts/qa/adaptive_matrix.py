@@ -554,7 +554,8 @@ def run(out,case,apks):
  n.guard(cfg['api']);require(not any(os.environ.get(k) for k in ('HOOKLAB_SIGNING_KEYSTORE_PATH','HOOKLAB_SIGNING_STORE_PASSWORD','HOOKLAB_SIGNING_KEY_ALIAS','HOOKLAB_SIGNING_KEY_PASSWORD')),'release credentials refused')
  for pkg in (n.PKG,n.PKG+'.test'):
   q=subprocess.run(['adb','-s',n.SERIAL,'shell','pm','path',pkg],check=False,capture_output=True,text=True,timeout=20);require(not q.stdout.strip(),'preexisting APK refused')
- build=shared_apks(apks,ident);receipt['apk_build']=build;dump(out/'receipt.json',receipt)
+ from rerun_artifacts import identity_for
+ build=shared_apks(apks,identity_for(apks,ident));receipt['apk_build']=build;dump(out/'receipt.json',receipt)
  app=apks/APK_FILES['app'];test=apks/APK_FILES['test']
  for p in (app,test):n.install_apk(p)
  ah,th=sha(app),sha(test);receipt.update(app_apk_sha256=ah,android_test_apk_sha256=th,installed_apk_sha256=n.installed_digest(n.PKG,ah),installed_test_apk_sha256=n.installed_digest(n.PKG+'.test',th))
@@ -599,12 +600,13 @@ def verify_partition(selected,matrix,phase,result):
  else:require(matrix==selected,'invalid standalone adaptive roster')
  require(result==('success' if matrix else 'skipped'),'adaptive stage execution failed')
 
-def verify_all(root,expected,build=None,selected=None):
+def verify_all(root,expected,build=None,selected=None,identities=None):
  from phone_scope import PHONE_CASES
  cases=list(PHONE_CASES) if selected is None else list(selected)
  require(cases and len(set(cases))==len(cases) and set(cases)<=set(CASES),'invalid selected case roster')
  require({p.name for p in root.iterdir()}==set(cases),'missing or extra extended matrix shard')
- return {case:validate(root/case,case,expected,build)['performance_summary'] for case in cases}
+ require(identities is None or set(identities)==set(cases),'case acquisition roster drift')
+ return {case:validate(root/case,case,expected if identities is None else identities[case],build)['performance_summary'] for case in cases}
 def external_identity(source,tree,run_id,attempt):
  require(re.fullmatch('[0-9a-f]{40}',source or '') and re.fullmatch('[0-9a-f]{40}',tree or '') and re.fullmatch('[1-9][0-9]*',run_id or '') and re.fullmatch('[1-9][0-9]*',attempt or ''),'invalid external evidence identity')
  require(n.git('rev-parse','HEAD')==source and n.git('rev-parse','HEAD^{tree}')==tree,'external verifier source drift')
@@ -626,10 +628,12 @@ def main():
   elif a.mode=='run':require(a.case is not None and a.apks is not None and not external,'case and shared APKs required; external identity forbidden in capture');run(a.out,a.case,a.apks)
   else:
    expected=external_identity(a.source,a.tree,a.run_id,a.attempt) if external else n.expected_identity();expected['schema']='hooklab.uxr04.case.v1'
-   build=shared_apks(a.apks,expected)
+   from rerun_artifacts import identity_for
+   build=shared_apks(a.apks,expected if external else identity_for(a.apks,expected))
    if a.mode=='verify':require(a.case is not None and a.summary is None,'case required');validate(a.out,a.case,expected,build)
    else:
-    result=verify_all(a.out,expected,build,selected)
+    identities=None if external else {case:identity_for(a.out/case,expected) for case in (selected if selected is not None else list(__import__('phone_scope').PHONE_CASES))}
+    result=verify_all(a.out,expected,build,selected,identities)
     if a.summary is not None:require(a.summary.is_file() and not a.summary.is_symlink() and json.loads(a.summary.read_text())==result,'hosted aggregate disagrees with independent case verification')
     print(json.dumps(result,sort_keys=True))
   return 0

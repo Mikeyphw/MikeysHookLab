@@ -321,7 +321,9 @@ public final class MainActivity extends AppCompatActivity {
     private void catalogHeader(LinearLayout parent,String key,CharSequence title,CharSequence detail,List<String> packages,View.OnClickListener open,AppIconProvider.Entry appIcon){
         LinearLayout navigationRow=horizontal();navigationRow.setPadding(dp(12),dp(14),dp(12),dp(14));
         if(stackActions())navigationRow.setOrientation(LinearLayout.VERTICAL);
-        if(appIcon==null)navigationRow.addView(iconStack(packages));
+        int packIcon=page==MODULES?PackIconProvider.resource(this,key):0;
+        if(packIcon!=0){ImageView icon=new ImageView(this);icon.setImageResource(packIcon);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);navigationRow.addView(icon,new LinearLayout.LayoutParams(dp(28),dp(28)));}
+        else if(appIcon==null)navigationRow.addView(iconStack(packages));
         else{
             LinearLayout stack=horizontal();ImageView icon=hostIcon(appIcon);
             stack.addView(icon,new LinearLayout.LayoutParams(dp(28),dp(28)));
@@ -1050,7 +1052,7 @@ public final class MainActivity extends AppCompatActivity {
         // These are the catalog target packages declared individually in the manifest.
         CatalogIconState retainedIcons=new androidx.lifecycle.ViewModelProvider(this).get(CatalogIconState.class);
         String iconTheme=appearance.getInt("night",AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)+":"+appearance.getBoolean("dynamicColors",true);
-        icons=new AppIconProvider(this,new HashSet<>(java.util.Arrays.asList("br.art.code.meucronogramacapilar","com.machiav3lli.fdroid","com.looker.droidify","com.openai.chatgpt")),retainedIcons.icons,iconTheme);
+        icons=new AppIconProvider(this,new HashSet<>(com.mikeyphw.hooklab.core.HookGroupCatalog.byPackage(com.mikeyphw.hooklab.core.TweakCatalog.all()).keySet()),retainedIcons.icons,iconTheme);
         diagnosticState=new androidx.lifecycle.ViewModelProvider(this).get(DiagnosticWorkspaceState.class);
         stateStore = new FrameworkStateStore(environment);
         if(environment.currentService()==null)snapshot=FrameworkSnapshot.disconnected();
@@ -1589,7 +1591,7 @@ public final class MainActivity extends AppCompatActivity {
         UnifiedCatalog.Module module=unifiedCatalog.owner(spec.id);
         if(module!=null){button(overview,R.string.mod03_module_details,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.workspaceIntent(this,module.descriptor.id)));
             button(overview,R.string.uxm02_runtime_evidence,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.activityIntent(this,module.descriptor.id)));
-            if(com.mikeyphw.hooklab.sdk.ChatGptConfig.MODULE.equals(module.descriptor.id))button(overview,R.string.uxm03_edit_override,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.appProfileIntent(this,module.descriptor.id)));}
+            if(com.mikeyphw.hooklab.sdk.ModuleConfig.configured(module.descriptor.id))button(overview,R.string.uxm03_edit_override,v->startActivity(com.mikeyphw.hooklab.packs.PackManagerActivity.appProfileIntent(this,module.descriptor.id)));}
         FrameworkSnapshot.Flag observedFlag = snapshot.flag(spec.id);
         String versionText = observedFlag == null || observedFlag.installedVersion == null
                 ? getString(R.string.ui05_version_unknown)
@@ -2008,6 +2010,8 @@ public final class MainActivity extends AppCompatActivity {
         verboseLogging(); // Existing framework-owned preference + verified commit/readback.
         LinearLayout packCard=card(getString(R.string.pack_title),getString(R.string.pack_settings_detail));
         button(packCard,R.string.pack_title,v->startActivity(new Intent(this,com.mikeyphw.hooklab.packs.PackManagerActivity.class)));
+        LinearLayout privileged=card(getString(R.string.root01_title),getString(R.string.root01_settings_detail));
+        button(privileged,R.string.root01_title,v->startActivity(new Intent(this,com.mikeyphw.hooklab.root.RootCapabilityActivity.class)));
         LinearLayout termux=card(getString(R.string.termux_r05_settings_label),
                 getString(R.string.termux_r05_settings_description));
         button(termux,R.string.termux_r05_settings_label,v -> startActivity(

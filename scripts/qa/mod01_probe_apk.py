@@ -1,6 +1,14 @@
 """Source-bound debug probe packaging check, never a device or release verdict."""
-import argparse, hashlib, json, os, re, struct, subprocess, zipfile
+import argparse
+import hashlib
+import json
+import os
+import re
+import struct
+import subprocess
+import zipfile
 from pathlib import Path
+
 ASSET='assets/mod01-probe/classes.dex'
 ENTRY='Lcom/mikeyphw/hooklab/modules/probe/ProbeEntrypoint;'
 SDK='Lcom/mikeyphw/hooklab/sdk/HookSdk;'
@@ -50,13 +58,13 @@ def identity(root):
     tree=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD^{tree}'],text=True).strip()
     require(head==os.environ.get('SOURCE_SHA') and os.environ.get('GITHUB_REPOSITORY')=='Mikeyphw/MikeysHookLab','source identity mismatch')
     run=os.environ['GITHUB_RUN_ID'];attempt=os.environ['GITHUB_RUN_ATTEMPT'];require(re.fullmatch('[1-9][0-9]*',run) and re.fullmatch('[1-9][0-9]*',attempt),'run identity')
-    return dict(source_sha=head,source_tree=tree,repository='Mikeyphw/MikeysHookLab',run_id=run,run_attempt=attempt)
-def check(root,debug,release,target):
+    return {'source_sha':head,'source_tree':tree,'repository':'Mikeyphw/MikeysHookLab','run_id':run,'run_attempt':attempt}
+def check(root,debug,release,target,acquisition=None):
     d,p=inspect(debug);r,pr=inspect(release);t,pt=inspect(target)
     require(p is not None and pr is None and pt is None,'debug-only payload drift')
     require(ENTRY not in d and ENTRY not in r and SDK in d and SDK in r and ACTIVITY in d and ACTIVITY not in r and LOADER in d and LOADER not in r and TARGET in t,'manager/SDK/target boundary')
     c=dex_classes(p);require(ENTRY in c and all(x.startswith('Lcom/mikeyphw/hooklab/modules/probe/') for x in c),'payload contains unreviewed classes or duplicated SDK')
-    return {'schema':'hooklab.mod01.probe.apks.v1',**identity(root),'debug_sha256':sha(debug.read_bytes()),'release_sha256':sha(release.read_bytes()),'target_sha256':sha(target.read_bytes()),'payload_sha256':sha(p),'device_qualified':False,'release_qualified':False}
+    return {'schema':'hooklab.mod01.probe.apks.v1',**(identity(root) if acquisition is None else acquisition),'debug_sha256':sha(debug.read_bytes()),'release_sha256':sha(release.read_bytes()),'target_sha256':sha(target.read_bytes()),'payload_sha256':sha(p),'device_qualified':False,'release_qualified':False}
 def main():
     p=argparse.ArgumentParser();p.add_argument('mode',choices=['publish','verify']);p.add_argument('--root',type=Path,default=Path.cwd());p.add_argument('--debug',type=Path,required=True);p.add_argument('--release',type=Path,required=True);p.add_argument('--target',type=Path,required=True);p.add_argument('--receipt',type=Path,required=True);a=p.parse_args()
     try:

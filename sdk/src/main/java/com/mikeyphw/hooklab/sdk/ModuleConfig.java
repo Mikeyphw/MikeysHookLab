@@ -39,21 +39,46 @@ public final class ModuleConfig {
         Profiles<V> choose(String profile){return new Profiles<>(values,profile,override);}
         Profiles<V> override(String profile){return new Profiles<>(values,active,profile);}
         Profiles<V> remove(String profile){require(!"default".equals(profile)&&values.containsKey(profile));Map<String,V> copy=new TreeMap<>(values);copy.remove(profile);return new Profiles<>(copy,active.equals(profile)?"default":active,override.equals(profile)?"":override);}
-        String canonical(String module,String hook,String target,java.util.function.Function<V,String> encode){
-            StringBuilder result=new StringBuilder("{\"schema\":\"").append(SCHEMA).append("\",\"module\":\"").append(module).append("\",\"hook\":\"").append(hook).append("\",\"active\":\"").append(active).append("\",\"overrides\":{");
+        String canonical(String module,String hook,String target,java.util.function.Function<V,String> encode){return canonical(SCHEMA,module,hook,target,encode);}
+        String canonical(String schema,String module,String hook,String target,java.util.function.Function<V,String> encode){
+            StringBuilder result=new StringBuilder("{\"schema\":\"").append(schema).append("\",\"module\":\"").append(module).append("\",\"hook\":\"").append(hook).append("\",\"active\":\"").append(active).append("\",\"overrides\":{");
             if(!override.isEmpty())result.append('"').append(target).append("\":\"").append(override).append('"');result.append("},\"profiles\":{");boolean first=true;for(Map.Entry<String,V> row:values.entrySet()){if(!first)result.append(',');first=false;result.append('"').append(row.getKey()).append("\":").append(encode.apply(row.getValue()));}return result.append("}}").toString();
         }
     }
     static <V> Profiles<V> parseProfiles(byte[] data,String module,String hook,String target,java.util.function.Function<Object,V> decode){
+        return parseProfiles(data,SCHEMA,module,hook,target,decode);
+    }
+    static <V> Profiles<V> parseProfiles(byte[] data,String schema,String module,String hook,String target,java.util.function.Function<Object,V> decode){
         require(data!=null&&data.length>0&&data.length<=MAX_BYTES);Map<?,?> root=object(HookSdk.StrictJson.read(data),"schema","module","hook","active","overrides","profiles");
-        require(SCHEMA.equals(root.get("schema"))&&module.equals(root.get("module"))&&hook.equals(root.get("hook"))&&root.get("profiles") instanceof Map<?,?>&&root.get("overrides") instanceof Map<?,?>);
+        require(schema.equals(root.get("schema"))&&module.equals(root.get("module"))&&hook.equals(root.get("hook"))&&root.get("profiles") instanceof Map<?,?>&&root.get("overrides") instanceof Map<?,?>);
         Map<?,?> profiles=(Map<?,?>)root.get("profiles"),overrides=(Map<?,?>)root.get("overrides");require(overrides.isEmpty()||overrides.keySet().equals(Set.of(target)));require(profiles.size()<=MAX_PROFILES);
         Map<String,V> values=new TreeMap<>();for(Map.Entry<?,?> row:profiles.entrySet())values.put(name(string(row.getKey())),decode.apply(row.getValue()));
         return new Profiles<>(values,string(root.get("active")),overrides.isEmpty()?"":string(overrides.get(target)));
     }
+    public static boolean configured(String module){return module!=null&&PackDefinitions.current().configuredModules().contains(module);}
+    public static PackDefinitions.Configuration definition(String module){PackDefinitions.Configuration definition=PackDefinitions.current().definition(module).configuration;if(definition==null)throw new IllegalArgumentException("unknown configuration module");return definition;}
+    public static String group(String module){return definition(module).group;}
+    public static boolean knownGroup(String group){for(String module:PackDefinitions.current().configuredModules())if(group(module).equals(group))return true;return false;}
+    public static ProfileDocument<?,?> defaults(String module){PackDefinitions.Configuration schema=definition(module);return "legacy_chatgpt".equals(schema.kind)?ChatGptConfig.defaults():FieldConfig.defaults(schema);}
     public static ProfileDocument<?,?> parseForModule(String module,byte[] data){
-        if(ChatGptConfig.MODULE.equals(module))return ChatGptConfig.parse(data);
-        throw new IllegalArgumentException("unknown configuration module");
+        PackDefinitions.Configuration schema=definition(module);return "legacy_chatgpt".equals(schema.kind)?ChatGptConfig.parse(data):FieldConfig.parse(schema,data);
+    }
+    public static final class Frame {
+        public final ProfileDocument<?,?> current,previous;
+        private Frame(ProfileDocument<?,?> current,ProfileDocument<?,?> previous){this.current=current;this.previous=previous;}
+    }
+    private static ProfileDocument<?,?> canonicalDocument(String module,Object value){String text=string(value);ProfileDocument<?,?> document=parseForModule(module,text.getBytes(StandardCharsets.UTF_8));require(document.canonical().equals(text));return document;}
+    public static Frame read(String module,Map<String,?> state){
+        definition(module);require(state!=null);if(state.isEmpty())return new Frame(defaults(module),null);
+        require(state.keySet().equals(Set.of(CURRENT,GENERATION,PREVIOUS)));ProfileDocument<?,?> current=canonicalDocument(module,state.get(CURRENT));require(current.digest().equals(state.get(GENERATION)));
+        String previous=string(state.get(PREVIOUS));return new Frame(current,previous.isEmpty()?null:canonicalDocument(module,previous));
+    }
+    /** Immutable scoped scalar settings; no preference-store handle is exposed. */
+    public static Map<String,Object> effective(ProfileDocument<?,?> document,String module,String hook,String target){
+        require(document!=null&&module.equals(document.module())&&definition(module).permits(hook,target));
+        if(document instanceof FieldConfig)return ((FieldConfig)document).effective(module,hook,target);
+        if(document instanceof ChatGptConfig.Document){ChatGptConfig.Options o=((ChatGptConfig.Document)document).effective(module,hook,target);return Map.of("show_run",o.showRun,"layout_diagnostics",o.layoutDiagnostics,"tap_interval_ms",(long)o.tapIntervalMs);}
+        throw new IllegalArgumentException("configuration type refused");
     }
     public static ProfileDocument<?,?> parseDocument(byte[] data){
         require(data!=null&&data.length>0&&data.length<=MAX_BYTES);Map<?,?> root=object(HookSdk.StrictJson.read(data),"schema","module","hook","active","overrides","profiles");return parseForModule(string(root.get("module")),data);

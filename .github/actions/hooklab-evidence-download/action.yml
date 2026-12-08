@@ -1,0 +1,39 @@
+name: Exact producer evidence download
+description: Retrieve a current or inherited artifact without relabelling acquisition identity
+inputs:
+  name:
+    description: Artifact name with literal {attempt} placeholder
+    required: true
+  producer:
+    description: Exact GitHub Actions producer job name
+    required: true
+  path:
+    description: Fresh evidence destination
+    required: true
+  token:
+    description: Read-only GitHub Actions token
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Select normal attempt artifact
+      id: normal
+      if: github.run_attempt == 1 || github.workflow != 'HookLab Android CI' || github.event_name != 'pull_request'
+      shell: bash
+      env:
+        TEMPLATE: ${{ inputs.name }}
+      run: python3 -B -c 'import os; print("name="+os.environ["TEMPLATE"].replace("{attempt}",os.environ["GITHUB_RUN_ATTEMPT"]))' >> "$GITHUB_OUTPUT"
+    - uses: actions/download-artifact@v8
+      if: steps.normal.outcome == 'success'
+      with:
+        name: ${{ steps.normal.outputs.name }}
+        path: ${{ inputs.path }}
+    - name: Resolve and verify exact successful producer artifact
+      if: github.run_attempt > 1 && github.workflow == 'HookLab Android CI' && github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TEMPLATE: ${{ inputs.name }}
+        PRODUCER: ${{ inputs.producer }}
+        DEST: ${{ inputs.path }}
+      run: python3 -B scripts/qa/rerun_artifacts.py --name "$TEMPLATE" --producer "$PRODUCER" --out "$DEST"

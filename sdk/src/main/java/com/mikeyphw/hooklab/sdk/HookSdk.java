@@ -37,9 +37,13 @@ public final class HookSdk {
     public static final class Settings {
         private final Map<String,Boolean> flags;
         private final ChatGptConfig.Options chatGpt;
+        private final ModuleConfig.ProfileDocument<?,?> document;
         public Settings(Map<String,Boolean> values){this(values,ChatGptConfig.defaultsOptions());}
         public Settings(Map<String,Boolean> values,ChatGptConfig.Options chatGpt) {
-            this.chatGpt=Objects.requireNonNull(chatGpt);
+            this(values,chatGpt,null);
+        }
+        public Settings(Map<String,Boolean> values,ChatGptConfig.Options chatGpt,ModuleConfig.ProfileDocument<?,?> document) {
+            this.chatGpt=Objects.requireNonNull(chatGpt);this.document=document;
             Map<String,Boolean> copy = new LinkedHashMap<>();
             for (Map.Entry<String,Boolean> value : Objects.requireNonNull(values).entrySet()) {
                 copy.put(HookDescriptor.identifier(value.getKey()), Objects.requireNonNull(value.getValue()));
@@ -47,6 +51,12 @@ public final class HookSdk {
             flags = Collections.unmodifiableMap(copy);
         }
         public ChatGptConfig.Options chatGptOptions(){if(!enabled(ChatGptConfig.HOOK))throw new IllegalStateException("configuration scope refused");return chatGpt;}
+        Map<String,Object> options(String module,String hook,String target){
+            if(!enabled(hook))throw new IllegalStateException("configuration scope refused");
+            if(document!=null)return ModuleConfig.effective(document,module,hook,target);
+            if(ChatGptConfig.MODULE.equals(module)&&ChatGptConfig.HOOK.equals(hook)&&ChatGptConfig.TARGET.equals(target))return Map.of("show_run",chatGpt.showRun,"layout_diagnostics",chatGpt.layoutDiagnostics,"tap_interval_ms",(long)chatGpt.tapIntervalMs);
+            throw new IllegalStateException("configuration unavailable");
+        }
         public boolean enabled(String key) { return Boolean.TRUE.equals(flags.get(HookDescriptor.identifier(key))); }
     }
     public static final class Context {
