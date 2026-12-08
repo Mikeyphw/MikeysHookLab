@@ -53,12 +53,12 @@ final class MerlinDetectionNotice {
         api.hook(Activity.class.getDeclaredMethod("onPostResume")).setId("hooklab.ext.merlin.soundid.new_species.resume").setExceptionMode(PackHookApi.ExceptionMode.PROTECTIVE).intercept(chain -> {
             Object result = chain.proceed();
             if (api.active() && chain.getThisObject() instanceof Activity && Looper.myLooper() == Looper.getMainLooper()) {
-                receiver.clear(); receiver.foreground = new WeakReference<>((Activity)chain.getThisObject());
+                receiver.suspendForeground(); receiver.foreground = new WeakReference<>((Activity)chain.getThisObject());
             }
             return result;
         });
         api.hook(Activity.class.getDeclaredMethod("onPause")).setId("hooklab.ext.merlin.soundid.new_species.pause").setExceptionMode(PackHookApi.ExceptionMode.PROTECTIVE).intercept(chain -> {
-            if (Looper.myLooper() == Looper.getMainLooper() && receiver.foreground.get() == chain.getThisObject()) receiver.clear();
+            if (Looper.myLooper() == Looper.getMainLooper() && receiver.foreground.get() == chain.getThisObject()) receiver.suspendForeground();
             return chain.proceed();
         });
         api.hook(render).setId("hooklab.ext.merlin.soundid.new_species.render").setExceptionMode(PackHookApi.ExceptionMode.PROTECTIVE).intercept(chain -> {
@@ -67,8 +67,11 @@ final class MerlinDetectionNotice {
             return result;
         });
     }
-    private void clear() {
-        foreground.clear(); resetObservation();
+    private void suspendForeground() {
+        foreground.clear(); suspendObservation();
+    }
+    private void suspendObservation() {
+        tracker.suspend(); cancelNotice();
     }
     private void cancelNotice() {
         if (notice != null) { notice.cancel(); notice = null; }
@@ -78,28 +81,32 @@ final class MerlinDetectionNotice {
     }
     private void observe(Object state) throws ReflectiveOperationException {
         Activity activity = foreground.get();
-        if (!api.active() || activity == null || activity.isFinishing() || activity.isDestroyed() || !activity.hasWindowFocus()) { resetObservation(); return; }
-        if (state == null) { resetObservation(); return; }
+        if (!api.active()) { resetObservation(); return; }
+        if (activity == null || activity.isFinishing() || activity.isDestroyed() || !activity.hasWindowFocus()) { suspendObservation(); return; }
+        if (state == null) { suspendObservation(); return; }
         boolean running = recording.getBoolean(state), isPaused = paused.getBoolean(state);
+        if (!running && !isPaused) { resetObservation(); return; }
         Object key = date.get(state);
-        if (key == null) { resetObservation(); return; }
+        if (key == null) { suspendObservation(); return; }
         if (!running || isPaused) { cancelNotice(); tracker.observe(key, running, isPaused, Set.of(), SystemClock.elapsedRealtime()); return; }
         Object value = birds.get(state);
-        if (!(value instanceof List<?>)) { resetObservation(); return; }
+        if (!(value instanceof List<?>)) { suspendObservation(); return; }
         List<?> entries = (List<?>) value;
-        if (entries.size() > DetectionTracker.MAX_SPECIES) { resetObservation(); return; }
+        if (entries.size() > DetectionTracker.MAX_SPECIES) { suspendObservation(); return; }
         Set<String> ids = new HashSet<>();
         for (Object entry : entries) {
-            if (entry == null) { resetObservation(); return; }
+            if (entry == null) { suspendObservation(); return; }
             Object data = bird.get(entry);
             String id = data == null ? null : (String)identity.get(data);
-            if (id == null || id.isEmpty() || id.length() > 256) { resetObservation(); return; }
+            if (id == null || id.isEmpty() || id.length() > 256) { suspendObservation(); return; }
             ids.add(id);
         }
         int count = tracker.observe(key, true, false, ids, SystemClock.elapsedRealtime());
-        if (count > 0 && api.active() && activity.hasWindowFocus()) {
+        if (!api.active()) { resetObservation(); return; }
+        if (!activity.hasWindowFocus()) { suspendObservation(); return; }
+        if (count > 0) {
             if (notice != null) notice.cancel();
-            notice = Toast.makeText(activity, count == 1 ? "Sound ID: 1 newly detected species" : "Sound ID: " + count + " newly detected species", Toast.LENGTH_SHORT);
+            notice = Toast.makeText(activity, DetectionTracker.noticeText(count, tracker.noticeFirstObservedMillis()), Toast.LENGTH_SHORT);
             notice.show();
         }
     }
