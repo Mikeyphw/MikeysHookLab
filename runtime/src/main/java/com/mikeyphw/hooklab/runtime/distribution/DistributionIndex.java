@@ -63,7 +63,7 @@ public final class DistributionIndex {
             workflowId=positive(m,"workflow_id",Long.MAX_VALUE);inputSha256=hash(m,"input_sha256",64);changelog=text(m,"changelog");require(changelog.length()<=1000&&changelog.chars().allMatch(c->c>=32&&c<=126||c==10));
         }
         public boolean compatible(Map<String,Long> versions){
-            if(!PackPolicy.MODULES.contains(module)||sdkMin>HookSdk.VERSION||sdkMax<HookSdk.VERSION||settingsSchema>2||settingsSchema==2&&!module.equals("chatgpt"))return false;
+            if(sdkMin>HookSdk.VERSION||sdkMax<HookSdk.VERSION||!PackPolicy.settingsAllowed(module,settingsSchema,version))return false;
             Map<String,HookSdk.HookDescriptor> expected=new TreeMap<>();for(HookSdk.HookDescriptor h:PackPolicy.hooks().values())if(h.moduleId.equals(module))expected.put(h.id,h);
             for(Object item:list(manifest,"hooks",32)){Map<?,?> h=object(item);HookSdk.HookDescriptor descriptor=expected.remove(text(h,"id"));if(descriptor==null||!descriptor.packageName.equals(text(h,"package"))||descriptor.minVersion!=number(h,"min_version")||descriptor.maxVersion!=number(h,"max_version"))return false;
                 Long version=versions.get(descriptor.packageName);if(version==null||version<descriptor.minVersion||version>descriptor.maxVersion)return false;}

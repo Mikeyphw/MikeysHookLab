@@ -11,6 +11,8 @@ import unittest
 import zipfile
 import zlib
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 
 def fixture_dex(name=b'Lcom/mikeyphw/hooklab/modules/probe/ProbeEntrypoint;', *extra):

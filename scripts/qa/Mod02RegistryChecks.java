@@ -135,7 +135,7 @@ public final class Mod02RegistryChecks {
         check(Files.readString(statePath).equals(current)&&migrated.state().snapshot().choice(ID).equals(aa),"migration persists exactly once");
         Files.writeString(statePath,retiredJournal+"hook wordmaster.night.filter builtin\n");refuse(()->migrated.state(),"duplicate retired row refused");Files.writeString(statePath,current);
         Remote oldRemote=new Remote();oldRemote.scopes.add(PKG);
-        PackSnapshot desired=migrated.state().snapshot();String oldText=desired.text.replace(com.mikeyphw.hooklab.runtime.BuiltinRegistry.current().generation,"c42703e5dfdc1934963053784573980de79d7b89840b9cfede6aa8ef8a438c05")+"wordmaster.night.filter builtin\n";
+        PackSnapshot desired=migrated.state().snapshot();String oldText=desired.text.replace(PackPolicy.generation(),"c42703e5dfdc1934963053784573980de79d7b89840b9cfede6aa8ef8a438c05")+"wordmaster.night.filter builtin\n";
         oldRemote.values.put(PackSnapshot.STATE,oldText);oldRemote.values.put(PackSnapshot.GENERATION,HookPack.digest(oldText.getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
         refuse(()->PackSnapshot.read(oldRemote.state()),"retired generation never executes");
         check(!PackPublication.reconcile(migrated,oldRemote)&&oldRemote.commits==0,"historical publication requires explicit replacement");

@@ -8,6 +8,7 @@ import com.mikeyphw.hooklab.obtainx.DroidifyHook;
 import com.mikeyphw.hooklab.chatgpt.ChatGptCodeProbe;
 import com.mikeyphw.hooklab.chatgpt.ChatGptTermuxHandoff;
 import com.mikeyphw.hooklab.runtime.BuiltinRegistry;
+import com.mikeyphw.hooklab.runtime.pack.PackPolicy;
 import com.mikeyphw.hooklab.sdk.HookSdk.HookDescriptor;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -29,9 +30,11 @@ public final class TweakCatalog {
                 ChatGptCodeProbe.TWEAK_ID, ChatGptTermuxHandoff.TWEAK_ID));
         List<TweakEngine.Entry<HookContext>> entries = new ArrayList<>();
         for (HookDescriptor hook : registry.hooks()) {
-            if (!expected.remove(hook.id) || !adapterCompatible(hook)) throw new IllegalStateException("unreviewed built-in adapter");
+            boolean packOnly=PackPolicy.hooks().containsKey(hook.id)&&!PackPolicy.builtinFallback(hook.id);
+            if(packOnly){if(expected.contains(hook.id))throw new IllegalStateException("pack-only hook collides with builtin adapter");}
+            else if (!expected.remove(hook.id) || !adapterCompatible(hook)) throw new IllegalStateException("unreviewed built-in adapter");
             entries.add(new TweakEngine.Entry<>(new TweakSpec(hook.id,hook.packageName,hook.minVersion,hook.maxVersion),
-                    hook.title,hook.description, context -> install(hook,context)));
+                    hook.title,hook.description, context -> {if(packOnly)throw new IllegalStateException("pack-only hook has no builtin adapter");install(hook,context);}));
         }
         if (!expected.isEmpty()) throw new IllegalStateException("missing built-in adapter");
         return TweakEngine.immutableCatalog(entries);

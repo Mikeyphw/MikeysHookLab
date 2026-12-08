@@ -23,13 +23,23 @@ from pathlib import Path
 import qualification as q
 import tree_reuse as tr
 from mod02_hosted_packs import verify_artifacts
-from module_sources import ROOT, ROSTER, manifest, project, settings_schema
+from module_sources import (
+    CATALOG,
+    REGISTRY,
+    ROOT,
+    ROSTER,
+    first_releases,
+    manifest,
+    project,
+    roster,
+    settings_schema,
+    ui_modules,
+)
 
 MAX_PACK=9*1024*1024
 MAX_JSON=65536
 SCHEMA='hooklab.distribution.index.v1'
 INDEX=re.compile(r'hooklab-index-r([1-9][0-9]{0,17})\Z')
-MINIMUM={'chatgpt':'1.2.0','obtainx':'1.1.0'}
 
 def require(ok,reason):q.require(ok,reason)
 def digest(b):return q.sha(b)
@@ -38,29 +48,30 @@ def run(*args,cwd=ROOT,**kw):return subprocess.run([str(x) for x in args],cwd=cw
 def input_digests(root=ROOT):
     """Hash actual projected module sources, shared SDK, UI ABI, and producer inputs."""
     common={str(p.relative_to(root)):digest(p.read_bytes()) for p in sorted((root/'sdk/src/main').rglob('*.java'))}
-    for name in ('scripts/qa/module_sources.py','scripts/qa/mod02_hosted_packs.py','app/src/main/java/com/mikeyphw/hooklab/packs/ModuleUiProvider.java','runtime/src/main/java/com/mikeyphw/hooklab/runtime/pack/PackPolicy.java','tools/hooklabctl/cmd/hooklabctl/pack.go'):
+    for name in (str(CATALOG),str(REGISTRY),'scripts/qa/module_sources.py','scripts/qa/mod02_hosted_packs.py','app/src/main/java/com/mikeyphw/hooklab/packs/ModuleUiProvider.java','runtime/src/main/java/com/mikeyphw/hooklab/runtime/pack/PackPolicy.java','tools/hooklabctl/cmd/hooklabctl/pack.go'):
         common[name]=digest((root/name).read_bytes())
     result={}
-    for m in sorted(ROSTER):
+    for m in sorted(roster(root)):
         own={k:digest(v.encode()) for k,v in project(m,root).items()}
-        if m == 'chatgpt':
+        if m in ui_modules(root):
             for p in sorted((root/'modules'/m/'ui').glob('*')):
                 require(p.is_file() and not p.is_symlink(),'unsafe UI source');own[str(p.relative_to(root))]=digest(p.read_bytes())
-        result[m]=digest(q.canonical({'shared':common,'module':own,'manifest':manifest(m,version='0.0.0',root=root),'settings_schema':settings_schema(m),'d8':'36.0.0','android':'37.0','java_release':17,'min_api':29}))
+        result[m]=digest(q.canonical({'shared':common,'module':own,'manifest':manifest(m,version='0.0.0',root=root),'settings_schema':settings_schema(m,root),'d8':'36.0.0','android':'37.0','java_release':17,'min_api':29}))
     return result
 
 def version_tuple(s):
     require(isinstance(s,str) and re.fullmatch(r'(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})',s),'invalid module version');return tuple(map(int,s.split('.')))
 
-def release_plan(hashes,previous):
-    require(set(hashes)==set(ROSTER),'module roster');rows=previous.get('modules',[]) if previous else []
+def release_plan(hashes,previous,root=ROOT):
+    reviewed=roster(root);minimum=first_releases(root)
+    require(set(hashes)==set(reviewed),'module roster');rows=previous.get('modules',[]) if previous else []
     result={}
-    for m in sorted(ROSTER):
+    for m in sorted(reviewed):
         prior=[x for x in rows if x['manifest']['module_id']==m];current=max(prior,key=lambda x:version_tuple(x['manifest']['version']),default=None)
         if current and current['input_sha256']==hashes[m] and current['sha256'] not in previous['revoked']:continue
         if current:
             a,b,c=version_tuple(current['manifest']['version']);require(c<999999999,'version exhausted');version='.'.join(map(str,(a,b,c+1)))
-        else:version=MINIMUM[m]
+        else:version=minimum[m]
         result[m]={'version':version,'input_sha256':hashes[m]}
     return result
 
@@ -90,7 +101,7 @@ class Api(tr.Api):
         url=f'https://uploads.github.com/repos/{q.REPO}/releases/{release_id}/assets?name={name}'
         return q.strict_json(run('gh','api','--method','POST',url,'-H','Content-Type: application/octet-stream','--input',path))
     def tag(self,tag):
-        require(re.fullmatch(r'hooklab-(?:index-r[1-9][0-9]*|module-[a-z]+-v[0-9]+\.[0-9]+\.[0-9]+)',tag),'tag route')
+        require(re.fullmatch(r'hooklab-(?:index-r[1-9][0-9]*|module-[a-z][a-z0-9_]{0,63}-v[0-9]+\.[0-9]+\.[0-9]+)',tag),'tag route')
         try:return self.json(f'/repos/{q.REPO}/git/ref/tags/{tag}')
         except urllib.error.HTTPError as e:
             if e.code==404:return None
@@ -123,7 +134,7 @@ def verified_run(api,rid,root,work,cli):
     ident={'source_sha':head,'source_tree':tree,'run_id':rid,'run_attempt':attempt}
     signed=work/'signed';personal=work/'personal';art=work/'art'
     zip_members(tr.archive(api,inv[f'hooklab-mod02-test-packs-{suffix}']),{'receipt.json','publisher-test.der'}|{m+'.hookpack' for m in ROSTER},signed)
-    personal_names={'receipt.json'}|{m+'/'+n for m in ROSTER for n in ('manifest.json','provenance.json','classes.dex')}|{m+'/'+n for m in ('chatgpt',) for n in ('ui.dex','ui-resources.json')}
+    personal_names={'receipt.json'}|{m+'/'+n for m in ROSTER for n in ('manifest.json','provenance.json','classes.dex')}|{m+'/'+n for m in ui_modules() for n in ('ui.dex','ui-resources.json')}
     zip_members(tr.archive(api,inv[f'hooklab-mod02-personal-signing-inputs-{suffix}']),personal_names,personal)
     zip_members(tr.archive(api,inv[f'hooklab-mod02-art-{suffix}']),{'mod02-art.json'},art)
     verify_artifacts(signed,personal,art/'mod02-art.json',ident,cli)
@@ -184,7 +195,7 @@ def sign_and_publish(api,ident,personal,qualification,classes,work,cli,private,p
     source=ident['source_sha'];qual_data=qualification.read_bytes();qh=digest(qual_data);(inputs/(qh+'.json')).write_bytes(qual_data)
     for m,change in plan.items():
         home=work/m;home.mkdir();mf=home/'manifest.json';mf.write_bytes(q.canonical(manifest(m,change['version'])));provenance=personal/m/'provenance.json';pack=home/(m+'.hookpack');args=[]
-        if m == 'chatgpt':args=['--ui-dex',personal/m/'ui.dex','--ui-resources',personal/m/'ui-resources.json']
+        if m in ui_modules():args=['--ui-dex',personal/m/'ui.dex','--ui-resources',personal/m/'ui-resources.json']
         run(cli,'module','pack',mf,provenance,personal/m/'classes.dex',private,pack,*args);run(cli,'module','verify',pack,public)
         run('java','-cp',f'{classes}:{ROOT/"runtime/src/main/resources"}','Mod02PackChecks',pack,public)
         sha=digest(pack.read_bytes());(inputs/(sha+'.hookpack')).write_bytes(pack.read_bytes());tag=f'hooklab-module-{m}-v{change["version"]}'

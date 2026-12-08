@@ -15,6 +15,7 @@ import uxm_calibration as c
 import uxm_full_calibration as full
 import uxm_m05_legacy as legacy
 import uxm_timing_policy as policy
+from module_sources import definitions
 from qualification import git, require
 from uxm_candidate_failure import terminal_details
 from uxm_m01_baseline import apk_pair
@@ -42,22 +43,29 @@ def predecessor(root):
 
 
 # Bind the current disposable fixture explicitly, without editing the predecessor archive.
-# The current catalog has four pack-eligible hooks; MCC is independently controlled.
+# The frozen predecessor has four pack-eligible hooks; MCC is independently controlled.
+# Derive additional reviewed hooks and their disabled defaults from the current catalog.
 PACK_HOOKS=('chatgpt.codeblock.copy.probe','chatgpt.codeblock.termux.handoff',
             'droidify.obtainx.manual','neostore.obtainx.manual')
 
 
-def candidate_state_digests(original):
+def reviewed_pack_modes(root):
+    registry=c.obj(root/'runtime/src/main/resources/META-INF/hooklab/builtin-registry.json')
+    packs=definitions(root)
+    require(tuple(sorted(x['id'] for x in registry['hooks'] if x['module'] in ('chatgpt','obtainx')))==PACK_HOOKS,
+            'M05 legacy candidate pack roster drift')
+    return {h['id']: ('builtin' if packs[h['module']]['builtin_fallback'] else 'disabled') for h in registry['hooks'] if h['module'] in packs}
+
+
+def candidate_state_digests(original, root=None):
     require(original['initial_state_sha256']=='0970140f0194cf5228ddb4da0d947612e9b23965bd225f9dafde886f6a98df3a',
             'M05 frozen predecessor state drift')
-    registry=c.obj(c.ROOT/'runtime/src/main/resources/META-INF/hooklab/builtin-registry.json')
-    require(tuple(sorted(x['id'] for x in registry['hooks'] if x['module'] in ('chatgpt','obtainx')))==PACK_HOOKS,
-            'M05 candidate pack roster drift')
+    modes=reviewed_pack_modes(root if root is not None else c.ROOT)
     def sha(text):
         return hashlib.sha256(text.encode('utf-8')).hexdigest()
     fixture=original['fixture_sha256']
     require(fixture==legacy.FIXTURE_SHA,'M05 fixture drift')
-    pack=sha('HOOKLAB-PACK-STORE-V1\n-\n-\n'+''.join(f'hook {hook} builtin\n' for hook in PACK_HOOKS))
+    pack=sha('HOOKLAB-PACK-STORE-V1\n-\n-\n'+''.join(f'hook {hook} {mode}\n' for hook,mode in sorted(modes.items())))
     state={name:{} for name in ('appearance','distribution_choices','termux_bridge','termux_replay','hooklab.dx02.capture')}
     state.update(events=[f'{fixture}:{i}:{i}' for i in (3,2,1)],dropped=0,pack=pack,mcc='IDLE',mcc_generation=0)
     def state_hash():

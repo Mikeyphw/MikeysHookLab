@@ -17,8 +17,8 @@ public final class UnifiedCatalogChecks {
         List<TweakSpec> hooks=new ArrayList<>();
         for(HookSdk.HookDescriptor h:BuiltinRegistry.current().hooks())hooks.add(new TweakSpec(h.id,h.packageName,h.minVersion,h.maxVersion));
         UnifiedCatalog catalog=new UnifiedCatalog(hooks);
-        check(catalog.modules().size()==3,"exact module roster");
-        check(catalog.apps().size()==4,"deduplicated app roster");
+        check(catalog.modules().size()==BuiltinRegistry.current().modules().size()&&catalog.modules().size()>=3,"exact reviewed module roster");
+        check(catalog.apps().size()==hooks.stream().map(h->h.packageName).distinct().count()&&catalog.apps().size()>=4,"deduplicated reviewed app roster");
         check(catalog.module("chatgpt").hooks.size()==2&&catalog.module("mcc").hooks.size()==1,"full hook membership");
         check(catalog.groupAlias("group.chatgpt_termux").equals(catalog.target(UnifiedCatalog.Kind.MODULE,"chatgpt")),"multi hook alias resolves module");
         check(catalog.groupAlias("group.mcc").equals(catalog.target(UnifiedCatalog.Kind.MODULE,"mcc")),"single hook alias resolves module");

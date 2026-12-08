@@ -1,6 +1,5 @@
 package com.mikeyphw.hooklab.runtime.pack;
 
-import com.mikeyphw.hooklab.runtime.BuiltinRegistry;
 import com.mikeyphw.hooklab.sdk.HookSdk;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -25,24 +24,24 @@ public final class PackSnapshot {
         TreeMap<String,String> checked=new TreeMap<>();
         Map<String,String> moduleDigests=new TreeMap<>();
         for(Map.Entry<String,String> e:choices.entrySet()){
-            String v=e.getValue();if(!BUILTIN.equals(v)&&!DISABLED.equals(v)){
+            String v=e.getValue();if(BUILTIN.equals(v)&&!PackPolicy.builtinFallback(e.getKey()))throw new IllegalArgumentException("pack-only hook cannot use builtin fallback");if(!BUILTIN.equals(v)&&!DISABLED.equals(v)){
                 PackPolicy.requireHash(v);if(this.key==null)throw new IllegalArgumentException("untrusted active pack");
                 String module=PackPolicy.hook(e.getKey()).moduleId, old=moduleDigests.put(module,v);
                 if(old!=null&&!old.equals(v))throw new IllegalArgumentException("mixed module generations");
             }checked.put(e.getKey(),v);
         }
         this.choices=Collections.unmodifiableMap(checked);
-        StringBuilder b=new StringBuilder(HEADER).append('\n').append(BuiltinRegistry.current().generation).append('\n').append(key==null?"-":Base64.getEncoder().encodeToString(this.key)).append('\n').append(channel).append('\n');
+        StringBuilder b=new StringBuilder(HEADER).append('\n').append(PackPolicy.generation()).append('\n').append(key==null?"-":Base64.getEncoder().encodeToString(this.key)).append('\n').append(channel).append('\n');
         for(Map.Entry<String,String> e:checked.entrySet())b.append(e.getKey()).append(' ').append(e.getValue()).append('\n');
         text=b.toString();generation=HookPack.digest(text.getBytes(StandardCharsets.US_ASCII));
     }
     public static PackSnapshot create(byte[] key,String channel,Map<String,String> choices) throws GeneralSecurityException {return new PackSnapshot(key,channel,choices);}
     public static PackSnapshot legacy() throws GeneralSecurityException {
-        Map<String,String> all=new TreeMap<>();for(String id:PackPolicy.hooks().keySet())all.put(id,BUILTIN);return create(null,"-",all);
+        Map<String,String> all=new TreeMap<>();for(String id:PackPolicy.hooks().keySet())all.put(id,PackPolicy.defaultChoice(id));return create(null,"-",all);
     }
     public static PackSnapshot parse(String text,String generation) throws GeneralSecurityException {
         PackPolicy.requireHash(generation);if(text==null||text.length()>8192)throw new IllegalArgumentException("pack snapshot size");
-        String[] lines=text.split("\n",-1);if(lines.length!=PackPolicy.hooks().size()+5||!HEADER.equals(lines[0])||!BuiltinRegistry.current().generation.equals(lines[1]))throw new IllegalArgumentException("pack snapshot header");
+        String[] lines=text.split("\n",-1);if(lines.length!=PackPolicy.hooks().size()+5||!HEADER.equals(lines[0])||!PackPolicy.generation().equals(lines[1]))throw new IllegalArgumentException("pack snapshot header");
         byte[] key="-".equals(lines[2])?null:Base64.getDecoder().decode(lines[2]);Map<String,String> choices=new TreeMap<>();
         for(int i=4;i<lines.length-1;i++){
             String[] row=lines[i].split(" ",-1);if(row.length!=2||choices.put(row[0],row[1])!=null)throw new IllegalArgumentException("duplicate snapshot row");
@@ -54,20 +53,19 @@ public final class PackSnapshot {
         PackPolicy.requireHash(generation);
         if(text==null||text.length()>8192)throw new IllegalArgumentException("pack snapshot size");
         String[] lines=text.split("\n",-1);
-        if(lines.length>1&&"c42703e5dfdc1934963053784573980de79d7b89840b9cfede6aa8ef8a438c05".equals(lines[1])){
-            if(lines.length!=PackPolicy.hooks().size()+6||!HEADER.equals(lines[0])||!lines[lines.length-1].isEmpty()||!HookPack.digest(text.getBytes(StandardCharsets.US_ASCII)).equals(generation))throw new IllegalArgumentException("retired snapshot identity");
+        java.util.Set<String> roster=lines.length>1?PackPolicy.retiredRoster(lines[1]):null;
+        if(roster!=null){
+            if(lines.length!=roster.size()+5||!HEADER.equals(lines[0])||!lines[lines.length-1].isEmpty()||!HookPack.digest(text.getBytes(StandardCharsets.US_ASCII)).equals(generation))throw new IllegalArgumentException("retired snapshot identity");
             byte[] key="-".equals(lines[2])?null:Base64.getDecoder().decode(lines[2]);
-            if(key!=null&&!Base64.getEncoder().encodeToString(key).equals(lines[2]))throw new IllegalArgumentException("retired snapshot key");
-            Map<String,String> retained=new TreeMap<>();java.util.Set<String> hashes=new java.util.TreeSet<>();
-            String prior="";boolean retired=false;
+            if(key==null&&!"-".equals(lines[3])||key!=null&&(!Base64.getEncoder().encodeToString(key).equals(lines[2])||!"personal".equals(lines[3])&&!"test".equals(lines[3])))throw new IllegalArgumentException("retired snapshot trust");
+            if(key!=null)HookPack.signerFingerprint(key);
+            java.util.Set<String> ids=new java.util.TreeSet<>(),hashes=new java.util.TreeSet<>();Map<String,String> selected=new TreeMap<>();String prior="";
             for(int i=4;i<lines.length-1;i++){
                 String[] row=lines[i].split(" ",-1);
-                if(row.length!=2||prior.compareTo(row[0])>=0)throw new IllegalArgumentException("retired snapshot row");prior=row[0];
-                if(!BUILTIN.equals(row[1])&&!DISABLED.equals(row[1])){PackPolicy.requireHash(row[1]);if(key==null)throw new IllegalArgumentException("untrusted retired snapshot");hashes.add(row[1]);}
-                if("wordmaster.night.filter".equals(row[0]))retired=true;else retained.put(row[0],row[1]);
+                if(row.length!=2||prior.compareTo(row[0])>=0||!roster.contains(row[0])||!ids.add(row[0]))throw new IllegalArgumentException("retired snapshot row");prior=row[0];
+                if(!BUILTIN.equals(row[1])&&!DISABLED.equals(row[1])){PackPolicy.requireHash(row[1]);if(key==null)throw new IllegalArgumentException("untrusted retired snapshot");hashes.add(row[1]);HookSdk.HookDescriptor h=PackPolicy.hooks().get(row[0]);if(h!=null){String old=selected.put(h.moduleId,row[1]);if(old!=null&&!old.equals(row[1]))throw new IllegalArgumentException("retired mixed module generations");}}
             }
-            if(!retired)throw new IllegalArgumentException("retired snapshot roster");
-            create(key,lines[3],retained);return hashes;
+            if(!roster.equals(ids))throw new IllegalArgumentException("retired snapshot roster");return hashes;
         }
         PackSnapshot live=parse(text,generation);java.util.Set<String> hashes=new java.util.TreeSet<>();
         for(String value:live.choices.values())if(!BUILTIN.equals(value)&&!DISABLED.equals(value))hashes.add(value);
@@ -76,7 +74,9 @@ public final class PackSnapshot {
     static boolean retiredGeneration(Map<String,?> values)throws GeneralSecurityException {
         if(values==null||Boolean.TRUE.equals(values.get(SAFE))||values.containsKey(SAFE)&&!(values.get(SAFE) instanceof Boolean))return false;
         Object state=values.get(STATE),generation=values.get(GENERATION);
-        if(!(state instanceof String)||!(generation instanceof String)||!((String)state).startsWith(HEADER+"\nc42703e5dfdc1934963053784573980de79d7b89840b9cfede6aa8ef8a438c05\n"))return false;
+        if(!(state instanceof String)||!(generation instanceof String))return false;
+        if(((String)state).length()>8192)throw new IllegalArgumentException("pack snapshot size");
+        String[] lines=((String)state).split("\n",-1);if(lines.length<2||!HEADER.equals(lines[0])||PackPolicy.retiredRoster(lines[1])==null)return false;
         retentionDigests((String)state,(String)generation);return true;
     }
     /** Missing both keys denotes the previous APK-only architecture. Partial state never does. */

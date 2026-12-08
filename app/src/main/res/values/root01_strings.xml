@@ -1,0 +1,20 @@
+<resources>
+    <string name="root01_title">Privileged capabilities</string>
+    <string name="root01_description">Opt-in system Location leases for the primary Android user. Install the exported watchdog ZIP using KernelSU, enable it and reboot. No root permission or setting change is requested merely by opening this page.</string>
+    <string name="root01_settings_detail">Location lease status, watchdog export and emergency recovery</string>
+    <string name="root01_export">Export watchdog module ZIP</string>
+    <string name="root01_status">Inspect Location lease</string>
+    <string name="root01_acquire">Start a manual Location lease</string>
+    <string name="root01_release">End active lease</string>
+    <string name="root01_recover">Recover unfinished lease</string>
+    <string name="root01_confirm">Confirm root operation</string>
+    <string name="root01_seconds">%1$d seconds</string>
+    <string name="root01_status_confirm">Authorize a read-only root inspection of the helper, watchdog and Location state?</string>
+    <string name="root01_acquire_confirm">Authorize the actual system Location switch to turn on for up to %1$d seconds if it is currently off? This affects all apps for the primary user. The independently installed watchdog will attempt restoration on expiry, process loss or reboot. Do not disable or remove the watchdog during a lease.</string>
+    <string name="root01_release_confirm">Authorize restoration of Location to off only if HookLab has a recorded unfinished lease? Manually enabled Location without a lease is left unchanged.</string>
+    <string name="root01_recover_confirm">Authorize recovery of an unfinished HookLab-owned Location lease, including after a process or watchdog failure? Location may be turned off for the primary user. No lease will be created.</string>
+    <string name="root01_busy">Root operation or module export in progress…</string>
+    <string name="root01_idle">Not yet inspected. No automatic root operation has run.</string>
+    <string name="root01_result">Last operation: %1$s. Inspect again for current state; an uncertain or unavailable result is not proof of restoration.</string>
+    <string name="root01_limits">This is a manual, opt-in capability, not a Tinder hook. Automated Location control remains unavailable until device safety acceptance. Android cannot atomically distinguish a rapid off/on user override between watchdog observations. If the root manager, watchdog and Android Location service all fail, automatic restoration cannot be guaranteed. End the lease and confirm Location is restored before disabling or removing the helper. If recovery is uncertain, check Android Location settings directly.</string>
+</resources>

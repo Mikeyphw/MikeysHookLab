@@ -1,5 +1,18 @@
 """Compile actual SDK/runtime and isolated owned payload, never Android Gradle."""
-import pathlib, subprocess, tempfile, unittest
+import json
+import os
+import pathlib
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+from mod01_probe_apk import ACTIVITY, ASSET, ENTRY, LOADER, SDK, TARGET, dex_classes
+
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 class ModularContractTest(unittest.TestCase):
     def test_java_sdk_registry_and_shared_vectors(self):
@@ -20,9 +33,6 @@ class ModularContractTest(unittest.TestCase):
         self.assertFalse((ROOT/'app/src/main/java/com/mikeyphw/hooklab/probe').exists())
 
 """Exercise the real verifier CLI with synthetic DEX tables, not Android evidence."""
-import hashlib,json,os,pathlib,struct,subprocess,sys,tempfile,unittest,zipfile
-from mod01_probe_apk import ASSET,ENTRY,SDK,ACTIVITY,LOADER,TARGET,dex_classes
-ROOT=pathlib.Path(__file__).resolve().parents[2]
 def dex(names,refs=()):
     strings=list(names)+list(refs);sc=len(strings);cc=len(names);so=112;to=so+4*sc;co=to+4*sc;data=bytearray(co+32*cc)
     data[:8]=b'dex\n035\0'
@@ -41,7 +51,7 @@ class ProbeApkTest(unittest.TestCase):
             z.writestr('classes.dex',dex(classes,refs))
             if payload is not None:z.writestr(ASSET,payload)
     def cli(self,mode,ok=True):
-        r=subprocess.run([sys.executable,'-B',str(ROOT/'scripts/qa/mod01_probe_apk.py'),mode,'--root',str(ROOT),'--debug',str(self.d),'--release',str(self.r),'--target',str(self.target),'--receipt',str(self.receipt)],env=self.env,capture_output=True,text=True,timeout=10)
+        r=subprocess.run([sys.executable,'-B',str(ROOT/'scripts/qa/mod01_probe_apk.py'),mode,'--root',str(ROOT),'--debug',str(self.d),'--release',str(self.r),'--target',str(self.target),'--receipt',str(self.receipt)],env=self.env,capture_output=True,text=True,timeout=10,check=False)
         self.assertEqual(r.returncode,0 if ok else 2,r.stdout+r.stderr)
     def test_exact_tables_not_string_presence(self):
         self.assertEqual(dex_classes(self.payload),{ENTRY});self.cli('publish');self.cli('verify');r=json.loads(self.receipt.read_text());self.assertFalse(r['device_qualified']);self.assertFalse(r['release_qualified'])

@@ -43,7 +43,7 @@ final class PackRuntime {
     }
     boolean eligible(String id){
         if(!PackPolicy.hooks().containsKey(id))return true; // MCC and other retained built-ins are independent.
-        return snapshot!=null&&!PackSnapshot.DISABLED.equals(snapshot.choice(id));
+        return snapshot!=null&&!PackSnapshot.DISABLED.equals(snapshot.choice(id))&&(PackPolicy.builtinFallback(id)||usesPack(id));
     }
     boolean usesPack(String id){return PackPolicy.hooks().containsKey(id)&&snapshot!=null&&snapshot.choice(id).matches("[0-9a-f]{64}");}
     private boolean active(String id,String sha){
@@ -61,6 +61,11 @@ final class PackRuntime {
         if(defining==null||defining==Activity.class.getClassLoader()||defining==HookSdk.class.getClassLoader())return false;
         try{return Class.forName(type.getName(),false,hostLoader)==type;}
         catch(ClassNotFoundException|LinkageError e){return false;}
+    }
+    private com.mikeyphw.hooklab.sdk.ModuleConfig.ProfileDocument<?,?> configuration(HookPack.Verified pack,String id){
+        com.mikeyphw.hooklab.sdk.PackDefinitions.Configuration config=com.mikeyphw.hooklab.sdk.PackDefinitions.current().definition(pack.moduleId).configuration;
+        if(config==null||!config.permits(id,pkg)||config.schema!=PackPolicy.settingsSchema(pack)||config.schema==2)return null;
+        return com.mikeyphw.hooklab.sdk.ModuleConfig.read(pack.moduleId,module.getRemotePreferences(config.group).getAll()).current;
     }
     void install(String id)throws Exception {
         if(!usesPack(id))throw new IllegalStateException("pack not selected");String sha=snapshot.choice(id);
@@ -92,7 +97,7 @@ final class PackRuntime {
         try{
             HookSdk.Entrypoint entry=type.getDeclaredConstructor().newInstance();
             HookSdk.Context context=new HookSdk.Context(pkg,process,version,snapshot.generation,hostLoader,
-                    new HookSdk.Settings(Collections.singletonMap(id,true),PackPolicy.settingsSchema(pack)==2?chatGpt:com.mikeyphw.hooklab.sdk.ChatGptConfig.defaultsOptions()),event->module.log(Log.INFO,"HookLabPack","SDK event="+event.name()),
+                    new HookSdk.Settings(Collections.singletonMap(id,true),PackPolicy.settingsSchema(pack)==2?chatGpt:com.mikeyphw.hooklab.sdk.ChatGptConfig.defaultsOptions(),configuration(pack,id)),event->module.log(Log.INFO,"HookLabPack","SDK event="+event.name()),
                     (ignored,marker)->{throw new IllegalStateException("probe registration not available in production packs");},host,transaction);
             entry.install(context);transaction.commit();
             module.log(Log.INFO,"HookLabPack","PACK_INSTALLED id="+id+" module="+pack.moduleId+" version="+pack.version+" sha256="+sha+" generation="+snapshot.generation);

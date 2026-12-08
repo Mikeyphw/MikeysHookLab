@@ -3,6 +3,8 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+from check_apk import reviewed_scope
+
 root=Path(__file__).resolve().parents[1]
 def read(p):return (root/p).read_text(encoding='utf-8')
 java='app/src/main/java/com/mikeyphw/hooklab/'
@@ -11,7 +13,7 @@ matcher=read(java+'chatgpt/CodeBlockProbeMatcher.java'); catalog=read(java+'core
 ns='{http://schemas.android.com/apk/res/android}'
 manifest=ET.parse(root/'app/src/main/AndroidManifest.xml').getroot()
 queries=[p.get(ns+'name') for p in manifest.findall('./queries/package')]
-assert queries==['br.art.code.meucronogramacapilar','com.machiav3lli.fdroid','com.looker.droidify','com.openai.chatgpt','dev.bikram.obtainx','com.termux']
+assert queries==reviewed_scope()+['dev.bikram.obtainx','com.termux']
 assert [p.get(ns+'name') for p in manifest.findall('uses-permission')]==['com.termux.permission.RUN_COMMAND','android.permission.INTERNET']
 assert read('app/src/main/resources/META-INF/xposed/scope.list').splitlines()==queries[:-2]
 assert read('app/src/main/resources/META-INF/xposed/module.prop').splitlines()==['minApiVersion=102','targetApiVersion=102','staticScope=false','exceptionMode=protective','autoHotReload=false']

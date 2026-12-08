@@ -23,6 +23,11 @@ public final class RootPlatform {
     // in that process until restart rather than auto-start another root service.
     private static final AtomicBoolean STARTUP_UNCERTAIN = new AtomicBoolean();
     private RootPlatform() {}
+    // A capability session shares the same root-startup exclusion and uncertainty latch.
+    static boolean claimCapability() { return !STARTUP_UNCERTAIN.get() && ACTIVE.compareAndSet(false,true); }
+    static boolean startupUncertain() { return STARTUP_UNCERTAIN.get(); }
+    static void markUncertain() { STARTUP_UNCERTAIN.set(true); }
+    static void releaseCapability() { ACTIVE.set(false); }
     private static String finish(String value) {
         String safe=RootContextCode.checked(value);Log.i("HookLabRoot","ROOT_PLATFORM_RESULT="+safe);return safe;
     }

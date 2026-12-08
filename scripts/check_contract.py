@@ -6,6 +6,8 @@ import sys
 import tomllib
 import xml.etree.ElementTree as ET
 
+from check_apk import reviewed_scope
+
 r = pathlib.Path(__file__).resolve().parents[1]
 def read(p): return (r/p).read_text(encoding='utf-8')
 def check(ok, name):
@@ -20,15 +22,14 @@ app = root.find('application')
 check([p.get(ns+'name') for p in root.findall('uses-permission')]==['com.termux.permission.RUN_COMMAND','android.permission.INTERNET'], 'only explicit Termux command and manager network permissions')
 query_list = root.findall('queries')
 check(len(query_list)==1 and all(x.tag=='package' for x in query_list[0])
-      and [x.get(ns+'name') for x in query_list[0]]==[
-          'br.art.code.meucronogramacapilar','com.machiav3lli.fdroid',
-          'com.looker.droidify','com.openai.chatgpt','dev.bikram.obtainx','com.termux'],
+      and [x.get(ns+'name') for x in query_list[0]]==reviewed_scope()+['dev.bikram.obtainx','com.termux'],
       'exact MCC/Neo Store/Droid-ify/ChatGPT/ObtainX visibility only')
 check(app.get(ns+'allowBackup')=='false' and app.get(ns+'name')=='.HookLabApp', 'lifecycle application')
 act = {a.get(ns+'name'):a for a in app.findall('activity')}
-check(len(app.findall('activity'))==5 and set(act)=={'.ui.MainActivity','.mcc.MccControlActivity','.termux.TermuxBridgeActivity','.packs.PackManagerActivity','.packs.RepositoryActivity'}
-      and all(a.get(ns+'exported')==('false' if name=='.packs.RepositoryActivity' else 'true') for name,a in act.items())
+check(len(app.findall('activity'))==6 and set(act)=={'.ui.MainActivity','.mcc.MccControlActivity','.termux.TermuxBridgeActivity','.packs.PackManagerActivity','.packs.RepositoryActivity','.root.RootCapabilityActivity'}
+      and all(a.get(ns+'exported')==('false' if name in {'.packs.RepositoryActivity','.root.RootCapabilityActivity'} else 'true') for name,a in act.items())
       and not act['.packs.RepositoryActivity'].findall('intent-filter')
+      and not act['.root.RootCapabilityActivity'].findall('intent-filter')
       and app.get(ns+'usesCleartextTraffic')=='false'
       and len(act['.ui.MainActivity'].findall('intent-filter'))==1
       and not act['.mcc.MccControlActivity'].findall('intent-filter')
@@ -85,9 +86,7 @@ check("compileOnly 'io.github.libxposed:api:102.0.0'" in build
       'published modern libxposed artifacts')
 meta = r/'app/src/main/resources/META-INF/xposed'
 check((meta/'java_init.list').read_text().strip()=='com.mikeyphw.hooklab.hook.HookLabModule'
-      and (meta/'scope.list').read_text(encoding='utf-8').splitlines()==[
-          'br.art.code.meucronogramacapilar','com.machiav3lli.fdroid',
-          'com.looker.droidify','com.openai.chatgpt'],
+      and (meta/'scope.list').read_text(encoding='utf-8').splitlines()==reviewed_scope(),
       'modern entry identity and exact recommended host scope')
 check((meta/'module.prop').read_text().splitlines()==[
       'minApiVersion=102','targetApiVersion=102','staticScope=false',
