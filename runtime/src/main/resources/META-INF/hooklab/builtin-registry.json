@@ -20,6 +20,12 @@
       "group": "group.mcc",
       "title": "MCC Diamond Control",
       "description": "Manual button with explicit confirmation for root-sensitive control."
+    },
+    {
+      "id": "merlin",
+      "group": "group.merlin",
+      "title": "Merlin FieldKit",
+      "description": "Optional Sound ID field tools. Original identification and recordings remain unchanged."
     }
   ],
   "hooks": [
@@ -67,6 +73,15 @@
       "max_version": 2632128,
       "title": "ChatGPT · Run code in Termux (experimental)",
       "description": "Adds a separate native Run action beside Copy; review and confirm in HookLab. No clipboard dependency or automatic execution."
+    },
+    {
+      "id": "merlin.soundid.new_species",
+      "module": "merlin",
+      "package": "com.labs.merlinbirdid.app",
+      "min_version": 4030276,
+      "max_version": 4030276,
+      "title": "Merlin · New species notice",
+      "description": "Merlin 4.3 only. Show a rate-limited foreground notice when additional species appear in live Sound ID results. No recording changes or background notifications."
     }
   ]
 }

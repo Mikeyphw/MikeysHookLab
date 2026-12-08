@@ -15,7 +15,7 @@ public final class ModularCoreTest {
     @Test public void realCatalogMatchesAllManifestMembers(){
         BuiltinRegistry registry=BuiltinRegistry.current();
         List<String> expected=List.of("mcc.diamond.control", "neostore.obtainx.manual",
-                "droidify.obtainx.manual", "chatgpt.codeblock.copy.probe", "chatgpt.codeblock.termux.handoff");
+                "droidify.obtainx.manual", "chatgpt.codeblock.copy.probe", "chatgpt.codeblock.termux.handoff", "merlin.soundid.new_species");
         assertEquals(expected, registry.hooks().stream().map(h->h.id).toList());
         assertEquals(expected, TweakCatalog.entries().stream().map(e->e.spec.id).toList());
         for(TweakEngine.Entry<HookContext> e:TweakCatalog.entries()){
@@ -30,7 +30,8 @@ public final class ModularCoreTest {
         Map<String,List<String>> expectedGroups=Map.of(
                 "group.obtainx",List.of("neostore.obtainx.manual","droidify.obtainx.manual"),
                 "group.chatgpt_termux",List.of("chatgpt.codeblock.copy.probe","chatgpt.codeblock.termux.handoff"),
-                "group.mcc",List.of("mcc.diamond.control"));
+                "group.mcc",List.of("mcc.diamond.control"),
+                "group.merlin",List.of("merlin.soundid.new_species"));
         Map<String,List<String>> actualGroups=new LinkedHashMap<>();
         Set<String> assigned=new HashSet<>();
         for(HookGroupCatalog.Group group:HookGroupCatalog.groups(TweakCatalog.all())){

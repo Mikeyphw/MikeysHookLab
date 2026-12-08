@@ -169,4 +169,4 @@ class PackInterop(unittest.TestCase):
             self.assertTrue(all('io.github.libxposed' not in v for v in a.values()))
             self.assertEqual({r['id'] for r in manifest(module)['hooks']},set(ROSTER[module]['install']))
             roster.update(ROSTER[module]['install'])
-        self.assertEqual(len(roster),4);self.assertFalse(any('mcc' in x for x in roster))
+        self.assertEqual(roster,{h["id"] for h in json.loads((ROOT/"runtime/src/main/resources/META-INF/hooklab/builtin-registry.json").read_text())["hooks"] if h["module"] in ROSTER});self.assertFalse(any('mcc' in x for x in roster))

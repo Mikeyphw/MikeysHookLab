@@ -43,7 +43,7 @@ public final class Mod04DistributionChecks {
         for(String fault:java.util.List.of("none","job","partition","digest","publisher")) {
             GithubRepository.Transport transport=(u,a,c,e,m)->{check(u.getHost().equals("api.github.com"));String path=u.getPath().substring(("/repos/"+repo).length())+(u.getQuery()==null?"":"?"+u.getQuery());Object f=routes.get(path);check(f instanceof String);byte[] b=Files.readAllBytes(root.resolve((String)f));if(fault.equals("job")&&path.contains("/jobs?"))b=new String(b,StandardCharsets.UTF_8).replace("success","failure").getBytes(StandardCharsets.UTF_8);if(fault.equals("partition")&&path.contains("/jobs?"))b=new String(b,StandardCharsets.UTF_8).replace("visual / Exact visual calibration partition aggregate","visual / unregistered partition").getBytes(StandardCharsets.UTF_8);if(fault.equals("digest")&&path.endsWith("/102/zip"))b[0]^=1;return new GithubRepository.Reply(200,b,null,null);};
             try(GithubRepository api=new GithubRepository(repo,null,transport)){
-                if(fault.equals("none")){GithubRepository.TestCandidate c=api.testing(123,key);check(c.packs.size()==2&&c.artifact==102&&c.source.equals("a".repeat(40)));}
+                if(fault.equals("none")){GithubRepository.TestCandidate c=api.testing(123,key);check(c.packs.keySet().equals(com.mikeyphw.hooklab.runtime.pack.PackPolicy.MODULES)&&c.artifact==102&&c.source.equals("a".repeat(40)));}
                 else refused(()->api.testing(123,fault.equals("publisher")?new byte[]{1}:key));
             }
         }
