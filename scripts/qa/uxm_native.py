@@ -1,16 +1,49 @@
 """Real source-bound instrumentation on the existing hosted emulator."""
 from __future__ import annotations
-import argparse,subprocess,sys
+import argparse,json,re,subprocess,sys
 from pathlib import Path
 from qualification import canonical,strict_json,require
 import native_smoke as n
 import uxm_contract as u
 TEST='com.mikeyphw.hooklab.qa.UxmJourneyTest#';BASE='files/uxm-native/'
+# Only fixed source symbols and numeric status codes leave the captured stream.
+# Raw Espresso messages, device text and arbitrary exception messages never do.
+_FAILURE_FRAMES={
+    'com.mikeyphw.hooklab.qa.UxmJourneyTest': {'foundationWitness','catalogPredicates','signedUpdatesPredicate','admittedJourney','execute','validateStep','guard'},
+    'com.mikeyphw.hooklab.ui.UxmCatalogFixture': {'<init>','open','openSigned','verifyReadback','prepareSigned','close'},
+    'com.mikeyphw.hooklab.ui.UxmCatalogRoster': {'review'},
+}
+def instrumentation_failure(method,reason,rc,output):
+ if isinstance(output,bytes):output=output.decode('utf-8','replace')
+ frames=[];exceptions=[];codes=[]
+ for line in (output or '').splitlines():
+  line=line.strip()
+  if line.startswith('INSTRUMENTATION_STATUS: stack='):line=line.split('=',1)[1].strip()
+  match=re.fullmatch(r'(?:Caused by: )?([A-Za-z0-9_.$]+)(?::.*)?',line)
+  if match and match[1] in n.SAFE_EXCEPTION_TYPES and match[1] not in exceptions:exceptions.append(match[1])
+  match=re.fullmatch(r'at ([A-Za-z0-9_.$]+)\.([A-Za-z0-9_$<>]+)\(([A-Za-z0-9_]+\.java):([1-9][0-9]{0,4})\)',line)
+  if match and match[1] in _FAILURE_FRAMES and match[2] in _FAILURE_FRAMES[match[1]] and match[3]==match[1].rsplit('.',1)[-1]+'.java' and int(match[4])<=10000:
+   frame={'class':match[1],'method':match[2],'file':match[3],'line':int(match[4])}
+   if frame not in frames and len(frames)<16:frames.append(frame)
+  match=re.fullmatch(r'INSTRUMENTATION_(STATUS_CODE|CODE): (-?\d{1,3})',line)
+  if match and len(codes)<32:codes.append({'kind':match[1],'code':int(match[2])})
+ return {'test_id':TEST+method,'reason':reason,'child_exit_code':rc,'exception_types':exceptions,'source_frames':frames,'status_codes':codes}
 def instrument(method,rotation=None):
  require((method=='admittedJourney' and type(rotation) is int and rotation in (0,1)) or (method in ('foundationWitness','catalogPredicates','signedUpdatesPredicate') and rotation is None),'Invalid journey rotation request')
  ident=TEST+method;argv=['adb','-s',n.SERIAL,'shell','am','instrument','-w','-r','-e','class',ident]
  if rotation is not None:argv+=['-e','uxm_calibration_rotation',str(rotation)]
- run=subprocess.run(argv+[n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=240);require(run.returncode==0,'UX-M instrumentation transport failed '+method);n.parse_instrumentation(run.stdout,ident);print('UXM_NATIVE_INSTRUMENTATION_PASS',method,flush=True)
+ reason='TRANSPORT_FAILED';rc=None;output=''
+ try:
+  run=subprocess.run(argv+[n.PKG+'.test/androidx.test.runner.AndroidJUnitRunner'],capture_output=True,text=True,timeout=240)
+  rc=run.returncode;output=run.stdout
+  require(rc==0,'UX-M instrumentation transport failed '+method)
+  reason='TEST_FAILED';n.parse_instrumentation(output,ident)
+ except (ValueError,OSError,subprocess.SubprocessError) as failure:
+  if isinstance(failure,subprocess.TimeoutExpired):reason='TIMEOUT';output=failure.stdout or ''
+  elif isinstance(failure,OSError):reason='SPAWN_FAILED'
+  print('UXM_NATIVE_INSTRUMENTATION_FAILURE '+json.dumps(instrumentation_failure(method,reason,rc,output),sort_keys=True),file=sys.stderr,flush=True)
+  raise ValueError('UX-M instrumentation '+reason+' '+method) from None
+ print('UXM_NATIVE_INSTRUMENTATION_PASS',method,flush=True)
 def write(path,obj):path.write_bytes(canonical(obj)+b'\n')
 def pull(name,path):
  path.write_bytes(n.raw('exec-out','run-as',n.PKG,'cat',BASE+name));require(0<path.stat().st_size<=16*1024*1024,'invalid native evidence size')

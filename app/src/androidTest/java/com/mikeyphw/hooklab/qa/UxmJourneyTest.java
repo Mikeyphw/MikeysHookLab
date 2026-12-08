@@ -183,6 +183,10 @@ public final class UxmJourneyTest {
             execute(s,new JSONObject().put("op","text").put("id","search#1").put("value","zz_no_hook_qa_zz"));
             execute(s,new JSONObject().put("op","expect").put("id","module:obtainx#1").put("count",0));
             execute(s,new JSONObject().put("op","expect").put("id","search#1").put("contains","no_hook"));
+            // A reviewed external-only module is discoverable without installing or selecting a pack.
+            execute(s,new JSONObject().put("op","text").put("id","search#1").put("value","Merlin"));
+            execute(s,new JSONObject().put("op","expect").put("id","module:merlin#1").put("count",1));
+            execute(s,new JSONObject().put("op","expect").put("id","module:chatgpt#1").put("count",0));
             execute(s,new JSONObject().put("op","text").put("id","search#1").put("value","ObtainX"));
             execute(s,new JSONObject().put("op","expect").put("id","module:obtainx#1").put("count",1));
             execute(s,new JSONObject().put("op","expect").put("id","module:chatgpt#1").put("count",0));
