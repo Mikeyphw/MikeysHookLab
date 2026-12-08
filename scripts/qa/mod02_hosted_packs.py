@@ -110,7 +110,7 @@ def build(out,personal,ui_fixture):
     (out/'receipt.json').write_bytes(canonical({'schema':'hooklab.mod02.hosted.v1',**ident,'status':'SIGNED_TEST_PACKS_VERIFIED_NOT_ACTIVATED','files':{p.name:sha(p) for p in sorted(out.iterdir())}})+b'\n');verify(out,ident)
     (personal/'receipt.json').write_bytes(canonical({'schema':'hooklab.mod02.personal-inputs.v1',**ident,'status':'UNSIGNED_NOT_INSTALLABLE','files':{p.relative_to(personal).as_posix():sha(p) for p in sorted(personal.rglob('*')) if p.is_file()}})+b'\n')
     print('MOD02_HOSTED_SIGNED_TEST_PACKS_PASS')
-def art(out,evidence):
+def art(out,evidence,apks=None):
     from native_smoke import (
         PKG,
         SERIAL,
@@ -121,7 +121,8 @@ def art(out,evidence):
     )
     ident=identity();receipt=verify(out,ident);guard()
     # Native smoke has already installed the exact manager and instrumentation APKs.
-    installed_digest(PKG,sha(one('app/build/outputs/apk/debug/*.apk')));installed_digest(PKG+'.test',sha(one('app/build/outputs/apk/androidTest/debug/*.apk')))
+    app,test=(one('app/build/outputs/apk/debug/*.apk'),one('app/build/outputs/apk/androidTest/debug/*.apk')) if apks is None else (apks/'app.apk',apks/'android-test.apk')
+    installed_digest(PKG,sha(app));installed_digest(PKG+'.test',sha(test))
     for name in sorted(receipt['files']):
         # Fixed filenames only, app-private input, no broad storage or root.
         with (out/name).open('rb') as source:

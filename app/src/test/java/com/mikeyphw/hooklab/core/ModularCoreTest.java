@@ -14,8 +14,9 @@ import static org.junit.Assert.*;
 public final class ModularCoreTest {
     @Test public void realCatalogMatchesAllManifestMembers(){
         BuiltinRegistry registry=BuiltinRegistry.current();
-        List<String> expected=List.of("mcc.diamond.control", "neostore.obtainx.manual",
-                "droidify.obtainx.manual", "chatgpt.codeblock.copy.probe", "chatgpt.codeblock.termux.handoff", "merlin.soundid.new_species");
+        List<String> expected=new java.util.ArrayList<>(List.of("mcc.diamond.control", "neostore.obtainx.manual",
+                "droidify.obtainx.manual", "chatgpt.codeblock.copy.probe", "chatgpt.codeblock.termux.handoff"));
+        for(HookDescriptor hook:registry.hooks())if(com.mikeyphw.hooklab.runtime.pack.PackPolicy.hooks().containsKey(hook.id)&&!com.mikeyphw.hooklab.runtime.pack.PackPolicy.builtinFallback(hook.id))expected.add(hook.id);
         assertEquals(expected, registry.hooks().stream().map(h->h.id).toList());
         assertEquals(expected, TweakCatalog.entries().stream().map(e->e.spec.id).toList());
         for(TweakEngine.Entry<HookContext> e:TweakCatalog.entries()){
@@ -27,11 +28,13 @@ public final class ModularCoreTest {
             assertEquals(h.title,e.title);
             assertEquals(h.description,e.description);
         }
-        Map<String,List<String>> expectedGroups=Map.of(
+        Map<String,List<String>> expectedGroups=new LinkedHashMap<>(Map.of(
                 "group.obtainx",List.of("neostore.obtainx.manual","droidify.obtainx.manual"),
                 "group.chatgpt_termux",List.of("chatgpt.codeblock.copy.probe","chatgpt.codeblock.termux.handoff"),
-                "group.mcc",List.of("mcc.diamond.control"),
-                "group.merlin",List.of("merlin.soundid.new_species"));
+                "group.mcc",List.of("mcc.diamond.control")));
+        for(var module:registry.modules())if(com.mikeyphw.hooklab.runtime.pack.PackPolicy.MODULES.contains(module.id)&&!com.mikeyphw.hooklab.sdk.PackDefinitions.current().definition(module.id).builtinFallback){
+            assertNull(expectedGroups.put(module.groupId,registry.hooks().stream().filter(h->h.moduleId.equals(module.id)).map(h->h.id).toList()));
+        }
         Map<String,List<String>> actualGroups=new LinkedHashMap<>();
         Set<String> assigned=new HashSet<>();
         for(HookGroupCatalog.Group group:HookGroupCatalog.groups(TweakCatalog.all())){

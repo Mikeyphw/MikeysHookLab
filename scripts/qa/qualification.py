@@ -28,7 +28,8 @@ CASES = PHONE_CASES
 # The prior failing landscape and compact configurations are always first
 # when selected. Classification remains the sole authority for coverage.
 PRIORITY_CASES = frozenset(('api36-landscape','api36-compact'))
-FUNCTIONS = ('diagnostics', 'framework', 'termux')
+LEGACY_FUNCTIONS = ('diagnostics', 'framework', 'termux')
+FUNCTIONS = LEGACY_FUNCTIONS + ('packs',)
 
 def split_adaptive_cases(cases):
     require(isinstance(cases,list) and len(cases)==len(set(cases)) and set(cases)<=set(CASES),'invalid adaptive partition')
@@ -129,7 +130,7 @@ def intent(path):
     value=path[len(prefix):-5]
     return value if ID.fullmatch(value) else None
 
-def classify(changes,policy,go_present,*,full_reason=None,intents=()):
+def classify(changes,policy,go_present,*,full_reason=None,intents=(),pack_paths=None):
     reasons={g:[] for g in GATES};cases=set();tests=set()
     def add(gates,reason):
         for g in gates:
@@ -145,6 +146,10 @@ def classify(changes,policy,go_present,*,full_reason=None,intents=()):
         if is_go(p):add({'go'},'Isolated Go tool change: '+p);continue
         if is_doc(p):continue
         if intent(p) and change=='A':continue  # validated below; minimums only widen selection
+        pack_kind=(pack_paths or {}).get(p)
+        if pack_kind and go_present:
+            add({'android','go','functional'}|({'ci24'} if pack_kind=='registration' else set()), 'Reviewed external pack '+pack_kind+': '+p)
+            tests.add('packs');continue
         if change=='M' and row['before'][0]==row['after'][0]:
             entry=policy['runtime_only'].get(p)
             if entry:add(ANDROID,'Reviewed runtime boundary: '+p+' — '+entry['reason']);continue
@@ -162,7 +167,7 @@ def classify(changes,policy,go_present,*,full_reason=None,intents=()):
         key=overlay.split('-F',1)[0]; minimum=set(policy['overlay_minimums'][key]);add(minimum-{'go'},'Declared overlay obligation: '+overlay)
         if 'go' in minimum and go_present:add({'go'},'Declared overlay obligation: '+overlay)
         if 'adaptive' in minimum:cases.update(CASES)
-        if 'functional' in minimum:tests.update(FUNCTIONS)
+        if 'functional' in minimum:tests.update(LEGACY_FUNCTIONS)
     if reasons['visual']:
         # Full visual baseline executes all functional fixtures. Record coverage
         # rather than spending a second emulator on the same test methods.
@@ -201,7 +206,9 @@ def plan(root,head,base,event,run_id,attempt):
     # New Go content must not be silently skipped even without a go.mod.
     go_present=any(is_go(p) for p in after) or any(is_go(r['path']) for r in changes)
     require(not any((p.endswith('.go') or PurePosixPath(p).name in ('go.mod','go.sum')) and not is_go(p) for p in after),'Unregistered Go module boundary; review required')
-    gates,cases,tests=classify(changes,policy,go_present,full_reason=full_reason,intents=intents)
+    from pack_impact import boundaries
+    pack_paths=boundaries(root,before,after,changes) if not full_reason else {}
+    gates,cases,tests=classify(changes,policy,go_present,full_reason=full_reason,intents=intents,pack_paths=pack_paths)
     value={'schema':SCHEMA,'repository':REPO,'source_sha':head,'source_tree':git(root,'rev-parse',head+'^{tree}'),'base_sha':base_observed,'requested_base':base,'event':event,'run_id':str(run_id),'run_attempt':str(attempt),'policy_sha256':policy_digest,'changes':changes,'overlays':intents,'gates':gates,'adaptive_cases':cases,'functional_tests':tests,'visual_partition':'workspace-v1','adaptive_profile':'phone-v1','full_reason':full_reason,'physical_device_qualified':False,'release_qualified':False,'visual_approved':False}
     stabilization='config/ci24-ui-stabilization.json'
     if stabilization in after:
