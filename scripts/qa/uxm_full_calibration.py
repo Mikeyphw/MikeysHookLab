@@ -353,7 +353,8 @@ def main():
     if a.mode=='browser':browser(a.out,a.browser_path);return
     if a.mode=='native':native(a.out);return
     import native_smoke as n
-    data=canonical(compute(a.browser,a.native,a.baseline,n.expected_identity()))+b'\n'
+    from rerun_artifacts import identity_for
+    data=canonical(compute(a.browser,a.native,a.baseline,identity_for(a.baseline,n.expected_identity())))+b'\n'
     if a.mode=='compare':
         with a.out.open('xb') as f:f.write(data)
     else:require(a.out.read_bytes()==data,'Full calibration independent recomputation drift')

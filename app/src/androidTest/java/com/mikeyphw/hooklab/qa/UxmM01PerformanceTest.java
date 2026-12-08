@@ -81,6 +81,46 @@ public final class UxmM01PerformanceTest {
                 &&(root.findViewWithTag("r02:open:"+NEO)!=null)==neo
                 &&(!query.equals(EMPTY)||contains(root,R.string.uxm_no_apps,false));
     }
+    /** Diagnose the same destination conditions without exposing query text or
+     * the view hierarchy. Never repair focus, keyboard, route or results here. */
+    private static java.util.EnumSet<TransitionReadiness.Condition> appsMissing(View root,String query,boolean keyboard,boolean focus,boolean chat,boolean neo){
+        var missing=java.util.EnumSet.noneOf(TransitionReadiness.Condition.class);
+        var nav=root.<com.google.android.material.navigation.NavigationBarView>findViewById(R.id.hooklab_primary_navigation);
+        if(nav==null||nav.getSelectedItemId()!=204)missing.add(TransitionReadiness.Condition.SELECTED);
+        var toolbar=find(root,com.google.android.material.appbar.MaterialToolbar.class);
+        if(toolbar==null||!root.getContext().getString(R.string.apps).contentEquals(toolbar.getTitle()==null?"":toolbar.getTitle()))missing.add(TransitionReadiness.Condition.TITLE);
+        android.widget.EditText field=root.findViewById(R.id.hooklab_catalog_search);
+        if(field==null||!field.isAttachedToWindow()||!field.isShown()||!field.isEnabled()||field.getWidth()<=0||field.getHeight()<Math.round(48*root.getResources().getDisplayMetrics().density)||!query.contentEquals(field.getText()))missing.add(TransitionReadiness.Condition.SEARCH);
+        if(focus&&(field==null||!field.hasFocus()))missing.add(TransitionReadiness.Condition.FOCUSED);
+        if(focus&&(field==null||!field.getGlobalVisibleRect(new android.graphics.Rect())))missing.add(TransitionReadiness.Condition.VISIBLE);
+        var insets=androidx.core.view.ViewCompat.getRootWindowInsets(root);
+        if(insets==null||insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime())!=keyboard)missing.add(TransitionReadiness.Condition.IME);
+        if(nav==null||nav.isShown()!=(nav instanceof com.google.android.material.navigationrail.NavigationRailView||!keyboard))missing.add(TransitionReadiness.Condition.NAVIGATION);
+        if((root.findViewWithTag("r02:open:"+CHATGPT)!=null)!=chat||(root.findViewWithTag("r02:open:"+NEO)!=null)!=neo||(query.equals(EMPTY)&&!contains(root,R.string.uxm_no_apps,false)))missing.add(TransitionReadiness.Condition.TARGET);
+        return missing;
+    }
+    /** A scroll can complete before its next layout. Bind one real tap to two
+     * consecutive identical live editor bounds, then let Espresso inject it.
+     * No retry of a delivered tap, forced focus, or programmatic IME opening. */
+    private static androidx.test.espresso.ViewAction stableSearchTap(View root){
+        return new androidx.test.espresso.ViewAction(){
+            public org.hamcrest.Matcher<View> getConstraints(){return allOf(isAssignableFrom(android.widget.EditText.class),androidx.test.espresso.matcher.ViewMatchers.isDisplayed(),androidx.test.espresso.matcher.ViewMatchers.isEnabled());}
+            public String getDescription(){return "one stable Apps search tap";}
+            public void perform(androidx.test.espresso.UiController ui,View view){
+                android.graphics.Rect previous=null;
+                long deadline=SystemClock.uptimeMillis()+10_000;
+                while(SystemClock.uptimeMillis()<deadline){
+                    android.graphics.Rect current=new android.graphics.Rect();
+                    if(view.getRootView()==root&&root.hasWindowFocus()&&view.isAttachedToWindow()&&!view.isLayoutRequested()&&!view.hasFocus()&&view.getGlobalVisibleRect(current)&&current.width()==view.getWidth()&&current.height()==view.getHeight()&&current.width()>0&&current.height()>0){
+                        if(current.equals(previous)){click().perform(ui,view);return;}
+                        previous=new android.graphics.Rect(current);
+                    }else previous=null;
+                    ui.loopMainThreadForAtLeast(16);
+                }
+                throw new TransitionReadiness.Failure(TransitionReadiness.Operation.M01_DESTINATION,java.util.EnumSet.of(TransitionReadiness.Condition.VISIBLE,TransitionReadiness.Condition.STABLE));
+            }
+        };
+    }
     /** Same real destination predicates and two stable observations as the
      * legacy witness. Poll the main thread directly instead of waiting for
      * unrelated global idleness and sleeping 200ms while IME animates. */
@@ -174,7 +214,7 @@ public final class UxmM01PerformanceTest {
                         timed(rows,i,"apps-open",s,()->nav(s,204),r->apps(r,"",false,false,true,true));
                         // First observed search is retained separately; seven later trials
                         // retain the complete user tap, keyboard, result and frame path.
-                        long[] marks=new long[7];
+                        long[] marks=new long[7];final int trial=i;
                         timed(rows,i,"apps-search",s,()->{
                             java.util.concurrent.atomic.AtomicBoolean fullyVisible=new java.util.concurrent.atomic.AtomicBoolean();
                             View root=ready(s,r->{
@@ -184,14 +224,15 @@ public final class UxmM01PerformanceTest {
                                 android.graphics.Rect bounds=new android.graphics.Rect();
                                 fullyVisible.set(field.getGlobalVisibleRect(bounds)&&bounds.width()==field.getWidth()&&bounds.height()==field.getHeight());
                                 return true;
-                            });marks[1]=SystemClock.elapsedRealtimeNanos();
+                            },r->appsMissing(r,"",false,false,true,true));marks[1]=SystemClock.elapsedRealtimeNanos();
                             // A real user taps a fully visible field directly; only an
                             // offscreen field needs the existing real scroll-and-tap path.
-                            if(fullyVisible.get())onView(withId(R.id.hooklab_catalog_search)).inRoot(withDecorView(is(root))).perform(click());
-                            else onView(withId(R.id.hooklab_catalog_search)).inRoot(withDecorView(is(root))).perform(scrollTo(),click());
+                            if(fullyVisible.get())onView(withId(R.id.hooklab_catalog_search)).inRoot(withDecorView(is(root))).perform(stableSearchTap(root));
+                            else onView(withId(R.id.hooklab_catalog_search)).inRoot(withDecorView(is(root))).perform(scrollTo(),stableSearchTap(root));
                             marks[2]=SystemClock.elapsedRealtimeNanos();
-                            ready(s,r->apps(r,"",true,true,true,true));marks[3]=SystemClock.elapsedRealtimeNanos();
-                            onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(CHATGPT));marks[4]=SystemClock.elapsedRealtimeNanos();
+                            phase="M01_"+trial+"_APPS_SEARCH_IME";
+                            View editorRoot=ready(s,r->apps(r,"",true,true,true,true),r->appsMissing(r,"",true,true,true,true));marks[3]=SystemClock.elapsedRealtimeNanos();
+                            onView(withId(R.id.hooklab_catalog_search)).inRoot(withDecorView(is(editorRoot))).perform(replaceText(CHATGPT));marks[4]=SystemClock.elapsedRealtimeNanos();
                         },r->apps(r,CHATGPT,true,true,true,false),marks);
                         JSONArray parts=new JSONArray();for(int step=1;step<marks.length;step++)parts.put(marks[step]-marks[step-1]);searchPhases.put(parts);
                         timed(rows,i,"apps-empty",s,()->onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(EMPTY)),r->apps(r,EMPTY,true,true,false,false));

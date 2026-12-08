@@ -1,4 +1,5 @@
 name: Prepare and verify exact hosted dependencies
+description: Resolve and verify source-bound offline Gradle dependencies
 inputs:
   profile:
     required: true

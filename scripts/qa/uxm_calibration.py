@@ -140,7 +140,7 @@ WORKSPACE_PHASES = frozenset(('WORKSPACE_SETUP','WORKSPACE_WRITE', *(f'WORKSPACE
 
 
 M01_OPS = ('apps-open', 'apps-search', 'apps-empty', 'apps-clear', 'apps-recreate', 'settings-open', 'settings-back')
-M01_PHASES = frozenset(('M01_SETUP','M01_WRITE', *(f'M01_{i}_{step}' for i in range(1,9) for step in ('HOME_ACTION','HOME_READY','MODULES_ACTION','MODULES_READY')), *(f'M01_{i}_{op.replace("-","_").upper()}_{step}' for i in range(1,9) for op in M01_OPS for step in ('ACTION','READY','FRAME'))))
+M01_PHASES = frozenset(('M01_SETUP','M01_WRITE', *(f'M01_{i}_{step}' for i in range(1,9) for step in ('HOME_ACTION','HOME_READY','MODULES_ACTION','MODULES_READY','APPS_SEARCH_IME')), *(f'M01_{i}_{op.replace("-","_").upper()}_{step}' for i in range(1,9) for op in M01_OPS for step in ('ACTION','READY','FRAME'))))
 M01_TEST = 'com.mikeyphw.hooklab.qa.UxmM01PerformanceTest#'
 
 
@@ -252,7 +252,8 @@ def main():
     if a.mode=='verify-host':
         ident={'schema':'hooklab.native.smoke.v1','source_sha':a.source,'source_tree':a.tree,'run_id':a.run_id,'run_attempt':a.attempt,'repository':'Mikeyphw/MikeysHookLab','hosted_emulator_only':True,'physical_device_qualified':False,'release_qualified':False,'visual_approved':False}
         require(git(a.root,'rev-parse','HEAD')==a.source and git(a.root,'rev-parse','HEAD^{tree}')==a.tree,'Calibration checkout drift');verify_host(a.root,a.browser,a.native,a.baseline,a.report,a.independent,ident);return
-    result=compute(ROOT,a.browser,a.native,a.baseline,identity());data=canonical(result)+b'\n'
+    from rerun_artifacts import identity_for
+    result=compute(ROOT,a.browser,a.native,a.baseline,identity_for(a.baseline,identity()));data=canonical(result)+b'\n'
     if a.mode=='compare':
         with a.report.open('xb') as f:f.write(data)
     else:require(read(a.report)==data,'Independent calibration recomputation differs')

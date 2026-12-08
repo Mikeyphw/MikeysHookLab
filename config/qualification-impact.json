@@ -205,6 +205,18 @@
     ]
   },
   "runtime_only": {
+    "app/src/main/assets/root01/lease.sh": {
+      "cases": [],
+      "reason": "Reviewed ROOT01 backend or pure fixture. Source shell/JVM regressions, Android packaging and CI24 remain required; physical watchdog acceptance is separate. No UI resource or route change.",
+      "terminal": false,
+      "tests": []
+    },
+    "app/src/main/assets/root01/service.sh": {
+      "cases": [],
+      "reason": "Reviewed ROOT01 backend or pure fixture. Source shell/JVM regressions, Android packaging and CI24 remain required; physical watchdog acceptance is separate. No UI resource or route change.",
+      "terminal": false,
+      "tests": []
+    },
     "app/src/main/java/com/mikeyphw/hooklab/chatgpt/AsyncCopyTrace.java": {
       "cases": [],
       "reason": "Target-process hook or matcher; manager routes and resources are separate. Android and full JVM regression remain mandatory.",
@@ -247,6 +259,18 @@
       "terminal": false,
       "tests": []
     },
+    "app/src/main/java/com/mikeyphw/hooklab/root/RootContextCode.java": {
+      "cases": [],
+      "reason": "Reviewed ROOT01 backend or pure fixture. Source shell/JVM regressions, Android packaging and CI24 remain required; physical watchdog acceptance is separate. No UI resource or route change.",
+      "terminal": false,
+      "tests": []
+    },
+    "app/src/main/java/com/mikeyphw/hooklab/root/RootStartupPhase.java": {
+      "cases": [],
+      "reason": "Reviewed ROOT01 backend or pure fixture. Source shell/JVM regressions, Android packaging and CI24 remain required; physical watchdog acceptance is separate. No UI resource or route change.",
+      "terminal": false,
+      "tests": []
+    },
     "app/src/test/java/com/mikeyphw/hooklab/chatgpt/AsyncCopyTraceTest.java": {
       "cases": [],
       "reason": "Reviewed target-process JVM fixture; production UI unchanged.",
@@ -268,6 +292,30 @@
     "app/src/test/java/com/mikeyphw/hooklab/chatgpt/CopyButtonCausalityTrackerTest.java": {
       "cases": [],
       "reason": "Reviewed target-process JVM fixture; production UI unchanged.",
+      "terminal": false,
+      "tests": []
+    },
+    "app/src/test/java/com/mikeyphw/hooklab/root/RootContextCodeTest.java": {
+      "cases": [],
+      "reason": "Reviewed ROOT01 backend or pure fixture. Source shell/JVM regressions, Android packaging and CI24 remain required; physical watchdog acceptance is separate. No UI resource or route change.",
+      "terminal": false,
+      "tests": []
+    },
+    "app/src/test/java/com/mikeyphw/hooklab/root/RootIpcVerdictTest.java": {
+      "cases": [],
+      "reason": "Reviewed ROOT01 backend or pure fixture. Source shell/JVM regressions, Android packaging and CI24 remain required; physical watchdog acceptance is separate. No UI resource or route change.",
+      "terminal": false,
+      "tests": []
+    },
+    "app/src/test/java/com/mikeyphw/hooklab/root/RootStartupPhaseTest.java": {
+      "cases": [],
+      "reason": "Reviewed ROOT01 backend or pure fixture. Source shell/JVM regressions, Android packaging and CI24 remain required; physical watchdog acceptance is separate. No UI resource or route change.",
+      "terminal": false,
+      "tests": []
+    },
+    "scripts/qa/test_root01.py": {
+      "cases": [],
+      "reason": "Reviewed ROOT01 backend or pure fixture. Source shell/JVM regressions, Android packaging and CI24 remain required; physical watchdog acceptance is separate. No UI resource or route change.",
       "terminal": false,
       "tests": []
     }

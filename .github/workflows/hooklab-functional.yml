@@ -7,6 +7,7 @@ on:
         required: true
 permissions:
   contents: read
+  actions: read
 jobs:
   functional:
     name: Production Activity selected fixtures
@@ -38,9 +39,11 @@ jobs:
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
-      - uses: actions/download-artifact@v8
+      - uses: ./.github/actions/hooklab-evidence-download
         with:
-          name: hooklab-matrix-apks-${{ github.run_id }}-${{ github.run_attempt }}
+          name: hooklab-matrix-apks-${{ github.run_id }}-{attempt}
+          producer: Android build, unit tests and lint
+          token: ${{ github.token }}
           path: ${{ runner.temp }}/matrix-apks
       - name: Real Activity functional fixtures
         id: functional

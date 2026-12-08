@@ -3,10 +3,14 @@ import copy
 import json
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+# Native forward validation imports this module from the repository root.
+qa_path=str(Path(__file__).resolve().parent)
+if qa_path not in sys.path:sys.path.insert(0,qa_path)
 import uxm_m01_baseline as m
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,8 +49,8 @@ class Hf09Tests(unittest.TestCase):
         search = src.split('long[] marks=new long[7];', 1)[1].split('timed(rows,i,"apps-empty"', 1)[0]
         previous = -1
         for item in ('if(!apps(r,"",false,false,true,true))return false', 'if(field.hasFocus())return false',
-                     'if(fullyVisible.get())onView(', 'perform(scrollTo(),click())',
-                     'ready(s,r->apps(r,"",true,true,true,true))', 'perform(replaceText(CHATGPT))',
+                     'if(fullyVisible.get())onView(', 'perform(scrollTo(),stableSearchTap(root))',
+                     'ready(s,r->apps(r,"",true,true,true,true),r->appsMissing(r,"",true,true,true,true))', 'perform(replaceText(CHATGPT))',
                      'r->apps(r,CHATGPT,true,true,true,false)'):
             self.assertGreater(search.index(item), previous); previous = search.index(item)
         self.assertNotIn('showSoftInput', search)

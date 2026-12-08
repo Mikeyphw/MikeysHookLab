@@ -29,7 +29,7 @@ class SettingsDependencyTests(unittest.TestCase):
         install = "python -m pip install 'Pillow==11.3.0' 'numpy==2.3.5'"
         markers = ('Require complete acquisition', 'actions/setup-python@v6', install,
                    'Verify Settings comparison dependency closure',
-                   'actions/download-artifact@v8', 'Recompute source-bound comparison',
+                   './.github/actions/hooklab-evidence-download', 'Recompute source-bound comparison',
                    'actions/upload-artifact@v7.0.2')
         positions = [source.index(marker) for marker in markers]
         self.assertEqual(positions, sorted(positions))
@@ -37,8 +37,8 @@ class SettingsDependencyTests(unittest.TestCase):
         self.assertIn(install, job('calibration_aggregate'))
         self.assertNotIn('continue-on-error', source)
         self.assertIn('python-version: \'3.12\'', source)
-        self.assertIn('hooklab-native-baseline-${{ github.run_attempt }}', source)
-        self.assertIn('hooklab-uxm-m01-candidate-performance-${{ github.run_id }}-${{ github.run_attempt }}', source)
+        self.assertIn('hooklab-native-baseline-{attempt}', source)
+        self.assertIn('hooklab-uxm-m01-candidate-performance-${{ github.run_id }}-{attempt}', source)
         self.assertIn('if-no-files-found: error', source)
 
     def test_preflight_fails_without_dependencies(self):

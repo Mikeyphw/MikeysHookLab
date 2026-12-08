@@ -34,11 +34,77 @@ def adb(*args):return subprocess.check_output(['adb','-s',SERIAL,*args],timeout=
 def txt(*args):return adb(*args).decode('utf-8')
 def raw(*args):return subprocess.check_output(['adb','-s',SERIAL,*args],timeout=30)
 def git(*args):return subprocess.check_output(['git',*args],text=True,timeout=25).strip()
-def guard(api=36):
+# Only these explicit pre-dispatch failures are retryable. A timeout or an
+# ambiguous acknowledgement may have performed the operation; never replay it.
+_PRE_DISPATCH = {
+    'adb: device offline': 'DEVICE_OFFLINE',
+    'error: device offline': 'DEVICE_OFFLINE',
+    'adb: no devices/emulators found': 'DEVICE_ABSENT',
+    'error: no devices/emulators found': 'DEVICE_ABSENT',
+    "cmd: Can't find service: package": 'PACKAGE_SERVICE_UNAVAILABLE',
+    'Error: Could not access the Package Manager.  Is the system running?': 'PACKAGE_SERVICE_UNAVAILABLE',
+}
+
+def adb_failure(result):
+    lines = [line.strip() for line in (result.stdout+'\n'+result.stderr).splitlines() if line.strip()]
+    # Never log raw adb output (paths, device text, or arbitrary app messages).
+    # A retry requires an exact pre-dispatch message and no success/unknown line.
+    meaningful = [line for line in lines if line not in ('Performing Streamed Install','Performing Push Install')]
+    if result.returncode != 0 and meaningful and all(line in _PRE_DISPATCH for line in meaningful):
+        return _PRE_DISPATCH[meaningful[0]], True
+    for line in meaningful:
+        match = re.search(r'\b(INSTALL_FAILED_[A-Z0-9_]{1,64}|INSTALL_PARSE_FAILED_[A-Z0-9_]{1,64})\b', line)
+        if match:
+            return match.group(1), False
+    return 'UNCLASSIFIED_ADB_FAILURE', False
+
+
+_guard_witness=None
+
+def await_hosted_emulator(api=None, *, timeout=45, clock=time.monotonic, sleep=time.sleep):
     require(os.getenv('GITHUB_ACTIONS')=='true' and os.getenv('RUNNER_OS')=='Linux','HOSTED_ONLY')
-    devices=subprocess.check_output(['adb','devices'],text=True,timeout=20).splitlines();require([x.split() for x in devices[1:] if x.strip()]==[[SERIAL,'device']],'unexpected ADB device inventory')
-    require(api in (29,36) and txt('shell','getprop','ro.kernel.qemu')=='1' and txt('shell','getprop','ro.build.version.sdk')==str(api),'EXPECTED_API_EMULATOR_REQUIRED')
-    require(txt('shell','getprop','sys.boot_completed')=='1','EMULATOR_NOT_BOOTED')
+    require(api in (None,29,36),'EXPECTED_API_EMULATOR_REQUIRED')
+    deadline=clock()+timeout
+    stable=0;last='DEVICE_NOT_READY';observed_api=None;boot=None
+    def query(*args):
+        remaining=deadline-clock()
+        require(remaining>0,'EMULATOR_READINESS_DEADLINE '+last)
+        return subprocess.run(['adb',*args],check=False,capture_output=True,text=True,timeout=min(remaining,10))
+    while clock()<deadline:
+        try:
+            devices=query('devices')
+            require(devices.returncode==0 and not devices.stderr.strip(),'ADB inventory unavailable')
+            rows=[x.split() for x in devices.stdout.splitlines()[1:] if x.strip()]
+            require(not rows or (len(rows)==1 and rows[0][0]==SERIAL and len(rows[0])==2),'unexpected ADB device inventory')
+            if rows==[[SERIAL,'device']]:
+                values=[]
+                for command in (('getprop','ro.kernel.qemu'),('getprop','ro.build.version.sdk'),('getprop','sys.boot_completed'),('cat','/proc/sys/kernel/random/boot_id'),('pm','path','android'),('settings','get','system','accelerometer_rotation')):
+                    result=query('-s',SERIAL,'shell',*command)
+                    if result.returncode or result.stderr.strip():
+                        last,_=adb_failure(result);break
+                    values.append(result.stdout.strip())
+                if len(values)>=2:
+                    require(values[0]=='1' and values[1] in ('29','36') and (api is None or values[1]==str(api)),'EXPECTED_API_EMULATOR_REQUIRED')
+                if len(values)==6 and values[2]=='1' and re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',values[3]) and values[4].startswith('package:/system/') and values[5] in ('0','1','null'):
+                    if boot is not None:require(boot==values[3] and observed_api==values[1],'emulator boot identity changed')
+                    boot=values[3];observed_api=values[1];stable+=1
+                    if stable==2:return int(observed_api),boot
+                else:stable=0
+            else:
+                require(not rows or rows==[[SERIAL,'offline']],'unexpected ADB device state')
+                stable=0;last='DEVICE_NOT_READY'
+        except subprocess.TimeoutExpired:
+            stable=0;last='ADB_READINESS_QUERY_TIMEOUT'
+        remaining=deadline-clock()
+        if remaining>0:sleep(min(.5,remaining))
+    raise ValueError('EMULATOR_READINESS_DEADLINE '+last)
+
+
+def guard(api=36):
+    global _guard_witness
+    witness=await_hosted_emulator(api)
+    require(_guard_witness is None or _guard_witness==witness,'emulator changed during acquisition')
+    _guard_witness=witness
     # Adapted from Cinderbox R48 offline gate: ConnectivityService and setting
     # readback, Wi-Fi independent, and explicit absence of default network.
     adb('shell','cmd','connectivity','airplane-mode','enable');adb('shell','svc','wifi','disable')
@@ -52,11 +118,20 @@ def guard(api=36):
     raise ValueError('active default network')
 
 def install_apk(apk):
-    # adb may emit its install-mode heading before the final Success line.
-    result=subprocess.run(['adb','-s',SERIAL,'install','--no-incremental','-t',str(apk)],check=False,capture_output=True,text=True,timeout=180)
-    require(result.returncode==0,'APK installation command failed rc='+str(result.returncode))
-    output=result.stdout.strip().splitlines()
-    require(not result.stderr.strip() and output in (['Success'],['Performing Streamed Install','Success'],['Performing Push Install','Success']),'APK installation did not report unambiguous success')
+    # Preserve strict acknowledgement and installed-byte verification by callers.
+    # A bounded retry is allowed only when ADB explicitly refused before dispatch.
+    for attempt in range(2):
+        result=subprocess.run(['adb','-s',SERIAL,'install','--no-incremental','-t',str(apk)],check=False,capture_output=True,text=True,timeout=180)
+        if result.returncode:
+            code,retry=adb_failure(result)
+            print('APK_INSTALL_FAILURE rc='+str(result.returncode)+' class='+code+' attempt='+str(attempt+1),flush=True)
+            if retry and attempt==0:
+                require(_guard_witness is not None,'install retry requires verified emulator witness')
+                require(await_hosted_emulator(_guard_witness[0])==_guard_witness,'install retry emulator identity changed');continue
+            raise ValueError('APK installation command failed rc='+str(result.returncode)+' class='+code)
+        output=result.stdout.strip().splitlines()
+        require(not result.stderr.strip() and output in (['Success'],['Performing Streamed Install','Success'],['Performing Push Install','Success']),'APK installation did not report unambiguous success')
+        return
 
 def installed_path(package):
     require(package in OWNED_PACKAGES,'unexpected package identity')
@@ -340,7 +415,11 @@ def run(out,probe_dir):
     require(probe_dir.is_dir() and not probe_dir.is_symlink() and {x.name for x in probe_dir.iterdir()}=={'target.apk','probe-receipt.json'},'probe artifact roster')
     target=probe_dir/'target.apk';release=one('app/build/outputs/apk/release/*.apk')
     probe_receipt=probe_dir/'probe-receipt.json';require(probe_receipt.is_file() and not probe_receipt.is_symlink() and probe_receipt.stat().st_size<65536,'probe receipt unsafe')
-    require(json.loads(probe_receipt.read_text())==probe_check(Path.cwd(),app,release,target),'probe APK source/attempt mismatch')
+    from rerun_artifacts import identity_for
+    build_ident=identity_for(probe_dir,ident)
+    if build_ident==ident:probe=probe_check(Path.cwd(),app,release,target)
+    else:probe=probe_check(Path.cwd(),app,release,target,{k:build_ident[k] for k in ('source_sha','source_tree','repository','run_id','run_attempt')})
+    require(json.loads(probe_receipt.read_text())==probe,'probe APK source/attempt mismatch')
     target_cert=subprocess.check_output([str(Path(os.environ['ANDROID_HOME'])/'build-tools/36.0.0/apksigner'),'verify','--print-certs',str(target)],text=True,timeout=30)
     require(re.findall(r'Signer #1 certificate SHA-256 digest: ([0-9a-fA-F]{64})',target_cert)==[m.group(1)],'probe target signer mismatch')
     for apk in (app,test,target):install_apk(apk)

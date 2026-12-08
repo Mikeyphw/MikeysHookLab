@@ -1,11 +1,15 @@
 """Independent test-only source derivation and failure/evidence controls."""
 import copy
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+# Native forward validation imports this module from the repository root.
+qa_path=str(Path(__file__).resolve().parent)
+if qa_path not in sys.path:sys.path.insert(0,qa_path)
 import uxm_calibration as c
 import uxm_m01_legacy as old
 import uxm_m02_legacy as m
@@ -87,7 +91,12 @@ class LegacyM02Tests(unittest.TestCase):
         self.assertNotIn('continue-on-error',p.read_text());self.assertIn('uxm_m02_legacy.py verify',p.read_text())
         self.assertIn('hooklab-predecessor-build',p.read_text());self.assertIn('api-level: 36',p.read_text())
         for name in ('android.yml','hooklab-ci24.yml'):
-            path='.github/workflows/'+name;self.assertEqual((c.ROOT/path).read_bytes(),git(c.ROOT,'show','654f1eb4e8a63b6be4e73f70d9ea4d34cf5d0fb4:'+path,raw=True))
+            path='.github/workflows/'+name
+            original=git(c.ROOT,'show','654f1eb4e8a63b6be4e73f70d9ea4d34cf5d0fb4:'+path,raw=True)
+            if name=='android.yml':
+                from reviewed_ci_migration import assert_reviewed_workflow
+                assert_reviewed_workflow(self,name,original)
+            else:self.assertEqual((c.ROOT/path).read_bytes(),original)
 
     def test_native_workflow_additions_exact(self):
         import difflib

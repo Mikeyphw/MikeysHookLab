@@ -19,6 +19,7 @@ SCHEMA = 'hooklab.qualification.plan.v1'
 RECEIPT = 'hooklab.qualification.receipt.v1'
 REPO = 'Mikeyphw/MikeysHookLab'
 POLICY = 'config/qualification-impact.json'
+ROOT_BACKEND_PATHS = frozenset(('app/src/main/assets/root01/lease.sh','app/src/main/assets/root01/service.sh','scripts/qa/test_root01.py'))
 GATES = ('source', 'android', 'ci24', 'terminal', 'design', 'visual', 'functional', 'adaptive', 'go')
 ANDROID = {'android', 'ci24'}
 UI = {'design', 'visual', 'adaptive'}
@@ -106,7 +107,7 @@ def load_policy(root, head):
     for group in ('runtime_only','functional_only'):
         require(isinstance(data[group],dict),'policy boundary must be an object')
         for name,row in data[group].items():
-            clean_path(name);require(name not in known and name.startswith('app/src/') and name.endswith('.java'),'invalid boundary');known.add(name)
+            clean_path(name);require(name not in known and ((name.startswith('app/src/') and name.endswith('.java')) or (group=='runtime_only' and name in ROOT_BACKEND_PATHS)),'invalid boundary');known.add(name)
             require(isinstance(row,dict) and set(row)=={'reason','tests','cases','terminal'} and isinstance(row['reason'],str) and row['reason'] and isinstance(row['tests'],list) and len(row['tests'])==len(set(row['tests'])) and set(row['tests'])<=set(FUNCTIONS) and isinstance(row['cases'],list) and len(row['cases'])==len(set(row['cases'])) and set(row['cases'])<=set(CASES) and type(row['terminal']) is bool,'invalid boundary row')
             if group=='runtime_only':require(not row['tests'] and not row['cases'] and not row['terminal'],'runtime-only boundary has UI obligations')
             else:require(row['tests'] or row['cases'],'functional boundary lacks selected tests')
@@ -272,7 +273,17 @@ def cli():
                 reuse=tree_reuse.admit(a.root,expected,tree_reuse.Api(os.environ.get('GH_TOKEN')),int(a.run_id))
                 require(strict_json(a.reuse.read_bytes())==reuse,'reuse evidence changed since impact planning')
             if a.priority_result is not None:verify_priority_result(expected,a.priority_result,reuse)
-            result=aggregate(expected,strict_json(a.plan.read_bytes()),strict_json(a.jobs),reuse)
+            observed=strict_json(a.plan.read_bytes())
+            from rerun_artifacts import provenance_for
+            provenance=provenance_for(a.plan,expected)
+            if provenance and provenance['attempt']!=expected['run_attempt']:
+                require(a.event=='pull_request' and reuse is None and provenance['producer']=='HookLab / impact plan','unsupported inherited impact proof')
+                original=plan(a.root,a.head,a.base,a.event,a.run_id,provenance['attempt'])
+                require(original==observed,'original impact plan differs from independent recomputation')
+                require({k:v for k,v in original.items() if k not in ('run_attempt','plan_sha256')}=={k:v for k,v in expected.items() if k not in ('run_attempt','plan_sha256')},'inherited impact scope changed')
+                result=aggregate(expected,expected,strict_json(a.jobs),reuse)
+                result['impact_acquisition']={'plan_sha256':original['plan_sha256'],'artifact':provenance}
+            else:result=aggregate(expected,observed,strict_json(a.jobs),reuse)
             if a.mode=='verify':require(a.receipt.is_file() and not a.receipt.is_symlink() and strict_json(a.receipt.read_bytes())==result,'aggregate receipt differs')
             else:a.receipt.write_bytes(canonical(result)+b'\n')
             print(result['overall'],result['plan_sha256'])

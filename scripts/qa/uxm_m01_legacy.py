@@ -188,11 +188,11 @@ def verify(root, out, identity):
     return b
 
 
-def compare(root, out, candidate_out, baseline, identity):
+def compare(root, out, candidate_out, baseline, identity, baseline_identity=None):
     import uxm_m01_baseline as candidate
     require(out.resolve()==(root/FROZEN_REL).resolve(),'Only the frozen original acquisition is accepted')
     b=verify_frozen(root)
-    new=candidate.verify_with_baseline(candidate_out,baseline,identity)
+    new=candidate.verify_with_baseline(candidate_out,baseline,identity,baseline_identity)
     require(b['environment']==new['environment'],'Legacy and candidate renderer drift')
     def display(d):return {**d,'viewport':{k:v for k,v in d['viewport'].items() if k!='source'}}
     require(display(b['display_before'])==display(new['display_before']),'Legacy and candidate display drift')
@@ -220,7 +220,8 @@ def main():
         require(a.out is not None,'Legacy evidence directory required');verify(c.ROOT,a.out,n.expected_identity());print('M01_PREDECESSOR_MEASUREMENTS_REHASHED_NOT_ADMISSION',flush=True)
     else:
         require(all(v is not None for v in (a.out,a.candidate,a.baseline,a.receipt)),'Comparison arguments missing')
-        result=compare(c.ROOT,a.out,a.candidate,a.baseline,n.expected_identity());
+        from rerun_artifacts import identity_for
+        ident=n.expected_identity();result=compare(c.ROOT,a.out,a.candidate,a.baseline,identity_for(a.candidate,ident),identity_for(a.baseline,ident));
         with a.receipt.open('xb') as f:f.write(c.canonical(result)+b'\n')
         print('M01_SETTINGS_COMPARISON_PASS_NOT_ADMISSION',flush=True)
 

@@ -4,14 +4,15 @@ Two independent browser runs exercise exact original cases plus shell extensions
 No result from this program admits a route, performance limit or native golden.
 """
 from __future__ import annotations
+
 import argparse
 import hashlib
-import json
 import statistics
 from pathlib import Path
-from qualification import canonical, require, strict_json
+
 import uxm_contract as u
 import uxm_reference as ref
+from qualification import canonical, require, strict_json
 
 ROOT=u.ROOT
 FOLDER=ROOT/u.REL/'review-candidates/f07'
@@ -86,7 +87,7 @@ def reachable(page):
     return result
 
 def capture(out, executable=None, neutral_out=None):
-    from playwright.sync_api import sync_playwright, expect
+    from playwright.sync_api import expect, sync_playwright
     out.mkdir(parents=True,exist_ok=False);cases=browser_cases(); roster=[]
     if neutral_out is not None:neutral_out.mkdir(parents=True,exist_ok=False)
     with sync_playwright() as p:
@@ -145,6 +146,7 @@ def main():
         j=jsonfile(a.out/'binding.json');require(j['reference_sha256']==u.HTML_SHA and j['approval']==REVIEW and j['records']==verify_pair(a.out),'F07 binding mismatch')
         require(j['extensions']=={name:sha(FOLDER/name) for name in ('scroll.css','scroll.js','shell-cases.json','performance-proposal.json')},'F07 extension identity drift')
         if not a.browser_path:
-            require(all(j.get(k)==v for k,v in __import__('native_smoke').expected_identity().items()) and j['engine']=='PINNED_PLAYWRIGHT','Hosted F07 identity drift')
+            from rerun_artifacts import identity_for
+            require(all(j.get(k)==v for k,v in identity_for(a.out,__import__('native_smoke').expected_identity()).items()) and j['engine']=='PINNED_PLAYWRIGHT','Hosted F07 identity drift')
     print('UXM_F07_BROWSER_REPEAT_PASS; REVIEW_PENDING',flush=True)
 if __name__=='__main__':main()
