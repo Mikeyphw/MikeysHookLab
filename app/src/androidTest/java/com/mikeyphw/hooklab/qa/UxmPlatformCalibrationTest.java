@@ -127,7 +127,7 @@ public final class UxmPlatformCalibrationTest {
     static void nav(ActivityScenario<MainActivity> s,int id){
         View root=ready(s,r->{NavigationBarView bar=r.findViewById(R.id.hooklab_primary_navigation);View item=bar==null?null:bar.findViewById(id);Rect b=new Rect();int min=Math.round(48*r.getResources().getDisplayMetrics().density);
             return item!=null&&item.isAttachedToWindow()&&item.isShown()&&item.isClickable()&&item.isEnabled()&&item.getGlobalVisibleRect(b)&&b.width()>=min&&b.height()>=min;});
-        onView(allOf(withId(id),isDescendantOfA(withId(R.id.hooklab_primary_navigation)),isDisplayed())).inRoot(withDecorView(is(root))).perform(click());
+        onView(allOf(withId(id),isDescendantOfA(withId(R.id.hooklab_primary_navigation)),isDisplayed())).inRoot(withDecorView(is(root))).perform(new CalibrationNavigationTap(root,id));
     }
     static void frame(ActivityScenario<MainActivity> s)throws Exception{
         frame(s,r->true,TransitionReadiness.Operation.CALIBRATION_FRAME);

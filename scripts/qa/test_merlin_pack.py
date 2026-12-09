@@ -45,9 +45,12 @@ class MerlinPackTests(unittest.TestCase):
             subprocess.run(['java', '-cp', td, 'com.mikeyphw.hooklab.modules.merlin.MerlinDetectionChecks'], check=True, timeout=30)
 
     def test_real_entrypoint_and_transaction(self):
+        self.run_hook_fixture(ROOT)
+
+    def run_hook_fixture(self, module_root, binary_sdk=None):
         # These Android and Merlin types are deliberately synthetic. This exercises
         # actual pack registration and callback logic without claiming device/ART proof.
-        evidence = json.loads((ROOT / 'modules/merlin/evidence/merlin-4030276.json').read_text())
+        evidence = json.loads((module_root / 'modules/merlin/evidence/merlin-4030276.json').read_text())
         render = next(row for row in evidence['method_evidence'] if row['class'] == 'Lesa;' and row['name'] == 'b')
         types = re.findall(r'L([^;]+);', render['descriptor'])
         with tempfile.TemporaryDirectory() as tmp:
@@ -72,11 +75,20 @@ class MerlinPackTests(unittest.TestCase):
                 file.write_text(source, encoding='utf-8')
             classes = base / 'classes'
             classes.mkdir()
-            sources = (sorted(base.rglob('*.java')) + sorted(ROOT.glob('sdk/src/main/java/**/*.java'))
-                       + sorted(ROOT.glob('runtime/src/main/java/**/*.java')) + sorted(ROOT.glob('modules/merlin/src/*.java'))
-                       + [ROOT / 'scripts/qa/MerlinHookChecks.java'])
-            subprocess.run(['javac','--release','17','-Xlint:all','-Werror','-d',str(classes),*map(str,sources)],check=True,timeout=60)
             import os
-            out = subprocess.check_output(['java','-cp',str(classes)+os.pathsep+str(ROOT/'runtime/src/main/resources'),'MerlinHookChecks'],text=True,timeout=30)
+            sources = sorted(base.rglob('*.java')) + sorted(module_root.glob('modules/merlin/src/*.java')) + [module_root / 'scripts/qa/MerlinHookChecks.java']
+            args = ['javac','--release','17','-Xlint:all','-Werror','-proc:none','-d',str(classes)]
+            if binary_sdk is None:
+                sources += sorted(ROOT.glob('sdk/src/main/java/**/*.java')) + sorted(ROOT.glob('runtime/src/main/java/**/*.java'))
+                classpath = [classes,ROOT/'runtime/src/main/resources']
+            else:
+                # Published SDK is compile-only; testkit is test-only. Neither is
+                # compiled from host sources or included in module payloads.
+                sdk_jar = binary_sdk/'hooklab-sdk.jar'
+                fixture_jar = binary_sdk/'hooklab-jvm-testkit.jar'
+                args += ['-sourcepath','', '-classpath',os.pathsep.join(map(str,(sdk_jar,fixture_jar)))]
+                classpath = [classes,sdk_jar,fixture_jar,binary_sdk]
+            subprocess.run([*args,*map(str,sources)],check=True,timeout=60)
+            out = subprocess.check_output(['java','-cp',os.pathsep.join(map(str,classpath)),'MerlinHookChecks'],text=True,timeout=30)
             self.assertIn('MERLIN_HOOK_FIXTURE_PASS',out)
             print(out.strip())

@@ -6,12 +6,12 @@ network, Gradle, or hosted qualification is claimed by these fixtures.
 """
 
 import os
-from pathlib import Path
 import re
 import shlex
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
 import dependency_prep as dependency
 
@@ -88,7 +88,7 @@ class DependencyCliTest(unittest.TestCase):
     def run_shell(self, command, **overrides):
         return subprocess.run(
             ['bash', '-e', '-o', 'pipefail', '-c', command],
-            cwd=ROOT, env={**self.env, **overrides},
+            check=False, cwd=ROOT, env={**self.env, **overrides},
             capture_output=True, text=True, timeout=30,
         )
 
@@ -182,6 +182,58 @@ class DependencyCliTest(unittest.TestCase):
         result = self.run_shell(command, PROFILE='jvm', GRAPH=graph)
         self.assertEqual(result.returncode, 2)
         self.assertIn('dependency snapshot bytes changed', result.stderr)
+
+    def test_exact_cache_visibility_retries_and_publication_order(self):
+        # Inspect the actual composite, including all guards, rather than a
+        # second implementation of the cache retry policy.
+        steps = re.split(r'(?m)^    - name: ', OWNER.read_text())[1:]
+        by_name = {step.splitlines()[0]: step for step in steps}
+        lookups = []
+        for attempt, delay in enumerate((0, 5, 15, 30), 1):
+            lookup = by_name[f'Confirm exact ready snapshot exists (attempt {attempt})']
+            condition = ' && '.join(
+                f"steps.cache_lookup_{prior}.outputs.cache-hit != 'true'"
+                for prior in range(1, attempt))
+            if attempt > 1:
+                wait = by_name[f'Wait {delay}s for exact cache visibility']
+                self.assertIn('if: ${{ ' + condition + ' }}', wait)
+                self.assertIn(f'run: sleep {delay}', wait)
+                self.assertIn('if: ${{ ' + condition + ' }}', lookup)
+                self.assertLess(steps.index(wait), steps.index(lookup))
+            else:
+                self.assertNotIn('      if:', lookup)
+            self.assertIn(f'id: cache_lookup_{attempt}', lookup)
+            self.assertIn('uses: actions/cache/restore@v5', lookup)
+            self.assertIn('key: ${{ steps.dependency_key.outputs.ready }}', lookup)
+            self.assertIn('lookup-only: true', lookup)
+            self.assertIn('fail-on-cache-miss: ' + ('true' if attempt == 4 else 'false'), lookup)
+            self.assertNotIn('restore-keys:', lookup)
+            self.assertNotIn('continue-on-error:', lookup)
+            lookups.append(steps.index(lookup))
+        self.assertEqual(lookups, sorted(lookups))
+        save = steps.index(by_name['Save complete verified snapshot'])
+        guard = steps.index(by_name['Require exact cache visibility before publishing readiness'])
+        publish = steps.index(by_name['Publish independent source/attempt-bound readiness receipt'])
+        ready = steps.index(by_name['Report verified snapshot readiness'])
+        self.assertLess(save, lookups[0])
+        self.assertLess(lookups[-1], guard)
+        self.assertLess(guard, publish)
+        self.assertLess(publish, ready)
+        for attempt in range(1, 5):
+            self.assertIn(f'LOOKUP_{attempt}: ${{{{ steps.cache_lookup_{attempt}.outputs.cache-hit }}}}', steps[guard])
+
+    def test_exact_cache_visibility_gate_real_shell(self):
+        command = run_step(OWNER, 'Require exact cache visibility before publishing readiness')
+        for hit in (1, 2, 3, 4, None):
+            with self.subTest(hit=hit):
+                values = {f'LOOKUP_{i}': ('true' if i == hit else '') for i in range(1, 5)}
+                result = self.run_shell(command, **values)
+                self.assertEqual(result.returncode, 0 if hit else 2, result.stderr)
+                self.assertIn('DEPENDENCY_EXACT_CACHE_VISIBLE' if hit else 'DEPENDENCY_EXACT_CACHE_NOT_VISIBLE',
+                              result.stdout if hit else result.stderr)
+        for value in ('false', 'TRUE', 'unexpected'):
+            result = self.run_shell(command, **{f'LOOKUP_{i}': value for i in range(1, 5)})
+            self.assertEqual(result.returncode, 2)
 
     def test_all_dependency_cli_call_sites_supply_required_arguments(self):
         required = {

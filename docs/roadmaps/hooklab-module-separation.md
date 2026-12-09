@@ -36,3 +36,48 @@ Native required-CI policy must use the observed new workflow ID, not a guessed
 ID. CI24, actual signed pack ART, device and release qualification remain
 independent. No live registry, distribution, fallback or runtime behavior is
 changed by this phase. Merlin remains in HookLab until SEP03 is accepted.
+
+## SEP02A — versioned compile/test SDK distribution
+
+The SDK distribution version is independent of HookLab APK versions, pack
+versions and the integer binary ABI. `sdk/distribution.json` declares
+1.0.0 (SDK ABI 1, hook API 102) and pins the exact Java SDK, runtime JVM
+qualification fixture and reviewed registry/catalog inputs. A changed input
+inventory requires an explicit distribution version review and new pin; an
+already published tag cannot be replaced. No SDK, app or runtime production
+source or admission rule changes in this phase. UI provider ABI extraction is
+part of SEP05, not implicitly granted by this compile/test package.
+
+`scripts/qa/sdk_distribution.py build` requires an exact clean canonical
+checkout and JDK 21. Two independent compilations target Java 17; archives
+normalize entry order, mode and timestamp. `hooklab-sdk-v1.0.0.zip` contains
+`hooklab-sdk.jar` (compile-only), `hooklab-jvm-testkit.jar` (synthetic JVM
+tests only), reviewed registry/catalog JSON and a source/file-bound manifest.
+Only module-owned classes enter the eventual pack DEX. Neither JAR, the
+registry, nor testkit is an installable pack or a source of runtime policy.
+The external `sdk-lock.json` independently pins exact version, ABI, hook API,
+host commit/tree, input inventory and archive bytes. `verify` and `materialize`
+require this reviewed lock; materialization is bounded, verifies the complete
+archive, and atomically refuses existing destinations. Do not fetch a lock and
+trust it merely because it accompanies a downloaded archive.
+
+The explicit `HookLab SDK distribution` main workflow first verifies a fresh
+full manually dispatched exact-main HookLab Android CI run, including every
+CI24 shard, independent dependency/shard/summary XML evidence and the final
+qualification gate. It tests the real Merlin entrypoint and transaction logic
+against the binary SDK/testkit, then rebuilds and verifies the exact SDK. The
+protected `hooklab-sdk-release` environment performs a separate recheck/build
+before publication. Configure the environment's required owner reviewer before
+first use. No APK or module signing key is accessed. Release assets are uploaded
+into an exact draft, checked by independent provider readback, and made visible
+only after revalidating the main source and qualification evidence. Interrupted
+same-identity draft uploads resume; conflicting version, tag, asset, source,
+run or attempt refuses. The existing signed module index is untouched.
+
+SEP02B (consumer cutover) depends on the first actual published SDK release.
+Review its exact source, archive and lock digest, then commit that lock and the
+binary consumer route to MikeysHookLabModules. Until then, the working SEP01
+source dependency remains unchanged. The new SDK distribution producer and
+binary fixture are locally testable; hosted publication and independent
+consumer DEX/ART acceptance are separate. No removal of existing Merlin source
+or fallback is authorized before SEP03 acceptance.
