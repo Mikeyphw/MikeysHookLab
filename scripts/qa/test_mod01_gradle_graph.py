@@ -2,12 +2,12 @@
 Never execute Android Gradle in the local source-contract lane.
 """
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DEBUG = [':sdk:jar', ':probe-payload:jar', ':app:buildMod01ProbeDex', ':app:mergeDebugAssets']
@@ -20,7 +20,7 @@ class GeneratedAssetGraphTest(unittest.TestCase):
             a, b = Path(temp) / 'debug', Path(temp) / 'release'
             for f, tasks in ((a, debug), (b, release)):
                 f.write_text('\n'.join(t + ' SKIPPED' for t in tasks) + '\n')
-            result = subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/qa/mod01_gradle_graph.py'), str(a), str(b)], capture_output=True, text=True, timeout=15)
+            result = subprocess.run([sys.executable, '-B', str(ROOT / 'scripts/qa/mod01_gradle_graph.py'), str(a), str(b)], check=False, capture_output=True, text=True, timeout=15)
             self.assertEqual(result.returncode, expected, result.stderr)
             return result
 
@@ -39,7 +39,7 @@ class GeneratedAssetGraphTest(unittest.TestCase):
 
     def test_graph_route_refuses_local_gradle(self):
         env = {**os.environ, 'GITHUB_ACTIONS': 'false'}
-        result = subprocess.run(['bash', str(ROOT / 'scripts/qa/mod01_gradle_graph.sh')], cwd=ROOT, env=env, capture_output=True, text=True, timeout=10)
+        result = subprocess.run(['bash', str(ROOT / 'scripts/qa/mod01_gradle_graph.sh')], cwd=ROOT, env=env, check=False, capture_output=True, text=True, timeout=10)
         self.assertEqual(result.returncode, 64)
         self.assertIn('HOSTED_GRAPH_REFUSED', result.stderr)
 
@@ -89,7 +89,7 @@ class GeneratedAssetGraphTest(unittest.TestCase):
         consumer=(ROOT/'.github/actions/hooklab-dependency-consume/action.yml').read_text()
         paths=lambda text: re.findall(r'(?m)^        path: \|\n((?: {10}[^\n]+\n)+)',text)
         all_paths=paths(owner)+paths(consumer)
-        self.assertEqual(len(all_paths),5)
+        self.assertEqual(len(all_paths),8)
         self.assertIn('cache: gradle',owner)
         self.assertIn('dependency_prep.py seed-standard',owner)
         self.assertIn('setup-java-Linux-x64-gradle-07b78d0f1734fc02f27f456392a6baafd32868b9acc9b696bf89f012fde352af',owner)

@@ -39,5 +39,5 @@ setup() {
 @test "real composite seed and verification CLI routes" {
     run python3 -B -m unittest discover -s scripts/qa -p test_dependency_cli.py
     [ "$status" -eq 0 ]
-    [[ "$output" == *'Ran 7 tests'* ]]
+    [[ "$output" == *'Ran 9 tests'* ]]
 }

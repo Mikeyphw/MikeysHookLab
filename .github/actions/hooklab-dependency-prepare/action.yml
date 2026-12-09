@@ -102,7 +102,73 @@ runs:
           !${{ runner.temp }}/hooklab-gradle-home/caches/modules-2/**/gc.properties
           !${{ runner.temp }}/hooklab-gradle-home/wrapper/dists/**/*.lck
         key: ${{ steps.dependency_key.outputs.ready }}
-    - name: Confirm exact ready snapshot exists
+    # Cache publication can be briefly invisible after the save action returns.
+    # Probe the same attempt key only; never publish readiness on a miss.
+    - name: Confirm exact ready snapshot exists (attempt 1)
+      id: cache_lookup_1
+      uses: actions/cache/restore@v5
+      with:
+        path: |
+          ${{ runner.temp }}/hooklab-gradle-home/caches/modules-2
+          ${{ runner.temp }}/hooklab-gradle-home/wrapper/dists
+          ${{ runner.temp }}/hooklab-dependencies/repository
+          ${{ runner.temp }}/hooklab-dependencies/locks
+          ${{ runner.temp }}/hooklab-dependencies/ready.json
+          !${{ runner.temp }}/hooklab-gradle-home/caches/modules-2/**/*.lock
+          !${{ runner.temp }}/hooklab-gradle-home/caches/modules-2/**/gc.properties
+          !${{ runner.temp }}/hooklab-gradle-home/wrapper/dists/**/*.lck
+        key: ${{ steps.dependency_key.outputs.ready }}
+        lookup-only: true
+        fail-on-cache-miss: false
+    - name: Wait 5s for exact cache visibility
+      if: ${{ steps.cache_lookup_1.outputs.cache-hit != 'true' }}
+      shell: bash
+      run: sleep 5
+    - name: Confirm exact ready snapshot exists (attempt 2)
+      id: cache_lookup_2
+      if: ${{ steps.cache_lookup_1.outputs.cache-hit != 'true' }}
+      uses: actions/cache/restore@v5
+      with:
+        path: |
+          ${{ runner.temp }}/hooklab-gradle-home/caches/modules-2
+          ${{ runner.temp }}/hooklab-gradle-home/wrapper/dists
+          ${{ runner.temp }}/hooklab-dependencies/repository
+          ${{ runner.temp }}/hooklab-dependencies/locks
+          ${{ runner.temp }}/hooklab-dependencies/ready.json
+          !${{ runner.temp }}/hooklab-gradle-home/caches/modules-2/**/*.lock
+          !${{ runner.temp }}/hooklab-gradle-home/caches/modules-2/**/gc.properties
+          !${{ runner.temp }}/hooklab-gradle-home/wrapper/dists/**/*.lck
+        key: ${{ steps.dependency_key.outputs.ready }}
+        lookup-only: true
+        fail-on-cache-miss: false
+    - name: Wait 15s for exact cache visibility
+      if: ${{ steps.cache_lookup_1.outputs.cache-hit != 'true' && steps.cache_lookup_2.outputs.cache-hit != 'true' }}
+      shell: bash
+      run: sleep 15
+    - name: Confirm exact ready snapshot exists (attempt 3)
+      id: cache_lookup_3
+      if: ${{ steps.cache_lookup_1.outputs.cache-hit != 'true' && steps.cache_lookup_2.outputs.cache-hit != 'true' }}
+      uses: actions/cache/restore@v5
+      with:
+        path: |
+          ${{ runner.temp }}/hooklab-gradle-home/caches/modules-2
+          ${{ runner.temp }}/hooklab-gradle-home/wrapper/dists
+          ${{ runner.temp }}/hooklab-dependencies/repository
+          ${{ runner.temp }}/hooklab-dependencies/locks
+          ${{ runner.temp }}/hooklab-dependencies/ready.json
+          !${{ runner.temp }}/hooklab-gradle-home/caches/modules-2/**/*.lock
+          !${{ runner.temp }}/hooklab-gradle-home/caches/modules-2/**/gc.properties
+          !${{ runner.temp }}/hooklab-gradle-home/wrapper/dists/**/*.lck
+        key: ${{ steps.dependency_key.outputs.ready }}
+        lookup-only: true
+        fail-on-cache-miss: false
+    - name: Wait 30s for exact cache visibility
+      if: ${{ steps.cache_lookup_1.outputs.cache-hit != 'true' && steps.cache_lookup_2.outputs.cache-hit != 'true' && steps.cache_lookup_3.outputs.cache-hit != 'true' }}
+      shell: bash
+      run: sleep 30
+    - name: Confirm exact ready snapshot exists (attempt 4)
+      id: cache_lookup_4
+      if: ${{ steps.cache_lookup_1.outputs.cache-hit != 'true' && steps.cache_lookup_2.outputs.cache-hit != 'true' && steps.cache_lookup_3.outputs.cache-hit != 'true' }}
       uses: actions/cache/restore@v5
       with:
         path: |
@@ -117,6 +183,20 @@ runs:
         key: ${{ steps.dependency_key.outputs.ready }}
         lookup-only: true
         fail-on-cache-miss: true
+    - name: Require exact cache visibility before publishing readiness
+      shell: bash
+      env:
+        LOOKUP_1: ${{ steps.cache_lookup_1.outputs.cache-hit }}
+        LOOKUP_2: ${{ steps.cache_lookup_2.outputs.cache-hit }}
+        LOOKUP_3: ${{ steps.cache_lookup_3.outputs.cache-hit }}
+        LOOKUP_4: ${{ steps.cache_lookup_4.outputs.cache-hit }}
+      run: |
+        if [[ "$LOOKUP_1" == true || "$LOOKUP_2" == true || "$LOOKUP_3" == true || "$LOOKUP_4" == true ]]; then
+          echo 'DEPENDENCY_EXACT_CACHE_VISIBLE'
+        else
+          echo 'DEPENDENCY_EXACT_CACHE_NOT_VISIBLE' >&2
+          exit 2
+        fi
     - name: Publish independent source/attempt-bound readiness receipt
       uses: actions/upload-artifact@v7.0.2
       with:
