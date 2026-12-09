@@ -347,12 +347,14 @@ def failure_checkpoint(source,test_id,phases):
             if not isinstance(values,list) or len(values)>limit or any(not isinstance(x,str) or not matcher(x) for x in values) or len(set(values))!=len(values):return None
         if 'readiness' in row:
             readiness=row['readiness']
-            operations={'M01_DESTINATION','M02_SCOPE_FRAME','M02_ROUTE_FRAME','CALIBRATION_FRAME','M03_POPUP','M03_FRAME','M03_TAB','M03_CONTROL','M03_DIALOG','M03_CONFLICT_RELOAD','M03_LATEST_USE','M03_USE_CANCEL','M03_USE_CONFIRM','M04_DIALOG','WORKSPACE_TAB','WORKSPACE_DESTINATION'}
+            operations={'M01_DESTINATION','M02_SCOPE_FRAME','M02_ROUTE_FRAME','CALIBRATION_FRAME','CALIBRATION_NAVIGATION','M03_POPUP','M03_FRAME','M03_TAB','M03_CONTROL','M03_DIALOG','M03_CONFLICT_RELOAD','M03_LATEST_USE','M03_USE_CANCEL','M03_USE_CONFIRM','M04_DIALOG','WORKSPACE_TAB','WORKSPACE_DESTINATION'}
             conditions={'TARGET','ATTACHED','FOCUSED','SHOWN','ENABLED','CLICKABLE','VISIBLE','TITLE','STABLE','HARDWARE','SIZE','SELECTED','HEADING','DISPATCH','ACTIVITY','DESTINATION','SEARCH','IME','NAVIGATION','OBSERVER','FRAME'}
             if not isinstance(readiness,dict) or set(readiness)!={'operation','missing'} or readiness['operation'] not in operations:return None
             operation=readiness['operation']
             expected_tests={'M01':{'m01CandidatePerformance'},'M02':{'m02CandidatePerformance'},'CALIBRATION':{'pairedSwatches','realActivityPerformance','fullComposition'},'M03':{'m03CandidatePerformance','m03CandidateDraftStage','m03CandidateDraftRestore'},'M04':{'candidateRepositoryPerformance'},'WORKSPACE':{'workspacePerformance'}}
-            if row['test'] not in expected_tests[operation.split('_',1)[0]]:return None
+            if operation=='CALIBRATION_NAVIGATION':
+                if row['test'] not in {'realActivityPerformance','fullComposition','m01CandidatePerformance','candidateRemainingPerformance'}:return None
+            elif row['test'] not in expected_tests[operation.split('_',1)[0]]:return None
             missing=readiness['missing']
             if not isinstance(missing,list) or not 0<len(missing)<=len(conditions) or any(not isinstance(x,str) or x not in conditions for x in missing) or len(set(missing))!=len(missing):return None
         return row
