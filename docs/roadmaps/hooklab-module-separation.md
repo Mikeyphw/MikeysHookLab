@@ -105,3 +105,33 @@ Unexpected output, preexisting packages, boot/user drift and incomplete readines
 refuse. There is no automatic uninstall, app data clear, acquisition retry or
 change to APK digests, UI assertions or aggregate qualification. Hosted emulator
 acceptance remains independent of local fixture tests.
+
+### SEP02A-HF03C1 — CI24 capsule input acquisition (review only)
+
+The QRE08 producer requires an actual immutable `linux/amd64` OCI image and
+reviewed exact toolchain probes. A hosted readiness receipt alone is not a
+portable dependency inventory. `HookLab CI24 capsule input review` is a manual
+main-only, read-only Actions workflow that uses the existing authenticated JVM
+preparation route, stages the exact verified dependency bytes and measured
+JDK/SDK, resolves the base image digest, builds without network, and runs a
+real selected JVM case in the native restricted Docker execution shape. It
+uploads the image archive, measured input inventory, readiness receipt, probe
+bytes and real smoke JUnit ZIP only after successful acquisition. The upload
+is a candidate for independent review, not registry publication, enrollment,
+CI24 qualification, or SDK release evidence.
+
+The consumer adapter accepts the native explicit case roster, rejects invalid
+or missing cases, uses isolated offline Gradle and returns only exact passing
+unit XML for Devtool to verify. It refuses ordinary host execution before
+Gradle. The projected source lacks Git metadata; this route is JVM-test-only,
+not a substitute for source-bound APK/version/signing or release artifacts.
+The initial reviewed policy must conservatively bind every build/test input;
+any narrower reuse policy needs separately proven impact closure.
+
+Do not activate QRE08 with guessed image or probe digests. Review the acquired
+bytes and actual isolation smoke, independently publish an approved immutable
+registry image, and bind its exact registry digest, image ID, measured probes
+and full source/input closure to a fresh-only native campaign. Native v2
+policy enrollment and subsequent reuse activation require prior review.
+The legacy full CI24 and SDK publisher remain unchanged until that campaign
+and composite qualification policy have independently passed.

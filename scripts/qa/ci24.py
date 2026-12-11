@@ -30,7 +30,9 @@ def dump(path,data):
 def inventory(root):
     # Fail rather than silently omit a new source language, suite, ignored case or
     # nested class. Current HookLab JVM suite uses ordinary JUnit4 @Test methods.
-    files=git(root,'ls-files','app/src/test').splitlines()
+    return inventory_files(root,git(root,'ls-files','app/src/test').splitlines())
+
+def inventory_files(root,files):
     result={}
     for name in files:
         if not name.endswith(('.java','.kt')): continue
