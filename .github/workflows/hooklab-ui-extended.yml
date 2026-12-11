@@ -127,7 +127,7 @@ jobs:
           ram-size: 2048M
           disk-size: 3072M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader -feature -Vulkan -no-snapshot -noaudio -no-boot-anim -camera-back none -camera-front none
+          emulator-options: -no-window -gpu swiftshader -feature -Vulkan -no-snapshot -wipe-data -noaudio -no-boot-anim -camera-back none -camera-front none
           script: python3 -B scripts/qa/adaptive_matrix.py run --case '${{ matrix.case }}' --out "$RUNNER_TEMP/adaptive/${{ matrix.case }}" --apks "$RUNNER_TEMP/matrix-apks"
       - name: Independently verify the case
         run: python3 -B scripts/qa/adaptive_matrix.py verify --case '${{ matrix.case }}' --out "$RUNNER_TEMP/adaptive/${{ matrix.case }}" --apks "$RUNNER_TEMP/matrix-apks"

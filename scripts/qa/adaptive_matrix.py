@@ -552,10 +552,11 @@ def run(out,case,apks):
  cfg=config(case);ident=n.expected_identity();ident['schema']='hooklab.uxr04.case.v1';require(not out.exists(),'fresh output required');out.mkdir(parents=True)
  receipt={**ident,'case':case,'configuration':cfg,'status':'IN_PROGRESS','completed_tests':[]};dump(out/'receipt.json',receipt)
  n.guard(cfg['api']);require(not any(os.environ.get(k) for k in ('HOOKLAB_SIGNING_KEYSTORE_PATH','HOOKLAB_SIGNING_STORE_PASSWORD','HOOKLAB_SIGNING_KEY_ALIAS','HOOKLAB_SIGNING_KEY_PASSWORD')),'release credentials refused')
- for pkg in (n.PKG,n.PKG+'.test'):
-  q=subprocess.run(['adb','-s',n.SERIAL,'shell','pm','path',pkg],check=False,capture_output=True,text=True,timeout=20);require(not q.stdout.strip(),'preexisting APK refused')
  from rerun_artifacts import identity_for
  build=shared_apks(apks,identity_for(apks,ident));receipt['apk_build']=build;dump(out/'receipt.json',receipt)
+ try:n.require_clean_owned_packages(cfg['api'])
+ except (ValueError,OSError,subprocess.SubprocessError):
+  receipt['status']='FAIL_EMULATOR_PREPARATION';dump(out/'receipt.json',receipt);raise
  app=apks/APK_FILES['app'];test=apks/APK_FILES['test']
  for p in (app,test):n.install_apk(p)
  ah,th=sha(app),sha(test);receipt.update(app_apk_sha256=ah,android_test_apk_sha256=th,installed_apk_sha256=n.installed_digest(n.PKG,ah),installed_test_apk_sha256=n.installed_digest(n.PKG+'.test',th))

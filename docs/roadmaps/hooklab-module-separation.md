@@ -81,3 +81,27 @@ source dependency remains unchanged. The new SDK distribution producer and
 binary fixture are locally testable; hosted publication and independent
 consumer DEX/ART acceptance are separate. No removal of existing Merlin source
 or fallback is authorized before SEP03 acceptance.
+
+
+### SEP02A-HF03 — adoption foundation and adaptive isolation
+
+The separate native postmerge policy binds the unchanged `HookLab Android CI`
+workflow ID 425729236 to its explicit `main` push route. It does not add,
+remove, or spoof a required check. Run QRE10 read-only adoption against the
+exact clean merged source with authenticated branch-protection and effective
+rules readback. Fresh-only shadow gates, a separately reviewed source reuse
+policy, the v2 CI24 receiver policy and composite release qualification require
+subsequent reviewed enrollment. This prerequisite does not activate reuse or
+admit historical SDK qualification. The existing SDK publisher is unchanged.
+
+Manual run 48384411519 failed `api29-compact` during the original `pm path`
+preparation check; all 24 JVM jobs were successful but the overall run failed.
+The exact failure output did not distinguish an installed APK from a Package
+Manager/ADB error. Adaptive jobs now request a fresh no-snapshot, wiped-data
+hosted AVD and require two successful empty owner-user package inventory samples
+on the same guarded boot, including retained package records. Only explicitly
+classified pre-dispatch transport failures may retry read-only preparation.
+Unexpected output, preexisting packages, boot/user drift and incomplete readiness
+refuse. There is no automatic uninstall, app data clear, acquisition retry or
+change to APK digests, UI assertions or aggregate qualification. Hosted emulator
+acceptance remains independent of local fixture tests.

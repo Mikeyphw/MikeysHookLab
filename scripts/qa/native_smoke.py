@@ -117,6 +117,44 @@ def guard(api=36):
         time.sleep(1)
     raise ValueError('active default network')
 
+def require_clean_owned_packages(api):
+    """Read-only, bounded preparation on the already guarded disposable guest.
+
+    A filtered Package Manager listing has an explicit success/empty result on
+    API29 and API36, unlike `pm path`'s absence/error ambiguity. Include retained
+    package records so a stale installation or app data never qualifies as fresh.
+    No uninstall, replacement, data clearing, boot reset or test replay here.
+    """
+    require(os.getenv('GITHUB_ACTIONS')=='true' and os.getenv('RUNNER_OS')=='Linux','HOSTED_ONLY')
+    witness=_guard_witness
+    require(api in (29,36) and witness is not None and witness[0]==api,'PACKAGE_PREPARATION_GUARD_REQUIRED')
+    require(await_hosted_emulator(api)==witness,'PACKAGE_PREPARATION_EMULATOR_CHANGED')
+    stable=0
+    for attempt in range(4):
+        # The installation and digest verification target the owner (user 0).
+        current=subprocess.run(['adb','-s',SERIAL,'shell','-T','am','get-current-user'],check=False,capture_output=True,text=True,timeout=20)
+        require(current.returncode==0 and not current.stderr.strip() and current.stdout.strip()=='0','PACKAGE_PREPARATION_USER_UNVERIFIED')
+        result=subprocess.run(['adb','-s',SERIAL,'shell','-T','pm','list','packages','-u','--user','0',PKG],check=False,capture_output=True,text=True,timeout=20)
+        if result.returncode!=0:
+            code,retry=adb_failure(result)
+            require(retry,'PACKAGE_PREPARATION_QUERY_FAILED '+code)
+            stable=0
+            if attempt==3:break
+            guard(api)
+            require(_guard_witness==witness,'PACKAGE_PREPARATION_EMULATOR_CHANGED')
+            continue
+        require(not result.stderr.strip(),'PACKAGE_PREPARATION_QUERY_FAILED')
+        rows=[line.strip() for line in result.stdout.splitlines() if line.strip()]
+        require(len(rows)<=128 and all(re.fullmatch(r'package:[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+',row) and PKG in row[8:] for row in rows),'PACKAGE_PREPARATION_QUERY_MALFORMED')
+        # The only accepted result is a clean owned namespace. Even a real
+        # preexisting test APK is an isolation failure, never silently removed.
+        require(not rows,'PACKAGE_PREPARATION_PREEXISTING_PACKAGE')
+        require(await_hosted_emulator(api)==witness,'PACKAGE_PREPARATION_EMULATOR_CHANGED')
+        stable+=1
+        if stable==2:return
+        time.sleep(.5)
+    raise ValueError('PACKAGE_PREPARATION_NOT_STABLY_ABSENT')
+
 def install_apk(apk):
     # Preserve strict acknowledgement and installed-byte verification by callers.
     # A bounded retry is allowed only when ADB explicitly refused before dispatch.
