@@ -14,6 +14,10 @@ QRE35_PREIMAGE="5633af05d9fc4901b07f6f94b9c790f0fc3a462e"
 QRE35_PREIMAGE_PIN="3e12d67d16e5af87fd754050c5fbbcb426882689107d50894e656c10a3131851"
 QRE35_DELTA_PIN="dad03b378311ec318b6cc0b57a6b087925f2dfdddb7c3ae4d893793fab507d8c"
 
+QRE35_HF01_PREIMAGE="147e2a4bd5216b41560e649eaf0203cdb1f63b2c"
+QRE35_HF01_PREIMAGE_PIN="9f7d5a162779b58e61fc7dffd415199b2ecad41fd91d364162bdd521336fc9ee"
+QRE35_HF01_DELTA_PIN="212629ff69b69cb8d4d532bb5c5512ac3e0ffbffc8bfaebfb47fb6ec7f220819"
+
 def assert_reviewed_workflow(test, name, historical=None):
     path='.github/workflows/'+name
     old=subprocess.check_output(['git','show',PREIMAGE+':'+path],cwd=ROOT)
@@ -40,6 +44,16 @@ def assert_reviewed_workflow(test, name, historical=None):
         test.assertEqual(qre35['workflow'],name)
         patch=qre35['unified_diff'].encode()
         test.assertEqual(hashlib.sha256(patch).hexdigest(),QRE35_DELTA_PIN)
-        actual=''.join(difflib.unified_diff(intermediate.decode().splitlines(True),current.decode().splitlines(True),fromfile='before',tofile='after')).encode()
+        enrolled=subprocess.check_output(['git','show',QRE35_HF01_PREIMAGE+':'+path],cwd=ROOT)
+        test.assertEqual(hashlib.sha256(enrolled).hexdigest(),QRE35_HF01_PREIMAGE_PIN)
+        actual=''.join(difflib.unified_diff(intermediate.decode().splitlines(True),enrolled.decode().splitlines(True),fromfile='before',tofile='after')).encode()
+        test.assertEqual(actual,patch)
+        hf01=json.loads((ROOT/'scripts/qa/fixtures/qre35-hf01-android.yml.json').read_text())
+        test.assertEqual(set(hf01),{'schema','workflow','unified_diff'})
+        test.assertEqual(hf01['schema'],'hooklab.reviewed-workflow-delta.v1')
+        test.assertEqual(hf01['workflow'],name)
+        patch=hf01['unified_diff'].encode()
+        test.assertEqual(hashlib.sha256(patch).hexdigest(),QRE35_HF01_DELTA_PIN)
+        actual=''.join(difflib.unified_diff(enrolled.decode().splitlines(True),current.decode().splitlines(True),fromfile='before',tofile='after')).encode()
         test.assertEqual(actual,patch)
     return old
