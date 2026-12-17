@@ -41,17 +41,17 @@ def job(api, prefix, identity, attempt, producer):
     row = matches[0]
     q.require(row.get('status') == 'completed' and row.get('conclusion') == 'success'
               and row.get('head_sha') == identity['source_sha'] and row.get('run_id') == int(identity['run_id'])
-              and row.get('run_attempt') == attempt, 'producer not successful '+producer)
+              and row.get('run_attempt') == attempt and t.integer(row.get('id')), 'producer not successful '+producer)
     start, end = t.when(row['started_at']), t.when(row['completed_at'])
     q.require(start <= end, 'invalid producer interval')
-    return start, end
+    return (start, end), row['id']
 
 
 def acquisition(api, identity, producer):
     current = int(identity['run_attempt'])
     prefix = f'/repos/{q.REPO}/actions/runs/{identity["run_id"]}'
     rid = run_identity(api.json(prefix), identity, current)
-    interval = job(api, prefix, identity, current, producer)
+    interval, job_id = job(api, prefix, identity, current, producer)
     original = current
     # An inherited job's timestamps (not its copied job id or run_attempt) are
     # stable. A fresh successful acquisition is never replaced by older bytes.
@@ -63,13 +63,14 @@ def acquisition(api, identity, producer):
         q.require(len(matches)<=1,'ambiguous historical producer')
         if not matches:break
         r=matches[0]
-        q.require(r.get('head_sha')==identity['source_sha'] and r.get('run_id')==int(identity['run_id']) and r.get('run_attempt')==prior,'historical producer identity mismatch')
+        q.require(r.get('head_sha')==identity['source_sha'] and r.get('run_id')==int(identity['run_id']) and r.get('run_attempt')==prior and t.integer(r.get('id')),'historical producer identity mismatch')
         if (r.get('started_at') is None or r.get('completed_at') is None or
                 (t.when(r['started_at']),t.when(r['completed_at']))!=interval):break
         q.require(r.get('status')=='completed' and r.get('conclusion')=='success','inherited producer not successful')
         original=prior
+        job_id=r['id']
     q.require(original==1 or current-original<MAX_LOOKBACK,'producer history exceeds bounded lookup')
-    return rid, original, interval
+    return rid, original, interval, job_id
 
 
 def inventory(api, identity):
@@ -89,7 +90,7 @@ def inventory(api, identity):
 def resolve(api, identity, template, producer):
     q.require(re.fullmatch(r'[A-Za-z0-9_.{}-]{1,200}',template) and template.count('{attempt}')==1
               and template.replace('{attempt}','').count('{')==0 and template.replace('{attempt}','').count('}')==0,'invalid artifact name template')
-    rid, attempt, (start,end)=acquisition(api,identity,producer)
+    rid, attempt, (start,end), job_id=acquisition(api,identity,producer)
     name=template.replace('{attempt}',str(attempt))
     matches=[x for x in inventory(api,identity) if x.get('name')==name]
     q.require(len(matches)==1,'missing or ambiguous exact artifact '+name)
@@ -99,7 +100,7 @@ def resolve(api, identity, template, producer):
               and binding.get('id')==int(identity['run_id']) and binding.get('head_sha')==identity['source_sha']
               and binding.get('repository_id')==rid and binding.get('head_repository_id')==rid
               and start<=t.when(row['created_at'])<=end and t.when(row['expires_at'])>dt.datetime.now(dt.UTC), 'artifact producer/run/digest admission failed')
-    return {'name':name,'attempt':str(attempt),'producer':producer,'id':row['id'],'size':row['size_in_bytes'],'sha256':digest[7:]}
+    return {'name':name,'attempt':str(attempt),'producer':producer,'job_id':job_id,'id':row['id'],'size':row['size_in_bytes'],'sha256':digest[7:]}
 
 
 def unpack(raw, out):
@@ -186,7 +187,7 @@ def provenance_for(path,identity):
         current=record.get('identity',{})
         q.require(record.get('path')==str(parent) and all(current.get(k)==identity.get(k) for k in ('source_sha','source_tree','repository','run_id','run_attempt')),'foreign artifact provenance')
         proof=record['proof'];original_identity(identity,proof['attempt'])
-        q.require(t.HEX256.fullmatch(proof['sha256']) and t.integer(proof['id']),'invalid artifact provenance digest')
+        q.require(t.HEX256.fullmatch(proof['sha256']) and t.integer(proof['id']) and t.integer(proof.get('job_id')),'invalid artifact provenance digest')
         return proof
     return None
 
@@ -236,6 +237,51 @@ def bind_combined(out,legacy,workspace,identity):
             record_provenance(out/name,identity,proof)
 
 
+# Report only fixed diagnostic codes, never provider exceptions, URLs, or token data.
+_FAILURE_CODES = {
+    'run/source/repository mismatch': 'RUN_IDENTITY',
+    'prior run identity/status mismatch': 'PRIOR_RUN_IDENTITY',
+    'historical producer identity mismatch': 'HISTORICAL_JOB_IDENTITY',
+    'inherited producer not successful': 'HISTORICAL_JOB_FAILED',
+    'ambiguous historical producer': 'AMBIGUOUS_HISTORY',
+    'producer history exceeds bounded lookup': 'LOOKBACK',
+    'invalid producer interval': 'JOB_INTERVAL',
+    'artifact inventory bounds': 'INVENTORY_BOUNDS',
+    'artifact inventory changed': 'INVENTORY_CHANGED',
+    'incomplete artifact page': 'INVENTORY_PAGE',
+    'incomplete/duplicate inventory': 'INVENTORY_INCOMPLETE',
+    'artifact producer/run/digest admission failed': 'ARTIFACT_BINDING',
+    'artifact changed during download': 'ARTIFACT_CHANGED',
+    'artifact digest mismatch': 'ARCHIVE_DIGEST',
+    'artifact length mismatch': 'ARCHIVE_LENGTH',
+    'artifact download refused': 'ARCHIVE_HTTP',
+    'unsafe download redirect': 'ARCHIVE_REDIRECT',
+    'unrecognized artifact storage': 'ARCHIVE_STORAGE',
+    'unsafe evidence member': 'ARCHIVE_MEMBER',
+    'unsafe evidence type': 'ARCHIVE_TYPE',
+    'expanded evidence bounds': 'ARCHIVE_BOUNDS',
+    'expanded length mismatch': 'ARCHIVE_EXPANSION',
+    'duplicate JSON key': 'PROVIDER_JSON_DUPLICATE',
+    'non-finite JSON constant': 'PROVIDER_JSON_NONFINITE',
+    'fresh artifact destination required': 'DESTINATION',
+    'source drift': 'CHECKOUT_SOURCE',
+}
+
+def failure_code(exc):
+    if not isinstance(exc, ValueError):
+        return 'OTHER'
+    reason = str(exc)
+    for prefix, code in (
+        ('missing or ambiguous producer ', 'PRODUCER_ROSTER'),
+        ('producer not successful ', 'PRODUCER_STATUS'),
+        ('missing or ambiguous exact artifact ', 'ARTIFACT_ROSTER'),
+        ('incomplete API inventory: ', 'PROVIDER_INVENTORY'),
+    ):
+        if reason.startswith(prefix):
+            return code
+    return _FAILURE_CODES.get(reason, 'OTHER')
+
+
 def main():
     import native_smoke as n
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('--name');p.add_argument('--producer');p.add_argument('--matrix');p.add_argument('--phase');p.add_argument('--legacy',type=Path);p.add_argument('--workspace',type=Path);p.add_argument('--out',type=Path,required=True);p.add_argument('--github-output',type=Path)
@@ -255,11 +301,12 @@ def main():
         record_provenance(a.out,identity,proof)
         if a.github_output:
             with a.github_output.open('a') as f:f.write('attempt='+proof['attempt']+'\n')
-        print('VERIFIED_ARTIFACT '+proof['name']+' sha256='+proof['sha256'],flush=True)
+        print('VERIFIED_ARTIFACT '+proof['name']+' job_id='+str(proof['job_id'])+' attempt='+proof['attempt']+' sha256='+proof['sha256'],flush=True)
         return 0
     except (ValueError, OSError, KeyError, TypeError, zipfile.BadZipFile, RuntimeError) as exc:
         # Avoid leaking signed URLs and bearer tokens from provider exceptions.
-        print('RERUN_ARTIFACT_REFUSED '+type(exc).__name__,file=sys.stderr);return 2
+        print('RERUN_ARTIFACT_REFUSED '+type(exc).__name__+' '+failure_code(exc),file=sys.stderr);return 2
 
 
 if __name__=='__main__':raise SystemExit(main())
+

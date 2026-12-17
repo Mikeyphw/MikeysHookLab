@@ -2,7 +2,7 @@
 
 The consumer enrollment is reviewed in `config/devtool-consumer-qualification.json`.
 The independent Devtool adapter is pinned by the workflow to commit
-`713f564f84a42cb6fbf130344be6fb25163aba7a`.
+`1f8716b62822cd80c64c089bbad1dc12953bae20`.
 
 On an ordinary first-attempt pull request or push with the enrolled producer
 closure unchanged, the adapter runs the existing exact-tree impact planner,

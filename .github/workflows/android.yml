@@ -151,9 +151,9 @@ jobs:
             runtime="$RUNNER_TEMP/devtool-qre35-runtime"
             test ! -e "$runtime"
             git init -q "$runtime"
-            git -C "$runtime" fetch -q --depth=1 https://github.com/Mikeyphw/devtool.git 713f564f84a42cb6fbf130344be6fb25163aba7a
-            git -C "$runtime" checkout -q --detach 713f564f84a42cb6fbf130344be6fb25163aba7a
-            test "$(git -C "$runtime" rev-parse HEAD)" = "713f564f84a42cb6fbf130344be6fb25163aba7a"
+            git -C "$runtime" fetch -q --depth=1 https://github.com/Mikeyphw/devtool.git 1f8716b62822cd80c64c089bbad1dc12953bae20
+            git -C "$runtime" checkout -q --detach 1f8716b62822cd80c64c089bbad1dc12953bae20
+            test "$(git -C "$runtime" rev-parse HEAD)" = "1f8716b62822cd80c64c089bbad1dc12953bae20"
             export PYTHONPATH="$runtime"
             if python3 -P -B -m devtool.qualification_consumer schedule --root "$PWD" --base "$BASE_SHA" --head "$SOURCE_SHA" --event "$EVENT_NAME" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --plan "$RUNNER_TEMP/qualification/plan.json" --schedule "$RUNNER_TEMP/qualification/devtool-schedule.json" --github-output "$GITHUB_OUTPUT"; then
               :
@@ -433,9 +433,9 @@ jobs:
             runtime="$RUNNER_TEMP/devtool-qre35-runtime"
             test ! -e "$runtime"
             git init -q "$runtime"
-            git -C "$runtime" fetch -q --depth=1 https://github.com/Mikeyphw/devtool.git 713f564f84a42cb6fbf130344be6fb25163aba7a
-            git -C "$runtime" checkout -q --detach 713f564f84a42cb6fbf130344be6fb25163aba7a
-            test "$(git -C "$runtime" rev-parse HEAD)" = "713f564f84a42cb6fbf130344be6fb25163aba7a"
+            git -C "$runtime" fetch -q --depth=1 https://github.com/Mikeyphw/devtool.git 1f8716b62822cd80c64c089bbad1dc12953bae20
+            git -C "$runtime" checkout -q --detach 1f8716b62822cd80c64c089bbad1dc12953bae20
+            test "$(git -C "$runtime" rev-parse HEAD)" = "1f8716b62822cd80c64c089bbad1dc12953bae20"
             export PYTHONPATH="$runtime"
             python3 -P -B -m devtool.qualification_consumer observe --root "$PWD" --base "$BASE_SHA" --head "$SOURCE_SHA" --event "$EVENT_NAME" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --plan "$RUNNER_TEMP/qualification/plan.json" --schedule "$RUNNER_TEMP/qualification/devtool-schedule.json" --receipt "$RUNNER_TEMP/qualification/receipt.json" --in-run > "$RUNNER_TEMP/qualification/devtool-observation.json"
           fi
