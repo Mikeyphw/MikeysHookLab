@@ -55,12 +55,13 @@ class RerunTests(unittest.TestCase):
         api=Provider()
         with tempfile.TemporaryDirectory() as d:
             out=Path(d)/'payload';proof=r.fetch(api,IDENT,TEMPLATE,PRODUCER,out)
-            self.assertEqual(proof['attempt'],'1');self.assertEqual(proof['sha256'],q.sha(api.raw));self.assertEqual((out/'apk-build.json').read_bytes(),b'fixture');self.assertEqual(len(api.downloads),1)
+            self.assertEqual(proof['attempt'],'1');self.assertEqual(proof['job_id'],101);self.assertEqual(proof['sha256'],q.sha(api.raw));self.assertEqual((out/'apk-build.json').read_bytes(),b'fixture');self.assertEqual(len(api.downloads),1)
     def test_fresh_success_never_falls_back(self):
         api=Provider();api.jobs[2][0].update(started_at='2026-12-01T02:00:00Z',completed_at='2026-12-01T02:05:00Z')
         with self.assertRaisesRegex(ValueError,'exact artifact'):r.resolve(api,IDENT,TEMPLATE,PRODUCER)
         api.rows[0].update(name=TEMPLATE.replace('{attempt}','2'),created_at='2026-12-01T02:04:00Z')
-        self.assertEqual(r.resolve(api,IDENT,TEMPLATE,PRODUCER)['attempt'],'2')
+        proof=r.resolve(api,IDENT,TEMPLATE,PRODUCER)
+        self.assertEqual(proof['attempt'],'2');self.assertEqual(proof['job_id'],102)
     def test_failed_producer_no_fallback(self):
         api=Provider();api.jobs[2][0]['conclusion']='failure'
         with self.assertRaisesRegex(ValueError,'producer not successful'):r.resolve(api,IDENT,TEMPLATE,PRODUCER)
@@ -93,7 +94,7 @@ class RerunTests(unittest.TestCase):
             for original,names,attempt in ((legacy,LEGACY_PARTS,'1'),(workspace,WORKSPACE_PARTS,'2')):
                 for name in names:
                     (original/name).write_bytes(name.encode());(out/name).write_bytes(name.encode())
-                r.record_provenance(original,IDENT,{'attempt':attempt,'sha256':'a'*64,'id':int(attempt)})
+                r.record_provenance(original,IDENT,{'attempt':attempt,'sha256':'a'*64,'id':int(attempt),'job_id':100+int(attempt)})
             (out/'workspace-report.json').write_text('{}')
             r.bind_combined(out,legacy,workspace,IDENT)
             self.assertEqual(r.identity_for(out/'report.json',IDENT)['run_attempt'],'1')
@@ -102,6 +103,14 @@ class RerunTests(unittest.TestCase):
             import shutil
             other=root/'tampered';shutil.copytree(out,other);(other/'report.json').write_text('wrong')
             with self.assertRaisesRegex(ValueError,'bytes differ'):r.bind_combined(other,legacy,workspace,IDENT)
+    def test_invalid_origin_job_id_refused(self):
+        api=Provider();api.jobs[1][0]['id']=None
+        with self.assertRaisesRegex(ValueError,'historical producer identity'):r.resolve(api,IDENT,TEMPLATE,PRODUCER)
+    def test_diagnostics_never_print_untrusted_detail(self):
+        self.assertEqual(r.failure_code(ValueError('unrecognized artifact storage')),'ARCHIVE_STORAGE')
+        self.assertEqual(r.failure_code(ValueError('producer not successful private-url')),'PRODUCER_STATUS')
+        self.assertEqual(r.failure_code(ValueError('private-token')),'OTHER')
+        self.assertEqual(r.failure_code(OSError('private-url')),'OTHER')
     def test_ambiguous_artifact_refused(self):
         api=Provider();api.rows.append({**api.rows[0],'id':100})
         with self.assertRaisesRegex(ValueError,'ambiguous'):r.resolve(api,IDENT,TEMPLATE,PRODUCER)
@@ -135,3 +144,4 @@ class EmulatorTests(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
