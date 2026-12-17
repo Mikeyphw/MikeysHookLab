@@ -142,7 +142,30 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B scripts/qa/qualification.py plan --head "$SOURCE_SHA" --base "$BASE_SHA" --event "$EVENT_NAME" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --plan "$RUNNER_TEMP/qualification/plan.json" --github-output "$GITHUB_OUTPUT" --reuse "$RUNNER_TEMP/qualification/reuse.json"
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$RUNNER_TEMP/qualification"
+          if [[ "$GITHUB_RUN_ATTEMPT" == 1 && "$EVENT_NAME" != workflow_dispatch ]] &&
+             git cat-file -e "$BASE_SHA:config/devtool-consumer-qualification.json" 2>/dev/null &&
+             git diff --quiet "$BASE_SHA" "$SOURCE_SHA" -- .github/workflows .github/actions scripts/qa config; then
+            runtime="$RUNNER_TEMP/devtool-qre35-runtime"
+            test ! -e "$runtime"
+            git init -q "$runtime"
+            git -C "$runtime" fetch -q --depth=1 https://github.com/Mikeyphw/devtool.git 713f564f84a42cb6fbf130344be6fb25163aba7a
+            git -C "$runtime" checkout -q --detach 713f564f84a42cb6fbf130344be6fb25163aba7a
+            test "$(git -C "$runtime" rev-parse HEAD)" = "713f564f84a42cb6fbf130344be6fb25163aba7a"
+            export PYTHONPATH="$runtime"
+            if python3 -P -B -m devtool.qualification_consumer schedule --root "$PWD" --base "$BASE_SHA" --head "$SOURCE_SHA" --event "$EVENT_NAME" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --plan "$RUNNER_TEMP/qualification/plan.json" --schedule "$RUNNER_TEMP/qualification/devtool-schedule.json" --github-output "$GITHUB_OUTPUT"; then
+              :
+            else
+              code=$?
+              test "$code" = 4
+              rm -f "$RUNNER_TEMP/qualification/plan.json"
+              python3 -B scripts/qa/qualification.py plan --head "$SOURCE_SHA" --base "$BASE_SHA" --event "$EVENT_NAME" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --plan "$RUNNER_TEMP/qualification/plan.json" --github-output "$GITHUB_OUTPUT" --reuse "$RUNNER_TEMP/qualification/reuse.json"
+            fi
+          else
+            python3 -B scripts/qa/qualification.py plan --head "$SOURCE_SHA" --base "$BASE_SHA" --event "$EVENT_NAME" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --plan "$RUNNER_TEMP/qualification/plan.json" --github-output "$GITHUB_OUTPUT" --reuse "$RUNNER_TEMP/qualification/reuse.json"
+          fi
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: hooklab-impact-${{ github.run_id }}-${{ github.run_attempt }}
@@ -401,6 +424,21 @@ jobs:
           priority=$(printf '%s' "$NEEDS_JSON" | jq -er '.adaptive_priority.result')
           jobs=$(printf '%s' "$NEEDS_JSON" | jq -c 'del(.impact,.adaptive_priority) | map_values(.result)')
           python3 -B scripts/qa/qualification.py aggregate --head "$SOURCE_SHA" --base "$BASE_SHA" --event "$EVENT_NAME" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --plan "$RUNNER_TEMP/qualification/plan.json" --receipt "$RUNNER_TEMP/qualification/receipt.json" --jobs "$jobs" --priority-result "$priority" --reuse "$RUNNER_TEMP/qualification/reuse.json"
+      - name: Devtool independent required-job and native receipt verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          if [[ "$GITHUB_RUN_ATTEMPT" == 1 && -f "$RUNNER_TEMP/qualification/devtool-schedule.json" ]]; then
+            runtime="$RUNNER_TEMP/devtool-qre35-runtime"
+            test ! -e "$runtime"
+            git init -q "$runtime"
+            git -C "$runtime" fetch -q --depth=1 https://github.com/Mikeyphw/devtool.git 713f564f84a42cb6fbf130344be6fb25163aba7a
+            git -C "$runtime" checkout -q --detach 713f564f84a42cb6fbf130344be6fb25163aba7a
+            test "$(git -C "$runtime" rev-parse HEAD)" = "713f564f84a42cb6fbf130344be6fb25163aba7a"
+            export PYTHONPATH="$runtime"
+            python3 -P -B -m devtool.qualification_consumer observe --root "$PWD" --base "$BASE_SHA" --head "$SOURCE_SHA" --event "$EVENT_NAME" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --plan "$RUNNER_TEMP/qualification/plan.json" --schedule "$RUNNER_TEMP/qualification/devtool-schedule.json" --receipt "$RUNNER_TEMP/qualification/receipt.json" --in-run > "$RUNNER_TEMP/qualification/devtool-observation.json"
+          fi
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
