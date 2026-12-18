@@ -1,4 +1,4 @@
-"""SEP03 external Merlin input admission. Only reviewed source blobs are fetched.
+"""External module input admission. Only reviewed source blobs are fetched.
 
 The host owns signatures, ART, manager admission and publication. The public
 module repository owns source. No foreign build script is executed or secret
@@ -28,6 +28,12 @@ SRC='modules/merlin/src/'
 EVIDENCE='modules/merlin/evidence/'
 MANIFEST='modules/merlin/manifest.json'
 SDK_LOCK='sdk-lock.json'
+EXTERNAL_MODULES=('merlin','obtainx')
+
+def module_paths(module):
+    if module not in EXTERNAL_MODULES:raise ValueError('unreviewed external module')
+    prefix='modules/'+module+'/'
+    return 'config/'+module+'-external-source.json',prefix+'src/',prefix+'evidence/',prefix+'manifest.json'
 
 
 def require(ok,reason):
@@ -40,23 +46,24 @@ def hash_ok(v,n):return isinstance(v,str) and re.fullmatch('[a-f0-9]{'+str(n)+'}
 def positive(v):return type(v) is int and v>0
 
 
-def load_lock(root=ROOT):
-    lock=modules.strict(root/LOCK)
+def load_lock(root=ROOT,module='merlin'):
+    path,src,evidence,manifest=module_paths(module)
+    lock=modules.strict(root/path)
     require(set(lock)=={'schema','repository','repository_id','commit','tree','run_id','run_attempt','artifact_id',
-                        'artifact_sha256','dex_size','files','historical_mirror','receipt'} and lock['schema']=='hooklab.merlin.external-source.v1'
+                        'artifact_sha256','dex_size','files','historical_mirror','receipt'} and lock['schema']=='hooklab.'+module+'.external-source.v1'
             and lock['repository']==REPO and lock['repository_id']==REPO_ID
             and all(hash_ok(lock[k],40) for k in ('commit','tree'))
             and all(positive(lock[k]) for k in ('run_id','run_attempt','artifact_id','dex_size'))
-            and lock['dex_size']<=16*1024*1024 and hash_ok(lock['artifact_sha256'],64),'external Merlin lock identity')
+            and lock['dex_size']<=16*1024*1024 and hash_ok(lock['artifact_sha256'],64),'external module lock identity')
     files=lock['files'];r=lock['receipt']
-    require(isinstance(files,dict) and {MANIFEST,SDK_LOCK}<=set(files) and
-            all(hash_ok(v,64) and (k in (MANIFEST,SDK_LOCK) or
-                re.fullmatch(re.escape(SRC)+r'[A-Za-z_$][A-Za-z0-9_$]*\.java',k) or
-                re.fullmatch(re.escape(EVIDENCE)+r'[A-Za-z0-9_.-]+\.json',k)) for k,v in files.items())
-            and any(k.startswith(SRC) for k in files) and any(k.startswith(EVIDENCE) for k in files)
-            and len(files)<=256,'external Merlin source roster')
+    require(isinstance(files,dict) and {manifest,SDK_LOCK}<=set(files) and
+            all(hash_ok(v,64) and (k in (manifest,SDK_LOCK) or
+                re.fullmatch(re.escape(src)+r'[A-Za-z_$][A-Za-z0-9_$]*\.java',k) or
+                re.fullmatch(re.escape(evidence)+r'[A-Za-z0-9_.-]+\.json',k)) for k,v in files.items())
+            and any(k.startswith(src) for k in files) and any(k.startswith(evidence) for k in files)
+            and len(files)<=256,'external module source roster')
     mirror=lock['historical_mirror']
-    require(isinstance(mirror,dict) and bool(mirror) and all(hash_ok(v,64) and k.startswith((SRC,EVIDENCE)) for k,v in mirror.items()),'historical Merlin mirror identity')
+    require(isinstance(mirror,dict) and bool(mirror) and all(hash_ok(v,64) and k.startswith((src,evidence)) for k,v in mirror.items()),'historical module mirror identity')
     require(set(r)=={'schema','status','api','sdk_version','sdk_distribution_version','sdk_archive_sha256','sdk_lock_sha256',
                     'host_commit','host_tree','source_sha','source_tree','files'}
             and r['schema']=='hooklab.modules.unsigned-build.v2' and r['status']=='UNSIGNED_NOT_INSTALLABLE'
@@ -65,21 +72,22 @@ def load_lock(root=ROOT):
             and r['source_tree']==lock['tree'] and all(hash_ok(r[k],40) for k in ('host_commit','host_tree'))
             and all(hash_ok(r[k],64) for k in ('sdk_archive_sha256','sdk_lock_sha256'))
             and r['sdk_lock_sha256']==files[SDK_LOCK] and set(r['files'])=={'classes.dex','manifest.json'}
-            and all(hash_ok(v,64) for v in r['files'].values()),'external Merlin unsigned receipt')
+            and all(hash_ok(v,64) for v in r['files'].values()),'external module unsigned receipt')
     return lock
 
 
-def verify_mirror(lock,root=ROOT):
-    # Retain and audit the historical copy until SEP09; never compile it in this route.
-    source=modules.project('merlin',root)
-    actual={SRC+k:digest(v.encode()) for k,v in source.items()}
-    directory=root/EVIDENCE
-    require(directory.is_dir() and not directory.is_symlink(),'Merlin historical evidence directory')
-    for p in directory.iterdir():
-        require(p.is_file() and not p.is_symlink(),'Merlin historical evidence input')
-        actual[EVIDENCE+p.name]=digest(p.read_bytes())
-    require(actual==lock['historical_mirror'],
-            'Merlin historical mirror differs from reviewed historical baseline')
+def verify_mirror(lock,root=ROOT,module='merlin'):
+    # Retain and audit the historical implementation; never compile it in this route.
+    _,src,evidence,_=module_paths(module)
+    source=modules.project(module,root)
+    actual={src+k:digest(v.encode()) for k,v in source.items()}
+    if module=='merlin':
+        directory=root/evidence
+        require(directory.is_dir() and not directory.is_symlink(),'Merlin historical evidence directory')
+        for p in directory.iterdir():
+            require(p.is_file() and not p.is_symlink(),'Merlin historical evidence input')
+            actual[evidence+p.name]=digest(p.read_bytes())
+    require(actual==lock['historical_mirror'],'historical mirror differs from reviewed baseline')
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -116,7 +124,8 @@ class ReadApi:
         return sdk.strict(raw)
 
 
-def read_sources(api,lock):
+def read_sources(api,lock,module='merlin'):
+    _,src,evidence,manifest=module_paths(module)
     repo=api.json('')
     require(repo.get('id')==REPO_ID and repo.get('full_name')==REPO and repo.get('private') is False,'external repository identity')
     commit=api.json('/git/commits/'+lock['commit'])
@@ -128,7 +137,7 @@ def read_sources(api,lock):
         name=row.get('path')
         require(isinstance(name,str) and name not in rows,'external tree path uniqueness')
         rows[name]=row
-    selected={n for n,r in rows.items() if (n.startswith((SRC,EVIDENCE)) and r.get('type')!='tree') or n in (MANIFEST,SDK_LOCK)}
+    selected={n for n,r in rows.items() if (n.startswith((src,evidence)) and r.get('type')!='tree') or n in (manifest,SDK_LOCK)}
     require(selected==set(lock['files']),'external reviewed file inventory changed')
     result={}
     for name,expected in sorted(lock['files'].items()):
@@ -144,11 +153,12 @@ def read_sources(api,lock):
     return result
 
 
-def validate_inputs(files,lock,root=ROOT):
-    verify_mirror(lock,root)
+def validate_inputs(files,lock,root=ROOT,module='merlin'):
+    _,_,_,manifest_path=module_paths(module)
+    verify_mirror(lock,root,module)
     require({k:digest(v) for k,v in files.items()}==lock['files'],'external source digest mismatch')
-    manifest=sdk.strict(files[MANIFEST])
-    require(manifest==modules.manifest('merlin',root=root),'external module manifest or compatibility mismatch')
+    manifest=sdk.strict(files[manifest_path])
+    require(manifest==modules.manifest(module,root=root),'external module manifest or compatibility mismatch')
     require(digest(json.dumps(manifest,sort_keys=True,separators=(',',':')).encode())==lock['receipt']['files']['manifest.json'],
             'qualified module manifest bytes mismatch')
     reviewed=sdk.strict(files[SDK_LOCK]);r=lock['receipt']
@@ -172,24 +182,25 @@ def sdk_bytes(lock):
     return sdk.verify_bytes(raw,lock)[sdk.JARS[0]]
 
 
-def verify_dex(path,lock=None):
-    lock=load_lock() if lock is None else lock
+def verify_dex(path,lock=None,module='merlin'):
+    lock=load_lock(module=module) if lock is None else lock
     require(path.is_file() and not path.is_symlink() and path.stat().st_size==lock['dex_size']
-            and digest(path.read_bytes())==lock['receipt']['files']['classes.dex'],'external Merlin qualified DEX mismatch')
+            and digest(path.read_bytes())==lock['receipt']['files']['classes.dex'],'external '+('Merlin' if module=='merlin' else 'ObtainX')+' qualified DEX mismatch')
 
 
-def build(home,android,d8,root=ROOT):
+def build(home,android,d8,root=ROOT,module='merlin'):
     """Reproduce the already qualified external DEX; no host source fallback."""
-    lock=load_lock(root)
-    files=read_sources(ReadApi(),lock)
-    reviewed=validate_inputs(files,lock,root)
+    _,source_prefix,_,_=module_paths(module)
+    lock=load_lock(root,module)
+    files=read_sources(ReadApi(),lock,module)
+    reviewed=validate_inputs(files,lock,root,module)
     jar=home/'external-sdk.jar';jar.write_bytes(sdk_bytes(reviewed))
-    external_root=home/'external-source';src=external_root/SRC;src.mkdir(parents=True);classes=home/'external-classes';classes.mkdir();out=home/'external-dex';out.mkdir()
+    external_root=home/'external-source';src=external_root/source_prefix;src.mkdir(parents=True);classes=home/'external-classes';classes.mkdir();out=home/'external-dex';out.mkdir()
     sources=[]
     for name,raw in sorted(files.items()):
-        if name.startswith(SRC):
+        if name.startswith(source_prefix):
             p=src/Path(name).name;p.write_bytes(raw);sources.append(p)
-    require(set(modules.direct_sources('merlin',external_root))=={p.name for p in sources},'external Java boundary mismatch')
+    require(set(modules.direct_sources(module,external_root))=={p.name for p in sources},'external Java boundary mismatch')
     def run(*args):
         subprocess.run([str(x) for x in args],check=True,timeout=180)
     run('javac','--release','17','-encoding','UTF-8','-proc:none','-sourcepath','','-classpath',
@@ -197,7 +208,7 @@ def build(home,android,d8,root=ROOT):
     payload=home/'external-payload.jar';run('jar','--create','--file',payload,'-C',classes,'.')
     run(d8,'--release','--min-api','29','--lib',android,'--classpath',jar,'--output',out,payload)
     require({p.name for p in out.iterdir()}=={'classes.dex'},'external module DEX inventory')
-    path=out/'classes.dex';verify_dex(path,lock)
-    require(load_lock(root)==lock,'external source lock changed')
-    print('SEP03_EXTERNAL_MERLIN_DEX_VERIFIED sha256='+lock['receipt']['files']['classes.dex'],flush=True)
+    path=out/'classes.dex';verify_dex(path,lock,module)
+    require(load_lock(root,module)==lock,'external source lock changed')
+    print(('SEP03_EXTERNAL_MERLIN' if module=='merlin' else 'SEP04_EXTERNAL_OBTAINX')+'_DEX_VERIFIED sha256='+lock['receipt']['files']['classes.dex'],flush=True)
     return path

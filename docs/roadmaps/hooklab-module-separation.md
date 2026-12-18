@@ -140,3 +140,35 @@ Acceptance requires the exact hosted build and manager/ART gates to pass.
 The Modules postmerge unsigned receipt is not host ART, device, or
 production release acceptance. CI24 remains subject to the existing explicit
 manual-full policy; do not report it as passed if deferred.
+
+## SEP04 — ObtainX external source authority and reviewed selection
+
+Modules PR #2 merged at commit `d592b4eb80741d4b08fbf5706dfde86f1361c47f`
+(tree `ed7ba0d292dfa77e1b9f8e2bea7c55e346f78bb7`).
+The exact successful main push run 50375065600 produced unsigned artifact
+17261239495; its archive, receipt, manifest and DEX are bound in
+`config/obtainx-external-source.json`. The projected historical sources are
+independently pinned; the external implementation is the source authority.
+The reviewed binary SDK remains v1.0.0.
+
+Both hosted pack routes rebuild ObtainX from reviewed external Java blobs,
+never from its historical host projection. The signed pack verification and
+release input identities include the qualified external DEX and source lock.
+Merlin uses the existing same mechanism. The external repository's build
+scripts and signing authority are not imported into the host.
+
+The two ObtainX hook IDs remain independently selectable after explicit
+scope acknowledgement and current review. Pack selection retires the
+built-in implementation for that ID; missing or removed selected packs
+disable it rather than falling back silently. The other hook retains its
+previous mode. Existing built-in selections are not automatically migrated;
+publication/restart and user scope remain explicit, and physical removal of
+historical implementations remains SEP09. Hosted ART tests exercise the
+production selection and refusal paths, and visual instrumentation imports
+the signed personal test pack and checks the real manager version without
+activating hooks or changing persistent user scope.
+
+Modules CI establishes unsigned build and module fixture qualification, not
+host ART, actual LSPosed target execution or production signing acceptance.
+Host qualification requires the exact PR's hosted gates; CI24 remains under
+the existing explicit manual-full policy.

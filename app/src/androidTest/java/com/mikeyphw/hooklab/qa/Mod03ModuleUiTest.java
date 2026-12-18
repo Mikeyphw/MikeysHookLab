@@ -116,6 +116,27 @@ public final class Mod03ModuleUiTest {
         }
         assertEquals(installed,store.state().reviewDigest());
         assertEquals("disabled",store.state().modes().get(hook));
+        phase="OBTAINX_ADMISSION";byte[] obtainx=Files.readAllBytes(new File(DIR,"obtainx.hookpack").toPath());
+        HookPack.Verified reviewedObtainX=store.inspect(new ByteArrayInputStream(obtainx));
+        assertEquals("obtainx",reviewedObtainX.moduleId);assertEquals("personal",reviewedObtainX.channel);
+        store.install(new ByteArrayInputStream(obtainx),reviewedObtainX.archiveSha256);
+        assertEquals(reviewedObtainX.archiveSha256,store.catalog().current.get("obtainx").archiveSha256);
+        String obtainxInstalled=store.state().reviewDigest();
+        for(String id:java.util.List.of("neostore.obtainx.manual","droidify.obtainx.manual"))assertEquals("builtin",store.state().modes().get(id));
+        phase="OBTAINX_MANAGER";
+        try(ActivityScenario<PackManagerActivity> activity=ActivityScenario.launch(PackManagerActivity.appsIntent(APP,"obtainx"))){
+            String label=APP.getString(R.string.mod03_selected_version,reviewedObtainX.version)+" · personal";
+            long until=android.os.SystemClock.elapsedRealtime()+15000;
+            boolean visible=false;
+            do{
+                INS.waitForIdleSync();
+                try{onView(withText(label)).check(matches(isDisplayed()));visible=true;break;}
+                catch(androidx.test.espresso.NoMatchingViewException|AssertionError e){Thread.sleep(100);}
+            }while(android.os.SystemClock.elapsedRealtime()<until);
+            assertTrue("imported ObtainX version not visible in production manager",visible);
+            activity.onActivity(a->assertFalse(a.isFinishing()));
+        }
+        assertEquals(obtainxInstalled,store.state().reviewDigest());
         phase="RUNTIME_UNCHANGED";for(String id:java.util.List.of("chatgpt.codeblock.copy.probe","chatgpt.codeblock.termux.handoff"))assertEquals("module navigation must not activate runtime","builtin",store.state().modes().get(id));
     }
     private void exercise(String module)throws Exception{
