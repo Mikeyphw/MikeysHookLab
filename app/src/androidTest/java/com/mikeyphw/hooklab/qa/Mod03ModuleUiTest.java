@@ -86,6 +86,36 @@ public final class Mod03ModuleUiTest {
             onView(withTagValue(is((Object)"uxm04:source"))).perform(scrollTo(),click());onView(withText(R.string.mod04_select_repository)).perform(click());onView(withText(android.R.string.cancel)).perform(click());
             pressBack();activity.onActivity(a->assertFalse(a.isFinishing()));
         }
+        phase="MERLIN_ADMISSION";byte[] merlin=Files.readAllBytes(new File(DIR,"merlin.hookpack").toPath());
+        HookPack.Verified reviewed=store.inspect(new ByteArrayInputStream(merlin));
+        assertEquals("merlin",reviewed.moduleId);assertEquals("personal",reviewed.channel);
+        assertEquals("com.mikeyphw.hooklab.modules.merlin.Entrypoint",reviewed.entrypoint);
+        String before=store.state().reviewDigest();
+        try{store.install(new ByteArrayInputStream(merlin),"0".repeat(64));fail("unreviewed archive accepted");}
+        catch(IllegalArgumentException expected){/* fail closed */}
+        assertEquals(before,store.state().reviewDigest());
+        store.install(new ByteArrayInputStream(merlin),reviewed.archiveSha256);
+        assertEquals(reviewed.archiveSha256,store.catalog().current.get("merlin").archiveSha256);
+        String installed=store.state().reviewDigest(),hook="merlin.soundid.new_species";
+        assertEquals("disabled",store.state().modes().get(hook));
+        try{store.selectReviewed(hook,false,installed);fail("activation without scope accepted");}
+        catch(IllegalArgumentException expected){/* fail closed */}
+        assertEquals(installed,store.state().reviewDigest());
+        phase="MERLIN_MANAGER";
+        try(ActivityScenario<PackManagerActivity> activity=ActivityScenario.launch(PackManagerActivity.appsIntent(APP,"merlin"))){
+            String label=APP.getString(R.string.mod03_selected_version,reviewed.version)+" · personal";
+            long until=android.os.SystemClock.elapsedRealtime()+15000;
+            boolean visible=false;
+            do{
+                INS.waitForIdleSync();
+                try{onView(withText(label)).check(matches(isDisplayed()));visible=true;break;}
+                catch(androidx.test.espresso.NoMatchingViewException|AssertionError e){Thread.sleep(100);}
+            }while(android.os.SystemClock.elapsedRealtime()<until);
+            assertTrue("imported Merlin version not visible in production manager",visible);
+            activity.onActivity(a->assertFalse(a.isFinishing()));
+        }
+        assertEquals(installed,store.state().reviewDigest());
+        assertEquals("disabled",store.state().modes().get(hook));
         phase="RUNTIME_UNCHANGED";for(String id:java.util.List.of("chatgpt.codeblock.copy.probe","chatgpt.codeblock.termux.handoff"))assertEquals("module navigation must not activate runtime","builtin",store.state().modes().get(id));
     }
     private void exercise(String module)throws Exception{

@@ -36,6 +36,27 @@ public final class Mod02PackArtTest {
             HookPack.Verified pack=HookPack.verify(archive,pub);assertEquals(module,pack.moduleId);assertEquals("test",pack.channel);
             Class<? extends HookSdk.Entrypoint> entry=VerifiedPackLoader.load(pack);assertEquals(pack.entrypoint,entry.getName());
             assertNotSame(HookSdk.class.getClassLoader(),entry.getClassLoader());assertSame(HookSdk.class,entry.getClassLoader().loadClass(HookSdk.class.getName()));assertNotNull(entry.getDeclaredConstructor().newInstance());
+            if("merlin".equals(module)){
+                // Separate test-only store: exercise production admission without
+                // enrolling a key in the real manager's store or activating hooks.
+                PackStore isolated=new PackStore(java.nio.file.Files.createTempDirectory(dir.toPath(),"sep03-merlin-"));
+                java.io.ByteArrayInputStream input=new java.io.ByteArrayInputStream(archive);
+                try{isolated.inspect(input);fail("untrusted Merlin accepted");}catch(IllegalArgumentException expected){/* fail closed */}
+                isolated.trust(pub,pack.signer,"test");
+                HookPack.Verified candidate=isolated.inspect(new java.io.ByteArrayInputStream(archive));
+                assertEquals(pack.archiveSha256,candidate.archiveSha256);
+                String before=isolated.state().reviewDigest();
+                try{isolated.install(new java.io.ByteArrayInputStream(archive),"0".repeat(64));fail("unreviewed Merlin accepted");}
+                catch(IllegalArgumentException expected){/* fail closed */}
+                assertEquals(before,isolated.state().reviewDigest());
+                isolated.install(new java.io.ByteArrayInputStream(archive),candidate.archiveSha256);
+                assertEquals(candidate.archiveSha256,isolated.catalog().current.get(module).archiveSha256);
+                String installed=isolated.state().reviewDigest(),hook="merlin.soundid.new_species";
+                assertEquals("disabled",isolated.state().modes().get(hook));
+                try{isolated.selectReviewed(hook,false,installed);fail("Merlin selected without scope");}
+                catch(IllegalArgumentException expected){/* fail closed */}
+                assertEquals(installed,isolated.state().reviewDigest());
+            }
             archive[archive.length/2]^=1;
             try{HookPack.verify(archive,pub);fail("tampered archive accepted");}catch(IllegalArgumentException|java.security.GeneralSecurityException expected){/* fail closed */}
         }

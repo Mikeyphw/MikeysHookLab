@@ -23,6 +23,7 @@ from pathlib import Path
 import qualification as q
 import tree_reuse as tr
 from mod02_hosted_packs import verify_artifacts
+import merlin_external
 from module_sources import (
     CATALOG,
     REGISTRY,
@@ -52,7 +53,11 @@ def input_digests(root=ROOT):
         common[name]=digest((root/name).read_bytes())
     result={}
     for m in sorted(roster(root)):
-        own={k:digest(v.encode()) for k,v in project(m,root).items()}
+        own={} if m=='merlin' else {k:digest(v.encode()) for k,v in project(m,root).items()}
+        if m=='merlin':
+            merlin_external.verify_mirror(merlin_external.load_lock(root),root)
+            for name in (merlin_external.LOCK,'scripts/qa/merlin_external.py','scripts/qa/sdk_distribution.py'):
+                own[name]=digest((root/name).read_bytes())
         if m in ui_modules(root):
             for p in sorted((root/'modules'/m/'ui').glob('*')):
                 require(p.is_file() and not p.is_symlink(),'unsafe UI source');own[str(p.relative_to(root))]=digest(p.read_bytes())

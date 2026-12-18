@@ -47,7 +47,7 @@ def validate_images(out, hosted=False):
                 require(any(lo!=hi for lo,hi in im.convert('RGB').getextrema()),'blank screenshot')
     return {name:sha(out/name) for name in sorted(expected)}
 
-MODULE_PHASES=frozenset(('SETUP','RUNTIME_UNCHANGED','CHATGPT_EDITOR','REPOSITORY')+tuple(module+'_'+phase for module in ('CHATGPT',) for phase in ('ADMISSION','LAUNCH','OVERVIEW','CONFIGURE','CANCEL','ADMIT','CONTENT','CLOSE','READMIT','RECREATE','LOGS','VERSIONS')))
+MODULE_PHASES=frozenset(('SETUP','RUNTIME_UNCHANGED','CHATGPT_EDITOR','REPOSITORY','MERLIN_ADMISSION','MERLIN_MANAGER')+tuple(module+'_'+phase for module in ('CHATGPT',) for phase in ('ADMISSION','LAUNCH','OVERVIEW','CONFIGURE','CANCEL','ADMIT','CONTENT','CLOSE','READMIT','RECREATE','LOGS','VERSIONS')))
 
 def run_module_instrumentation(out,ident,app_hash,test_hash):
     output='';rc=None;reason='TRANSPORT_FAILED'
@@ -74,10 +74,10 @@ def run_module_instrumentation(out,ident,app_hash,test_hash):
 
 def capture(out,fixture):
     ident=identity();contract();guard();require(not out.exists(),'fresh evidence directory required');out.mkdir(parents=True)
-    require({p.name for p in fixture.iterdir()}=={'publisher.der','chatgpt.hookpack'},'private fixture inventory')
+    require({p.name for p in fixture.iterdir()}=={'publisher.der','chatgpt.hookpack','merlin.hookpack'},'private fixture inventory')
     app_hash=sha(one('app/build/outputs/apk/debug/*.apk'));test_hash=sha(one('app/build/outputs/apk/androidTest/debug/*.apk'))
     installed_digest(PKG,app_hash);installed_digest(PKG+'.test',test_hash)
-    for name in ('publisher.der','chatgpt.hookpack'):
+    for name in ('publisher.der','chatgpt.hookpack','merlin.hookpack'):
         with (fixture/name).open('rb') as source:run('adb','-s',SERIAL,'shell','-T','run-as',PKG,'sh','-c',f"'mkdir -p files/mod03-test && cat > files/mod03-test/{name}'",stdin=source)
         require(hashlib.sha256(raw('exec-out','run-as',PKG,'cat','files/mod03-test/'+name)).hexdigest()==sha(fixture/name),'UI fixture digest mismatch')
     run_module_instrumentation(out,ident,app_hash,test_hash)

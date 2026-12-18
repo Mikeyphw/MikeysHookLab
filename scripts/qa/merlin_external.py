@@ -1,0 +1,203 @@
+"""SEP03 external Merlin input admission. Only reviewed source blobs are fetched.
+
+The host owns signatures, ART, manager admission and publication. The public
+module repository owns source. No foreign build script is executed or secret
+passed to compiler children. Historical host source is a checked mirror only.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import os
+import re
+import subprocess
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import module_sources as modules
+import sdk_distribution as sdk
+
+ROOT=modules.ROOT
+LOCK='config/merlin-external-source.json'
+REPO='Mikeyphw/MikeysHookLabModules'
+REPO_ID=1489065096
+SRC='modules/merlin/src/'
+EVIDENCE='modules/merlin/evidence/'
+MANIFEST='modules/merlin/manifest.json'
+SDK_LOCK='sdk-lock.json'
+
+
+def require(ok,reason):
+    if not ok:raise ValueError(reason)
+
+
+def digest(raw):return hashlib.sha256(raw).hexdigest()
+def sha1_blob(raw):return hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()
+def hash_ok(v,n):return isinstance(v,str) and re.fullmatch('[a-f0-9]{'+str(n)+'}',v) is not None
+def positive(v):return type(v) is int and v>0
+
+
+def load_lock(root=ROOT):
+    lock=modules.strict(root/LOCK)
+    require(set(lock)=={'schema','repository','repository_id','commit','tree','run_id','run_attempt','artifact_id',
+                        'artifact_sha256','dex_size','files','historical_mirror','receipt'} and lock['schema']=='hooklab.merlin.external-source.v1'
+            and lock['repository']==REPO and lock['repository_id']==REPO_ID
+            and all(hash_ok(lock[k],40) for k in ('commit','tree'))
+            and all(positive(lock[k]) for k in ('run_id','run_attempt','artifact_id','dex_size'))
+            and lock['dex_size']<=16*1024*1024 and hash_ok(lock['artifact_sha256'],64),'external Merlin lock identity')
+    files=lock['files'];r=lock['receipt']
+    require(isinstance(files,dict) and {MANIFEST,SDK_LOCK}<=set(files) and
+            all(hash_ok(v,64) and (k in (MANIFEST,SDK_LOCK) or
+                re.fullmatch(re.escape(SRC)+r'[A-Za-z_$][A-Za-z0-9_$]*\.java',k) or
+                re.fullmatch(re.escape(EVIDENCE)+r'[A-Za-z0-9_.-]+\.json',k)) for k,v in files.items())
+            and any(k.startswith(SRC) for k in files) and any(k.startswith(EVIDENCE) for k in files)
+            and len(files)<=256,'external Merlin source roster')
+    mirror=lock['historical_mirror']
+    require(isinstance(mirror,dict) and bool(mirror) and all(hash_ok(v,64) and k.startswith((SRC,EVIDENCE)) for k,v in mirror.items()),'historical Merlin mirror identity')
+    require(set(r)=={'schema','status','api','sdk_version','sdk_distribution_version','sdk_archive_sha256','sdk_lock_sha256',
+                    'host_commit','host_tree','source_sha','source_tree','files'}
+            and r['schema']=='hooklab.modules.unsigned-build.v2' and r['status']=='UNSIGNED_NOT_INSTALLABLE'
+            and type(r['api']) is int and r['api']==102 and type(r['sdk_version']) is int and r['sdk_version']==1
+            and sdk.matches(sdk.SEMVER,r['sdk_distribution_version']) and r['source_sha']==lock['commit']
+            and r['source_tree']==lock['tree'] and all(hash_ok(r[k],40) for k in ('host_commit','host_tree'))
+            and all(hash_ok(r[k],64) for k in ('sdk_archive_sha256','sdk_lock_sha256'))
+            and r['sdk_lock_sha256']==files[SDK_LOCK] and set(r['files'])=={'classes.dex','manifest.json'}
+            and all(hash_ok(v,64) for v in r['files'].values()),'external Merlin unsigned receipt')
+    return lock
+
+
+def verify_mirror(lock,root=ROOT):
+    # Retain and audit the historical copy until SEP09; never compile it in this route.
+    source=modules.project('merlin',root)
+    actual={SRC+k:digest(v.encode()) for k,v in source.items()}
+    directory=root/EVIDENCE
+    require(directory.is_dir() and not directory.is_symlink(),'Merlin historical evidence directory')
+    for p in directory.iterdir():
+        require(p.is_file() and not p.is_symlink(),'Merlin historical evidence input')
+        actual[EVIDENCE+p.name]=digest(p.read_bytes())
+    require(actual==lock['historical_mirror'],
+            'Merlin historical mirror differs from reviewed historical baseline')
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):return None
+
+
+class PublicReleaseRedirect(urllib.request.HTTPRedirectHandler):
+    max_redirections=3
+    def redirect_request(self,req,fp,code,msg,headers,newurl):
+        u=urllib.parse.urlsplit(newurl)
+        require(u.scheme=='https' and u.hostname in ('github.com','release-assets.githubusercontent.com','objects.githubusercontent.com')
+                and u.port in (None,443) and not u.username and not u.password and not u.fragment,'SDK redirect refused')
+        return super().redirect_request(req,fp,code,msg,headers,newurl)
+
+
+class ReadApi:
+    def __init__(self):
+        self.opener=urllib.request.build_opener(NoRedirect())
+
+    def json(self,route):
+        require(re.fullmatch(r'(?:|/git/commits/[a-f0-9]{40}|/git/trees/[a-f0-9]{40}\?recursive=1|/git/blobs/[a-f0-9]{40})',route) is not None,
+                'external source API route refused')
+        request=urllib.request.Request('https://api.github.com/repos/'+REPO+route,headers={
+            'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'HookLab-Merlin-source'})
+        try:
+            with self.opener.open(request,timeout=30) as response:
+                raw=response.read(2*1024*1024+1)
+                require(response.status==200 and len(raw)<=2*1024*1024,'Modules API response refused')
+        except urllib.error.HTTPError as exc:
+            code=exc.code;exc.close()
+            raise ValueError('Modules API HTTP '+str(code)) from None
+        except (OSError,urllib.error.URLError):
+            raise ValueError('Modules API transport refused') from None
+        return sdk.strict(raw)
+
+
+def read_sources(api,lock):
+    repo=api.json('')
+    require(repo.get('id')==REPO_ID and repo.get('full_name')==REPO and repo.get('private') is False,'external repository identity')
+    commit=api.json('/git/commits/'+lock['commit'])
+    require(commit.get('sha')==lock['commit'] and commit.get('tree',{}).get('sha')==lock['tree'],'external commit/tree mismatch')
+    tree=api.json('/git/trees/'+lock['tree']+'?recursive=1')
+    require(tree.get('sha')==lock['tree'] and tree.get('truncated') is False and isinstance(tree.get('tree'),list),'external tree inventory')
+    rows={}
+    for row in tree['tree']:
+        name=row.get('path')
+        require(isinstance(name,str) and name not in rows,'external tree path uniqueness')
+        rows[name]=row
+    selected={n for n,r in rows.items() if (n.startswith((SRC,EVIDENCE)) and r.get('type')!='tree') or n in (MANIFEST,SDK_LOCK)}
+    require(selected==set(lock['files']),'external reviewed file inventory changed')
+    result={}
+    for name,expected in sorted(lock['files'].items()):
+        row=rows[name];blob=row.get('sha')
+        require(row.get('type')=='blob' and row.get('mode')=='100644' and hash_ok(blob,40)
+                and positive(row.get('size')) and row['size']<=512*1024,'external nonregular or oversized file')
+        doc=api.json('/git/blobs/'+blob)
+        require(doc.get('sha')==blob and doc.get('encoding')=='base64' and doc.get('size')==row['size'] and isinstance(doc.get('content'),str),
+                'external blob metadata mismatch')
+        raw=base64.b64decode(''.join(doc['content'].splitlines()),validate=True)
+        require(len(raw)==row['size'] and sha1_blob(raw)==blob and digest(raw)==expected,'external blob bytes mismatch')
+        result[name]=raw
+    return result
+
+
+def validate_inputs(files,lock,root=ROOT):
+    verify_mirror(lock,root)
+    require({k:digest(v) for k,v in files.items()}==lock['files'],'external source digest mismatch')
+    manifest=sdk.strict(files[MANIFEST])
+    require(manifest==modules.manifest('merlin',root=root),'external module manifest or compatibility mismatch')
+    require(digest(json.dumps(manifest,sort_keys=True,separators=(',',':')).encode())==lock['receipt']['files']['manifest.json'],
+            'qualified module manifest bytes mismatch')
+    reviewed=sdk.strict(files[SDK_LOCK]);r=lock['receipt']
+    require(files[SDK_LOCK]==sdk.canonical(reviewed) and reviewed['repository']==sdk.REPO
+            and reviewed['source_sha']==r['host_commit'] and reviewed['source_tree']==r['host_tree']
+            and reviewed['archive_sha256']==r['sdk_archive_sha256'] and reviewed['version']==r['sdk_distribution_version']
+            and reviewed['sdk_version']==r['sdk_version'] and reviewed['api']==r['api'],'external SDK lock mismatch')
+    return reviewed
+
+
+def sdk_bytes(lock):
+    require(sdk.matches(sdk.SEMVER,lock.get('version')) and positive(lock.get('archive_size'))
+            and lock['archive_size']<=sdk.MAX_ARCHIVE,'SDK acquisition identity')
+    url='https://github.com/'+sdk.REPO+'/releases/download/hooklab-sdk-v'+lock['version']+'/hooklab-sdk-v'+lock['version']+'.zip'
+    try:
+        with urllib.request.build_opener(PublicReleaseRedirect()).open(url,timeout=30) as response:
+            require(response.status==200,'SDK release response refused')
+            raw=response.read(lock['archive_size']+1)
+    except (OSError,urllib.error.URLError):
+        raise ValueError('public SDK acquisition failed') from None
+    return sdk.verify_bytes(raw,lock)[sdk.JARS[0]]
+
+
+def verify_dex(path,lock=None):
+    lock=load_lock() if lock is None else lock
+    require(path.is_file() and not path.is_symlink() and path.stat().st_size==lock['dex_size']
+            and digest(path.read_bytes())==lock['receipt']['files']['classes.dex'],'external Merlin qualified DEX mismatch')
+
+
+def build(home,android,d8,root=ROOT):
+    """Reproduce the already qualified external DEX; no host source fallback."""
+    lock=load_lock(root)
+    files=read_sources(ReadApi(),lock)
+    reviewed=validate_inputs(files,lock,root)
+    jar=home/'external-sdk.jar';jar.write_bytes(sdk_bytes(reviewed))
+    external_root=home/'external-source';src=external_root/SRC;src.mkdir(parents=True);classes=home/'external-classes';classes.mkdir();out=home/'external-dex';out.mkdir()
+    sources=[]
+    for name,raw in sorted(files.items()):
+        if name.startswith(SRC):
+            p=src/Path(name).name;p.write_bytes(raw);sources.append(p)
+    require(set(modules.direct_sources('merlin',external_root))=={p.name for p in sources},'external Java boundary mismatch')
+    def run(*args):
+        subprocess.run([str(x) for x in args],check=True,timeout=180)
+    run('javac','--release','17','-encoding','UTF-8','-proc:none','-sourcepath','','-classpath',
+        os.pathsep.join(map(str,(android,jar))),'-d',classes,*sources)
+    payload=home/'external-payload.jar';run('jar','--create','--file',payload,'-C',classes,'.')
+    run(d8,'--release','--min-api','29','--lib',android,'--classpath',jar,'--output',out,payload)
+    require({p.name for p in out.iterdir()}=={'classes.dex'},'external module DEX inventory')
+    path=out/'classes.dex';verify_dex(path,lock)
+    require(load_lock(root)==lock,'external source lock changed')
+    print('SEP03_EXTERNAL_MERLIN_DEX_VERIFIED sha256='+lock['receipt']['files']['classes.dex'],flush=True)
+    return path

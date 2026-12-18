@@ -128,7 +128,12 @@ class PackInterop(unittest.TestCase):
             (signed/'receipt.json').write_bytes(canonical({'schema':'hooklab.mod02.hosted.v1',**ident,'status':'SIGNED_TEST_PACKS_VERIFIED_NOT_ACTIVATED','files':{f.name:sha(f) for f in signed.iterdir()}}))
             (personal/'receipt.json').write_bytes(canonical({'schema':'hooklab.mod02.personal-inputs.v1',**ident,'status':'UNSIGNED_NOT_INSTALLABLE','files':{f.relative_to(personal).as_posix():sha(f) for f in personal.rglob('*') if f.is_file()}}))
             evidence=p/'art-fixture.json';evidence.write_bytes(canonical({'schema':'hooklab.mod02.art.v1',**ident,'status':'ART_LOAD_PASS_NOT_VECTOR_ACCEPTANCE','test':TEST,'pack_receipt_sha256':sha(signed/'receipt.json')}))
-            verify_artifacts(signed,personal,evidence,ident,cli)
+            with self.assertRaisesRegex(ValueError,'external Merlin qualified DEX mismatch'):
+                verify_artifacts(signed,personal,evidence,ident,cli)
+            from unittest import mock
+            with mock.patch('merlin_external.verify_dex') as mocked_external_dex:
+                verify_artifacts(signed,personal,evidence,ident,cli)
+                mocked_external_dex.assert_called_once_with(personal/'merlin/classes.dex')
             with self.assertRaises(ValueError):verify_artifacts(signed,personal,evidence,{**ident,'run_attempt':3},cli)
             dexfile=personal/'chatgpt/classes.dex';dexfile.write_bytes(dexfile.read_bytes()+b'!')
             # Even a recomputed unsigned receipt cannot authorize different DEX bytes.

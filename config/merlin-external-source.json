@@ -1,0 +1,45 @@
+{
+  "artifact_id": 17250102528,
+  "artifact_sha256": "82f3262fdff3d8ae190325ee1b8d967df8b18aa73a7c8218ae2369998a2b5017",
+  "commit": "7cf5b3bbca53fc2b0432aedc5207d1ca41bafd15",
+  "dex_size": 11128,
+  "files": {
+    "modules/merlin/evidence/merlin-4030276.json": "cff0f6242eeecb67783c107b56062aa7ff3fa0736608cbb395ea770bb5c03312",
+    "modules/merlin/evidence/mfk01a-observation-policy.json": "4634b99eae87d687454e90ecf46d78f3337104d16a193c27871ceea5bfd2e49e",
+    "modules/merlin/manifest.json": "b6a4f22cdfbdeb9e438a11236469f5d94aa22f48f8d02fd14c6ecdbfb850831d",
+    "modules/merlin/src/DetectionTracker.java": "d9d1857cac99bee4a7f13d5dd5f3d80feb871f3d530a28000584b4983f71ff65",
+    "modules/merlin/src/Entrypoint.java": "c63ec0c0de7a9a74629f6b2ff703dae33b88204c3497386273257f2b20641fb8",
+    "modules/merlin/src/MerlinDetectionNotice.java": "a5baaf3074b6d172efa1e5390b3ed59a9ee316aa274dead6296674c50e9c1811",
+    "sdk-lock.json": "49ce0d7df8d506ae3718a694696a73e5200e6479683a32bdc88413e2585d4408"
+  },
+  "historical_mirror": {
+    "modules/merlin/evidence/merlin-4030276.json": "cff0f6242eeecb67783c107b56062aa7ff3fa0736608cbb395ea770bb5c03312",
+    "modules/merlin/evidence/mfk01a-observation-policy.json": "4634b99eae87d687454e90ecf46d78f3337104d16a193c27871ceea5bfd2e49e",
+    "modules/merlin/src/DetectionTracker.java": "d9d1857cac99bee4a7f13d5dd5f3d80feb871f3d530a28000584b4983f71ff65",
+    "modules/merlin/src/Entrypoint.java": "c63ec0c0de7a9a74629f6b2ff703dae33b88204c3497386273257f2b20641fb8",
+    "modules/merlin/src/MerlinDetectionNotice.java": "a5baaf3074b6d172efa1e5390b3ed59a9ee316aa274dead6296674c50e9c1811"
+  },
+  "receipt": {
+    "api": 102,
+    "files": {
+      "classes.dex": "cc144c6be28ac653e866b445b329cd63879968127159c4cc3764e56a693eb4e8",
+      "manifest.json": "15672e0443a3d9abd89f6a7801ffc9b8fab762ede13f151606c6839fbe3613a1"
+    },
+    "host_commit": "329bb5f24d812206951920c1610e211b8ca0a4d7",
+    "host_tree": "6891d56f77ce6a7e87fa09d13b15dc707343ee99",
+    "schema": "hooklab.modules.unsigned-build.v2",
+    "sdk_archive_sha256": "642aac3f046ba3b12a472b86e4793f6c7f0f197123212685ae3b562d99521fce",
+    "sdk_distribution_version": "1.0.0",
+    "sdk_lock_sha256": "49ce0d7df8d506ae3718a694696a73e5200e6479683a32bdc88413e2585d4408",
+    "sdk_version": 1,
+    "source_sha": "7cf5b3bbca53fc2b0432aedc5207d1ca41bafd15",
+    "source_tree": "a23d18a73c736a78bee2613a80d9e906e3ae827c",
+    "status": "UNSIGNED_NOT_INSTALLABLE"
+  },
+  "repository": "Mikeyphw/MikeysHookLabModules",
+  "repository_id": 1489065096,
+  "run_attempt": 1,
+  "run_id": 50350083977,
+  "schema": "hooklab.merlin.external-source.v1",
+  "tree": "a23d18a73c736a78bee2613a80d9e906e3ae827c"
+}

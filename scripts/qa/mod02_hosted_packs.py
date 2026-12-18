@@ -13,6 +13,7 @@ from pathlib import Path
 
 from module_sources import ROOT, ROSTER, manifest, project, settings_schema, ui_modules
 from qualification import canonical, git, require, strict_json
+import merlin_external
 
 TEST='com.mikeyphw.hooklab.qa.Mod02PackArtTest#verifiedMigratedDex'
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -56,6 +57,8 @@ def verify_artifacts(out,personal,evidence,ident,cli):
             if module in ui_modules():
                 for member,filename in (('ui/classes.dex','ui.dex'),('ui/resources.json','ui-resources.json')):
                     require(hashlib.sha256(z.read(member)).hexdigest()==receipt['files'][module+'/'+filename],'personal UI input differs from tested pack')
+    merlin_external.verify_mirror(merlin_external.load_lock())
+    merlin_external.verify_dex(paths['merlin/classes.dex'])
     require(evidence.is_file() and not evidence.is_symlink(),'ART receipt missing')
     require(strict_json(evidence.read_bytes())=={'schema':'hooklab.mod02.art.v1',**ident,'status':'ART_LOAD_PASS_NOT_VECTOR_ACCEPTANCE','test':TEST,'pack_receipt_sha256':sha(out/'receipt.json')},'ART receipt mismatch')
     return signed
@@ -76,13 +79,17 @@ def build(out,personal,ui_fixture):
         run('openssl','pkey','-in',key,'-pubout','-outform','DER','-out',public)
         for module in sorted(ROSTER):
             home=work/module;home.mkdir();src=home/'src';src.mkdir();compiled=home/'classes';compiled.mkdir();dexdir=home/'dex';dexdir.mkdir()
-            for name,content in project(module).items():(src/name).write_text(content)
             mf=home/'manifest.json';mf.write_bytes(canonical(manifest(module)))
             provenance=home/'provenance.json';provenance.write_bytes(canonical({'schema':'hooklab.pack.provenance.v1',**ident,'settings_schema':settings_schema(module),'channel':'test'}))
-            run('javac','--release','17','-encoding','UTF-8','-classpath',f'{android}:{sdkjar}','-d',compiled,*sorted(src.glob('*.java')))
-            jar=home/'payload.jar';run('jar','--create','--file',jar,'-C',compiled,'.')
-            run(d8,'--release','--min-api','29','--lib',android,'--classpath',sdkjar,'--output',dexdir,jar)
-            require({x.name for x in dexdir.iterdir()}=={'classes.dex'},'single DEX expected')
+            if module=='merlin':
+                external=merlin_external.build(home,android,d8)
+                (dexdir/'classes.dex').write_bytes(external.read_bytes())
+            else:
+                for name,content in project(module).items():(src/name).write_text(content)
+                run('javac','--release','17','-encoding','UTF-8','-classpath',f'{android}:{sdkjar}','-d',compiled,*sorted(src.glob('*.java')))
+                jar=home/'payload.jar';run('jar','--create','--file',jar,'-C',compiled,'.')
+                run(d8,'--release','--min-api','29','--lib',android,'--classpath',sdkjar,'--output',dexdir,jar)
+                require({x.name for x in dexdir.iterdir()}=={'classes.dex'},'single DEX expected')
             print(f'MOD02_HOSTED_DEX_READY module={module} sha256={sha(dexdir/"classes.dex")} bytes={(dexdir/"classes.dex").stat().st_size}',flush=True)
             ui_args=[]
             personal_module=personal/module;personal_module.mkdir()
@@ -102,7 +109,7 @@ def build(out,personal,ui_fixture):
             (personal_module/'provenance.json').write_bytes(canonical({'schema':'hooklab.pack.provenance.v1',**ident,'settings_schema':settings_schema(module),'channel':'personal'}))
             repeat=home/'repeat.hookpack';run(cli,'module','pack',mf,provenance,dexdir/'classes.dex',private,repeat,*ui_args);require(sha(pack)==sha(repeat),'nonrepeatable pack')
             run(cli,'module','verify',pack,public);run('java','-cp',f'{classes}:{ROOT/"runtime/src/main/resources"}','Mod02PackChecks',pack,public)
-            if module == 'chatgpt':
+            if module in ('chatgpt','merlin'):
                 # Isolated emulator only. Never upload this personal fixture or its key.
                 (ui_fixture/'publisher.der').write_bytes(public.read_bytes())
                 run(cli,'module','pack',mf,personal_module/'provenance.json',dexdir/'classes.dex',private,ui_fixture/(module+'.hookpack'),*ui_args)
