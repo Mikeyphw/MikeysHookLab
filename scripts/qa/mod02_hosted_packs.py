@@ -59,6 +59,8 @@ def verify_artifacts(out,personal,evidence,ident,cli):
                     require(hashlib.sha256(z.read(member)).hexdigest()==receipt['files'][module+'/'+filename],'personal UI input differs from tested pack')
     merlin_external.verify_mirror(merlin_external.load_lock())
     merlin_external.verify_dex(paths['merlin/classes.dex'])
+    merlin_external.verify_mirror(merlin_external.load_lock(module='obtainx'),module='obtainx')
+    merlin_external.verify_dex(paths['obtainx/classes.dex'],module='obtainx')
     require(evidence.is_file() and not evidence.is_symlink(),'ART receipt missing')
     require(strict_json(evidence.read_bytes())=={'schema':'hooklab.mod02.art.v1',**ident,'status':'ART_LOAD_PASS_NOT_VECTOR_ACCEPTANCE','test':TEST,'pack_receipt_sha256':sha(out/'receipt.json')},'ART receipt mismatch')
     return signed
@@ -81,8 +83,8 @@ def build(out,personal,ui_fixture):
             home=work/module;home.mkdir();src=home/'src';src.mkdir();compiled=home/'classes';compiled.mkdir();dexdir=home/'dex';dexdir.mkdir()
             mf=home/'manifest.json';mf.write_bytes(canonical(manifest(module)))
             provenance=home/'provenance.json';provenance.write_bytes(canonical({'schema':'hooklab.pack.provenance.v1',**ident,'settings_schema':settings_schema(module),'channel':'test'}))
-            if module=='merlin':
-                external=merlin_external.build(home,android,d8)
+            if module in merlin_external.EXTERNAL_MODULES:
+                external=merlin_external.build(home,android,d8,module=module)
                 (dexdir/'classes.dex').write_bytes(external.read_bytes())
             else:
                 for name,content in project(module).items():(src/name).write_text(content)
@@ -109,7 +111,7 @@ def build(out,personal,ui_fixture):
             (personal_module/'provenance.json').write_bytes(canonical({'schema':'hooklab.pack.provenance.v1',**ident,'settings_schema':settings_schema(module),'channel':'personal'}))
             repeat=home/'repeat.hookpack';run(cli,'module','pack',mf,provenance,dexdir/'classes.dex',private,repeat,*ui_args);require(sha(pack)==sha(repeat),'nonrepeatable pack')
             run(cli,'module','verify',pack,public);run('java','-cp',f'{classes}:{ROOT/"runtime/src/main/resources"}','Mod02PackChecks',pack,public)
-            if module in ('chatgpt','merlin'):
+            if module in ('chatgpt','merlin','obtainx'):
                 # Isolated emulator only. Never upload this personal fixture or its key.
                 (ui_fixture/'publisher.der').write_bytes(public.read_bytes())
                 run(cli,'module','pack',mf,personal_module/'provenance.json',dexdir/'classes.dex',private,ui_fixture/(module+'.hookpack'),*ui_args)

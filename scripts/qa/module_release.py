@@ -53,10 +53,10 @@ def input_digests(root=ROOT):
         common[name]=digest((root/name).read_bytes())
     result={}
     for m in sorted(roster(root)):
-        own={} if m=='merlin' else {k:digest(v.encode()) for k,v in project(m,root).items()}
-        if m=='merlin':
-            merlin_external.verify_mirror(merlin_external.load_lock(root),root)
-            for name in (merlin_external.LOCK,'scripts/qa/merlin_external.py','scripts/qa/sdk_distribution.py'):
+        own={} if m in merlin_external.EXTERNAL_MODULES else {k:digest(v.encode()) for k,v in project(m,root).items()}
+        if m in merlin_external.EXTERNAL_MODULES:
+            merlin_external.verify_mirror(merlin_external.load_lock(root,m),root,m)
+            for name in (merlin_external.module_paths(m)[0],'scripts/qa/merlin_external.py','scripts/qa/sdk_distribution.py'):
                 own[name]=digest((root/name).read_bytes())
         if m in ui_modules(root):
             for p in sorted((root/'modules'/m/'ui').glob('*')):

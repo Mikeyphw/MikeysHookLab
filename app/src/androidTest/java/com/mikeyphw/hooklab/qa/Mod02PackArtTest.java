@@ -57,6 +57,32 @@ public final class Mod02PackArtTest {
                 catch(IllegalArgumentException expected){/* fail closed */}
                 assertEquals(installed,isolated.state().reviewDigest());
             }
+            if("obtainx".equals(module)){
+                // Real signed DEX, isolated production store and exact reviewed per-hook cutover.
+                PackStore isolated=new PackStore(java.nio.file.Files.createTempDirectory(dir.toPath(),"sep04-obtainx-"));
+                isolated.trust(pub,pack.signer,"test");
+                String neo="neostore.obtainx.manual",droid="droidify.obtainx.manual";
+                assertEquals("builtin",isolated.state().modes().get(neo));
+                assertEquals("builtin",isolated.state().modes().get(droid));
+                HookPack.Verified candidate=isolated.inspect(new java.io.ByteArrayInputStream(archive));
+                isolated.install(new java.io.ByteArrayInputStream(archive),candidate.archiveSha256);
+                assertEquals("builtin",isolated.state().modes().get(neo));
+                assertEquals("builtin",isolated.state().modes().get(droid));
+                String reviewed=isolated.state().reviewDigest();
+                try{isolated.selectReviewed(neo,false,reviewed);fail("scope-less cutover accepted");}
+                catch(IllegalArgumentException expected){/* fail closed */}
+                assertEquals(reviewed,isolated.state().reviewDigest());
+                isolated.selectReviewed(neo,true,reviewed);
+                assertEquals(candidate.archiveSha256,isolated.state().snapshot().choice(neo));
+                assertEquals("builtin",isolated.state().snapshot().choice(droid));
+                try{isolated.selectReviewed(droid,true,reviewed);fail("stale review accepted");}
+                catch(IllegalArgumentException expected){/* fail closed */}
+                isolated.selectReviewed(droid,true,isolated.state().reviewDigest());
+                assertEquals(candidate.archiveSha256,isolated.state().snapshot().choice(droid));
+                isolated.removeReviewed(module,isolated.state().reviewDigest());
+                assertEquals("disabled",isolated.state().snapshot().choice(neo));
+                assertEquals("disabled",isolated.state().snapshot().choice(droid));
+            }
             archive[archive.length/2]^=1;
             try{HookPack.verify(archive,pub);fail("tampered archive accepted");}catch(IllegalArgumentException|java.security.GeneralSecurityException expected){/* fail closed */}
         }
