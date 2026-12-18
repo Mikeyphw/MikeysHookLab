@@ -21,6 +21,8 @@ import java.util.TreeMap;
 /** Signed stable repository metadata only. No network, credential or executable loader. */
 public final class DistributionIndex {
     public static final String OFFICIAL="Mikeyphw/MikeysHookLab";
+    public static final String MODULES="Mikeyphw/MikeysHookLabModules";
+    public static String qualificationRepository(String repository){return MODULES.equals(repository)?OFFICIAL:repository;}
     public static final String SCHEMA="hooklab.distribution.index.v1", ENVELOPE="hooklab.distribution.envelope.v1";
     public static final long MAX_AGE_SECONDS=31L*86400;
     public static final int MAX_BYTES=65536, MAX_RECEIPT=65536;
@@ -74,7 +76,7 @@ public final class DistributionIndex {
             require(manifest.equals(parse(pack.manifest()))&&provenance.equals(parse(pack.provenance())));return pack;
         }
         public void verifyQualification(byte[] bytes,String repository)throws GeneralSecurityException {
-            require(bytes!=null&&bytes.length==qualificationSize&&qualificationSha256.equals(HookPack.digest(bytes)));qualification(bytes,repository,source,tree,run,attempt);
+            require(bytes!=null&&bytes.length==qualificationSize&&qualificationSha256.equals(HookPack.digest(bytes)));require(!MODULES.equals(repository)||workflowId==425729236);qualification(bytes,qualificationRepository(repository),source,tree,run,attempt);
         }
     }
     /** Validate the exact independently qualified source and gate roster, not a self-asserted status alone. */
@@ -93,14 +95,14 @@ public final class DistributionIndex {
         byte[] payload=decode(text(e,"payload"),48000),sig=decode(text(e,"signature"),384);require(sig.length==384);Signature verifier=Signature.getInstance("SHA256withRSA");verifier.initVerify(KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(key)));verifier.update(DOMAIN);verifier.update(payload);require(verifier.verify(sig));
         Map<?,?> m=object(parse(payload),"schema","repository","revision","issued_at","expires_at","modules","revoked");require(SCHEMA.equals(text(m,"schema"))&&repo.equals(text(m,"repository")));long revision=positive(m,"revision",Long.MAX_VALUE),issued=positive(m,"issued_at",Long.MAX_VALUE),expires=positive(m,"expires_at",Long.MAX_VALUE);require(expires>issued&&expires-issued<=MAX_AGE_SECONDS);
         Set<String> revoked=new HashSet<>();for(Object item:list(m,"revoked",128)){require(item instanceof String&&((String)item).matches("[0-9a-f]{64}")&&revoked.add((String)item));}
-        Set<String> identities=new HashSet<>(),tags=new HashSet<>(),digests=new HashSet<>();Set<Long> assetIds=new HashSet<>();List<Entry> entries=new ArrayList<>();for(Object row:list(m,"modules",24)){Entry v=new Entry(row);require(identities.add(v.module+":"+v.version)&&tags.add(v.tag)&&digests.add(v.sha256)&&assetIds.add(v.assetId)&&assetIds.add(v.qualificationAssetId));entries.add(v);}
+        Set<String> identities=new HashSet<>(),tags=new HashSet<>(),digests=new HashSet<>();Set<Long> assetIds=new HashSet<>();List<Entry> entries=new ArrayList<>();for(Object row:list(m,"modules",24)){Entry v=new Entry(row);require(!MODULES.equals(repo)||v.workflowId==425729236);require(identities.add(v.module+":"+v.version)&&tags.add(v.tag)&&digests.add(v.sha256)&&assetIds.add(v.assetId)&&assetIds.add(v.qualificationAssetId));entries.add(v);}
         return new DistributionIndex(repo,signer,HookPack.digest(payload),revision,issued,expires,entries,revoked,encoded);
     }
     public boolean fresh(long now){return now>=issuedAt&&now<expiresAt;}
-    public void successor(DistributionIndex old){if(old==null)return;require(repository.equals(old.repository)&&signer.equals(old.signer)&&revision>=old.revision&&(revision!=old.revision||digest.equals(old.digest))&&revoked.containsAll(old.revoked));
+    public void successor(DistributionIndex old){if(old==null)return;boolean relocation=MODULES.equals(repository)&&OFFICIAL.equals(old.repository);require((repository.equals(old.repository)||relocation)&&signer.equals(old.signer)&&revision>=old.revision&&(!relocation||revision>old.revision)&&(revision!=old.revision||digest.equals(old.digest))&&revoked.containsAll(old.revoked));
         Map<String,Entry> prior=new TreeMap<>(), high=new TreeMap<>(), next=new TreeMap<>();
         for(Entry e:old.entries){prior.put(e.module+":"+e.version,e);if(!high.containsKey(e.module)||PackPolicy.compareVersions(e.version,high.get(e.module).version)>0)high.put(e.module,e);}
-        for(Entry e:entries){Entry p=prior.get(e.module+":"+e.version);if(p!=null)require(p.sha256.equals(e.sha256)&&p.tag.equals(e.tag)&&p.assetId==e.assetId&&p.qualificationSha256.equals(e.qualificationSha256)&&p.qualificationAssetId==e.qualificationAssetId&&p.inputSha256.equals(e.inputSha256)&&p.manifest.equals(e.manifest)&&p.provenance.equals(e.provenance));else if(high.containsKey(e.module))require(PackPolicy.compareVersions(e.version,high.get(e.module).version)>0);
+        for(Entry e:entries){Entry p=prior.get(e.module+":"+e.version);if(p!=null)require(p.sha256.equals(e.sha256)&&p.tag.equals(e.tag)&&(relocation||p.assetId==e.assetId)&&p.qualificationSha256.equals(e.qualificationSha256)&&(relocation||p.qualificationAssetId==e.qualificationAssetId)&&p.size==e.size&&p.qualificationSize==e.qualificationSize&&p.workflowId==e.workflowId&&p.changelog.equals(e.changelog)&&p.inputSha256.equals(e.inputSha256)&&p.manifest.equals(e.manifest)&&p.provenance.equals(e.provenance));else if(high.containsKey(e.module))require(PackPolicy.compareVersions(e.version,high.get(e.module).version)>0);
             if(!next.containsKey(e.module)||PackPolicy.compareVersions(e.version,next.get(e.module).version)>0)next.put(e.module,e);}
         for(Entry e:high.values()){
             if("wordmaster".equals(e.module)&&!next.containsKey(e.module)){

@@ -97,8 +97,9 @@ public final class GithubRepository implements AutoCloseable {
         }require(complete,"RELEASE_PAGINATION_LIMIT");require(asset>0,"NO_STABLE_INDEX");return new Discovered(asset,newest);
     }
     public static final class Cached {
-        public final DistributionIndex index;public final long asset;public final String etag;public final boolean online;
-        Cached(DistributionIndex i,long a,String t,boolean online){index=i;asset=a;etag=t;this.online=online;}
+        public final DistributionIndex index;public final long asset;public final String etag;public final boolean online;private final Cache cache;
+        Cached(DistributionIndex i,long a,String t,boolean online){this(i,a,t,online,null);}
+        Cached(DistributionIndex i,long a,String t,boolean online,Cache cache){index=i;asset=a;etag=t;this.online=online;this.cache=cache;}
     }
     /** One atomic file per repository and pinned publisher, with reverified signed bytes on every read. */
     public static final class Cache {
@@ -110,17 +111,26 @@ public final class GithubRepository implements AutoCloseable {
             if(Files.exists(root,LinkOption.NOFOLLOW_LINKS))require(Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS),"CACHE_REFUSED");Path p=file(repo,key);if(!Files.exists(p,LinkOption.NOFOLLOW_LINKS))return null;require(Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)&&Files.size(p)<=DistributionIndex.MAX_BYTES+512,"CACHE_REFUSED");byte[] all=Files.readAllBytes(p);int a=-1,b=-1;for(int i=0;i<all.length&&b<0;i++)if(all[i]=='\n'){if(a<0)a=i;else b=i;}
             require(a>0&&a<22&&b>a&&b-a<256,"CACHE_REFUSED");long asset=Long.parseLong(new String(all,0,a,java.nio.charset.StandardCharsets.US_ASCII));String t=new String(all,a+1,b-a-1,java.nio.charset.StandardCharsets.US_ASCII);require(asset>0&&(t.isEmpty()||etag(t)!=null),"CACHE_REFUSED");return new Cached(DistributionIndex.verify(Arrays.copyOfRange(all,b+1,all.length),key,repo),asset,etag(t),false);
         }}
+        public void continuity(DistributionIndex value,byte[] key)throws IOException,GeneralSecurityException {synchronized(LOCK){
+            Cached old=read(value.repository,key);value.successor(old==null?null:old.index);
+            if(DistributionIndex.MODULES.equals(value.repository)){
+                Cached legacy=read(DistributionIndex.OFFICIAL,key);if(legacy!=null)value.successor(legacy.index);
+            }else if(DistributionIndex.OFFICIAL.equals(value.repository)){
+                require(read(DistributionIndex.MODULES,key)==null,"DISTRIBUTION_MOVED");
+            }
+        }}
         public void write(Cached value,byte[] key)throws IOException,GeneralSecurityException {synchronized(LOCK){
-            Files.createDirectories(root);require(Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS),"CACHE_REFUSED");Cached old=read(value.index.repository,key);value.index.successor(old==null?null:old.index);Path p=file(value.index.repository,key);if(old==null)try(java.util.stream.Stream<Path> files=Files.list(root)){require(files.count()<8,"CACHE_IDENTITY_LIMIT");}Path tmp=Files.createTempFile(root,".index-",".tmp");
+            Files.createDirectories(root);require(Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS),"CACHE_REFUSED");Cached old=read(value.index.repository,key);continuity(value.index,key);Path p=file(value.index.repository,key);if(old==null)try(java.util.stream.Stream<Path> files=Files.list(root)){require(files.count()<8,"CACHE_IDENTITY_LIMIT");}Path tmp=Files.createTempFile(root,".index-",".tmp");
             try{byte[] head=(value.asset+"\n"+(value.etag==null?"":value.etag)+"\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII);try(java.io.OutputStream out=Files.newOutputStream(tmp)){out.write(head);out.write(value.index.encoded());}try(FileChannel f=FileChannel.open(tmp,StandardOpenOption.WRITE)){f.force(true);}Files.move(tmp,p,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);try(FileChannel f=FileChannel.open(root,StandardOpenOption.READ)){f.force(true);}}finally{Files.deleteIfExists(tmp);}
         }}
     }
     public Cached refresh(Cache cache,byte[] key,long now)throws IOException,GeneralSecurityException {
         Cached old=cache.read(repository,key);Discovered found=indexAsset();long id=found.asset;Reply r=get("/releases/assets/"+id,true,old!=null&&old.asset==id?old.etag:null,DistributionIndex.MAX_BYTES);
-        DistributionIndex index=r.code==304?old.index:DistributionIndex.verify(r.bytes,key,repository);require(index.revision==found.revision&&index.fresh(now),"INDEX_STALE_OR_WRONG_REVISION");index.successor(old==null?null:old.index);Cached value=new Cached(index,id,r.code==304?old.etag:etag(r.etag),true);cache.write(value,key);return value;
+        DistributionIndex index=r.code==304?old.index:DistributionIndex.verify(r.bytes,key,repository);require(index.revision==found.revision&&index.fresh(now),"INDEX_STALE_OR_WRONG_REVISION");index.successor(old==null?null:old.index);Cached value=new Cached(index,id,r.code==304?old.etag:etag(r.etag),true,cache);cache.write(value,key);return value;
     }
     public byte[] stable(Cached cached,DistributionIndex.Entry e,byte[] key,long now)throws IOException,GeneralSecurityException {
         require(cached.online&&cached.index.repository.equals(repository)&&cached.index.fresh(now)&&cached.index.entries.contains(e)&&!cached.index.revoked.contains(e.sha256),"UPDATE_REVIEW_STALE");
+        require(cached.cache!=null,"UPDATE_REVIEW_STALE");cached.cache.continuity(cached.index,key);
         byte[] qualification=get("/releases/assets/"+e.qualificationAssetId,true,null,(int)e.qualificationSize).bytes;e.verifyQualification(qualification,repository);
         byte[] bytes=get("/releases/assets/"+e.assetId,true,null,(int)e.size).bytes;e.verifyPack(bytes,key);return bytes;
     }
