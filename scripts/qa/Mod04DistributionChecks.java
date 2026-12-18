@@ -55,11 +55,39 @@ public final class Mod04DistributionChecks {
         for(String name:java.util.List.of("missing","unmarked","wide","unknown","null","duplicate"))
             refused(()->DistributionIndex.qualification(bytes(root.resolve(name+".json")),repo,source,tree,123,1));
     }
+    private static void relocationCache(String[] args)throws Exception{
+        byte[] key=bytes(Path.of(args[2]));Path inputs=Path.of(args[7]);
+        DistributionIndex old=verify(Path.of(args[1]),key,args[3],inputs),next=verify(Path.of(args[4]),key,args[5],inputs);
+        GithubRepository.Cache cache=new GithubRepository.Cache(Path.of(args[6]));
+        GithubRepository.Transport transport=(uri,accept,credential,etag,max)->{
+            DistributionIndex index=uri.getPath().contains("/"+DistributionIndex.MODULES+"/")?next:old;
+            check(credential==null);
+            if(uri.getPath().endsWith("/releases")){
+                byte[] listing=("[{\"tag_name\":\"hooklab-index-r"+index.revision+"\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"hooklab-index.json\",\"size\":"+index.encoded().length+",\"id\":999}]}]").getBytes(StandardCharsets.UTF_8);
+                return new GithubRepository.Reply(200,listing,null,null);
+            }
+            if(uri.getPath().endsWith("/999"))return new GithubRepository.Reply(200,index.encoded(),null,null);
+            for(DistributionIndex.Entry e:index.entries){
+                if(uri.getPath().endsWith("/"+e.assetId))return new GithubRepository.Reply(200,Files.readAllBytes(inputs.resolve(e.sha256+".hookpack")),null,null);
+                if(uri.getPath().endsWith("/"+e.qualificationAssetId))return new GithubRepository.Reply(200,Files.readAllBytes(inputs.resolve(e.qualificationSha256+".json")),null,null);
+            }
+            throw new AssertionError("unexpected relocation route");
+        };
+        try(GithubRepository legacy=new GithubRepository(args[3],null,transport);GithubRepository moved=new GithubRepository(args[5],null,transport)){
+            GithubRepository.Cached before=legacy.refresh(cache,key,old.issuedAt);
+            GithubRepository.Cached after=moved.refresh(cache,key,next.issuedAt);
+            check(moved.stable(after,after.index.entries.get(0),key,next.issuedAt).length>0);
+            refused(()->legacy.refresh(cache,key,old.issuedAt));
+            refused(()->legacy.stable(before,before.index.entries.get(0),key,old.issuedAt));
+        }
+    }
     public static void main(String[] args)throws Exception{
+        if("relocation-cache".equals(args[0])){relocationCache(args);return;}
+        if("transition".equals(args[0])){byte[] key=bytes(Path.of(args[2]));DistributionIndex next=DistributionIndex.verify(bytes(Path.of(args[1])),key,args[3]);next.successor(DistributionIndex.verify(bytes(Path.of(args[4])),key,args[5]));return;}
         if("profiles".equals(args[0])){qualificationProfiles(Path.of(args[1]),args[2]);return;}
         if("testing".equals(args[0])){testing(Path.of(args[1]),bytes(Path.of(args[2])),args[3]);return;}
         byte[] key=bytes(Path.of(args[2]));Path inputs=Path.of(args[4]);DistributionIndex first=verify(Path.of(args[1]),key,args[3],inputs);
-        if("verify".equals(args[0])){if(args.length>5)first.successor(DistributionIndex.verify(bytes(Path.of(args[5])),key,args[3]));System.out.println("MOD04_EXACT_DISTRIBUTION_VERIFIED_NOT_RELEASED");return;}
+        if("verify".equals(args[0])){if(args.length>5)first.successor(DistributionIndex.verify(bytes(Path.of(args[5])),key,args.length>6?args[6]:args[3]));System.out.println("MOD04_EXACT_DISTRIBUTION_VERIFIED_NOT_RELEASED");return;}
         check("fixture".equals(args[0]));DistributionIndex next=verify(Path.of(args[5]),key,args[3],inputs);next.successor(first);refused(()->first.successor(next));
         check(first.fresh(first.issuedAt));check(!first.fresh(first.expiresAt));check(!first.fresh(first.issuedAt-1));
         for(int n=6;n<9;n++){DistributionIndex bad=verify(Path.of(args[n]),key,args[3],inputs);refused(()->bad.successor(next));}

@@ -46,7 +46,8 @@ def instrument(method,rotation=None):
  print('UXM_NATIVE_INSTRUMENTATION_PASS',method,flush=True)
 def write(path,obj):path.write_bytes(canonical(obj)+b'\n')
 def pull(name,path):
- path.write_bytes(n.raw('exec-out','run-as',n.PKG,'cat',BASE+name));require(0<path.stat().st_size<=16*1024*1024,'invalid native evidence size')
+ from uxm_transport import read_evidence
+ path.write_bytes(read_evidence(BASE+name))
 def stage_spec(spec):
  raw=canonical(spec);subprocess.run(['adb','-s',n.SERIAL,'shell','-T','run-as',n.PKG,'sh','-c',"'mkdir -p files/uxm-native && rm -f files/uxm-native/case-result.json files/uxm-native/case.png && cat > files/uxm-native/case.json'"],input=raw,check=True,timeout=30);require(n.raw('exec-out','run-as',n.PKG,'cat',BASE+'case.json')==raw,'native case staging changed')
 def capture(out):

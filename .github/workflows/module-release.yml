@@ -41,7 +41,7 @@ jobs:
     if: ${{ needs.verify.result == 'success' && github.ref == 'refs/heads/main' && github.repository == 'Mikeyphw/MikeysHookLab' }}
     environment: hooklab-module-signing
     permissions:
-      contents: write
+      contents: read
       actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -63,6 +63,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           QUALIFIED_RUN: ${{ inputs.qualified_run }}
           HOOKLAB_MODULE_SIGNING_APPROVED: 'true'
+          HOOKLAB_MODULES_RELEASE_TOKEN: ${{ secrets.HOOKLAB_MODULES_RELEASE_TOKEN }}
           HOOKLAB_MODULE_SIGNING_KEY_B64: ${{ secrets.HOOKLAB_MODULE_SIGNING_KEY_B64 }}
           HOOKLAB_MODULE_SIGNER_SHA256: ${{ secrets.HOOKLAB_MODULE_SIGNER_SHA256 }}
           GOTOOLCHAIN: local

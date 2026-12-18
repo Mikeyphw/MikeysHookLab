@@ -46,7 +46,8 @@ class SdkDistributionTests(unittest.TestCase):
         call('git','-C',cls.host,'commit','-qm','SDK source fixture')
         cls.commit=call('git','-C',cls.host,'rev-parse','HEAD').decode().strip()
         cls.tree=call('git','-C',cls.host,'rev-parse','HEAD^{tree}').decode().strip()
-        cls.archive=cls.work/'hooklab-sdk-v1.0.0.zip'
+        cls.version=sdk.strict((cls.host/sdk.VERSION_FILE).read_bytes())['version']
+        cls.archive=cls.work/('hooklab-sdk-v'+cls.version+'.zip')
         cls.lock_path=cls.work/'sdk-lock.json'
         cls.lock=sdk.build(cls.host,cls.archive,cls.lock_path)
         cls.raw=cls.archive.read_bytes()
@@ -59,6 +60,9 @@ class SdkDistributionTests(unittest.TestCase):
         self.assertEqual(set(self.members),sdk.MEMBERS)
         self.assertEqual(manifest['java_release'],17)
         self.assertEqual(manifest['sdk_version'],1)
+        self.assertEqual(manifest['api'],102)
+        self.assertEqual(manifest['version'],self.version)
+        self.assertEqual(self.archive.name,'hooklab-sdk-v'+manifest['version']+'.zip')
         self.assertNotEqual(self.members[sdk.JARS[0]],self.members[sdk.JARS[1]])
         self.assertTrue(all(p.startswith('com/mikeyphw/hooklab/sdk/') for p in sdk.jar_classes(self.members[sdk.JARS[0]],'com/mikeyphw/hooklab/sdk/')))
 
@@ -160,7 +164,7 @@ class SdkDistributionTests(unittest.TestCase):
         for change in ('unowned-tag','bad-body','bad-asset'):
             with self.subTest(change=change):
                 api=FakeApi(self.commit,self.tree)
-                if change=='unowned-tag':api.tags['hooklab-sdk-v1.0.0']=self.commit
+                if change=='unowned-tag':api.tags['hooklab-sdk-v'+self.version]=self.commit
                 else:
                     publisher.publish(api,self.archive,self.lock_path,100)
                     if change=='bad-body':api.rows[0]['body']='unowned release'
@@ -326,7 +330,8 @@ class ReleaseEvidenceTests(unittest.TestCase):
 class ReleaseTagTests(unittest.TestCase):
     def test_only_missing_tag_is_absence(self):
         import urllib.error
-        for cls,tag in ((publisher.Api,'hooklab-sdk-v1.0.0'),(publisher.release.Api,'hooklab-module-merlin-v1.0.0')):
+        current=sdk.strict((sdk.ROOT/sdk.VERSION_FILE).read_bytes())['version']
+        for cls,tag in ((publisher.Api,'hooklab-sdk-v1.0.0'),(publisher.Api,'hooklab-sdk-v'+current),(publisher.release.Api,'hooklab-module-merlin-v1.0.0')):
             api=cls('fixture')
             for code in (404,403,500):
                 with self.subTest(cls=cls,code=code),mock.patch.object(api.opener,'open',

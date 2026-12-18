@@ -83,11 +83,11 @@ class DistributionChecks(unittest.TestCase):
                 run(cli,'module','pack',d/'manifest.json',tp,d/'classes.dex',private,signed/(m+'.hookpack'),*args);tp.unlink()
             (signed/'receipt.json').write_bytes(canonical({'schema':'hooklab.mod02.hosted.v1',**ident,'status':'SIGNED_TEST_PACKS_VERIFIED_NOT_ACTIVATED','files':{f.name:digest(f.read_bytes()) for f in signed.iterdir()}}))
             class Remote:
-                def __init__(self):self.rows=[];self.data={};self.events=[];self.fail=True
+                def __init__(self,source=None,offset=100):self.rows=[];self.data={};self.events=[];self.fail=True;self.source=source or ident['source_sha'];self.offset=offset
                 def releases(self):return copy.deepcopy(self.rows)
                 def tag(self,tag):
                     for row in self.rows:
-                        if row['tag_name']==tag and not row['draft']:return {'object':{'type':'commit','sha':ident['source_sha'],'url':'fixture'}}
+                        if row['tag_name']==tag and not row['draft']:return {'object':{'type':'commit','sha':self.source,'url':'fixture'}}
                 def asset(self,aid,size,sha):
                     b=self.data[aid];assert len(b)==size and digest(b)==sha;return b
                 def mutate(self,path,body,method='POST'):
@@ -96,8 +96,8 @@ class DistributionChecks(unittest.TestCase):
                     row=self.rows[int(path.rsplit('/',1)[1])-1];assert row['draft'];row['draft']=False;self.events.append(row['tag_name']);return copy.deepcopy(row)
                 def upload(self,rid,name,path):
                     if name=='hooklab-index.json' and self.fail:self.fail=False;raise ValueError('injected index upload interruption')
-                    b=path.read_bytes();aid=len(self.data)+100;self.data[aid]=b;row={'id':aid,'name':name,'state':'uploaded','size':len(b),'digest':'sha256:'+digest(b)};self.rows[rid-1]['assets'].append(row);return copy.deepcopy(row)
-                def json(self,path):return {'object':{'sha':ident['source_sha']}}
+                    b=path.read_bytes();aid=len(self.data)+self.offset;self.data[aid]=b;row={'id':aid,'name':name,'state':'uploaded','size':len(b),'digest':'sha256:'+digest(b)};self.rows[rid-1]['assets'].append(row);return copy.deepcopy(row)
+                def json(self,path):return {'object':{'sha':self.source}}
             remote=Remote();qual=inputs/(qh+'.json')
             def publish(name):
                 work=p/name;work.mkdir();release.sign_and_publish(remote,ident,personal,qual,classes,work,cli,private,public)
@@ -105,6 +105,51 @@ class DistributionChecks(unittest.TestCase):
             self.assertEqual(len(remote.events),len(ROSTER));self.assertTrue(all('module-' in e for e in remote.events));self.assertTrue(remote.rows[-1]['draft'])
             publish('release-resume');self.assertEqual(len(remote.events),len(ROSTER)+1);self.assertEqual(remote.events[-1],'hooklab-index-r1');self.assertEqual(len(remote.data),2*len(ROSTER)+1)
             publish('release-noop');self.assertEqual(len(remote.events),len(ROSTER)+1);self.assertEqual(len(remote.data),2*len(ROSTER)+1)
+            # SEP07: transfer a real signed historical index and immutable assets
+            # through two isolated repository providers. Reuse its exact signer.
+            destination='f'*40;target=Remote(destination,10000)
+            def transfer(name):
+                work=p/name;work.mkdir();release.sign_and_publish(target,ident,personal,qual,classes,work,cli,private,public,legacy=remote,destination=destination)
+            with self.assertRaisesRegex(ValueError,'injected index upload'):transfer('transfer-interrupt')
+            self.assertEqual(len(target.events),len(ROSTER));self.assertTrue(target.rows[-1]['draft'])
+            transfer('transfer-resume')
+            self.assertEqual(target.events[-1],'hooklab-index-r2')
+            before_events=target.events[:];transfer('transfer-noop');self.assertEqual(target.events,before_events)
+            self.assertEqual(remote.events[-1],'hooklab-index-r1')
+            oldfile=p/'old-index.json';newfile=p/'new-index.json'
+            oldfile.write_bytes(remote.data[remote.rows[-1]['assets'][0]['id']])
+            newfile.write_bytes(target.data[target.rows[-1]['assets'][0]['id']])
+            old=json.loads(run(cli,'index','inspect',oldfile,public));new=json.loads(run(cli,'index','inspect',newfile,public))
+            self.assertEqual(new['repository'],release.MODULE_REPO);self.assertEqual(new['revision'],old['revision']+1)
+            self.assertEqual(new['revoked'],old['revoked'])
+            for oldrow,newrow in zip(old['modules'],new['modules']):
+                self.assertNotEqual(oldrow['asset_id'],newrow['asset_id']);self.assertNotEqual(oldrow['qualification_asset_id'],newrow['qualification_asset_id'])
+                self.assertEqual({k:v for k,v in oldrow.items() if k not in ('asset_id','qualification_asset_id')},{k:v for k,v in newrow.items() if k not in ('asset_id','qualification_asset_id')})
+                self.assertEqual(remote.data[oldrow['asset_id']],target.data[newrow['asset_id']]);self.assertEqual(remote.data[oldrow['qualification_asset_id']],target.data[newrow['qualification_asset_id']])
+            # Verify old/new index signatures, cache transition and reverse-refusal
+            # using actual Java production cache and repository classes.
+            def verify_transition(candidate,prior,repo,prior_repo,ok=True):
+                run('java','-cp',f'{classes}:{ROOT/"runtime/src/main/resources"}','Mod04DistributionChecks','transition',candidate,public,repo,prior,prior_repo,ok=ok)
+            verify_transition(newfile,oldfile,release.MODULE_REPO,REPO)
+            verify_transition(oldfile,newfile,REPO,release.MODULE_REPO,False)
+            # Existing synthetic signed fixtures contain host qualification receipts.
+            # The Modules index MUST retain those exact host receipts and workflow ID.
+            relocation={**base,'repository':release.MODULE_REPO,'revision':2,'modules':[{**a,'asset_id':10001,'qualification_asset_id':10002},{**b,'asset_id':10003,'qualification_asset_id':10004}]}
+            migrated=sign('migrated',relocation)
+            verify_transition(migrated,i,release.MODULE_REPO,REPO)
+            revoked_old=sign('revoked-old',{**base,'revoked':[a['sha256']]})
+            verify_transition(migrated,revoked_old,release.MODULE_REPO,REPO,False)
+            equivocated=sign('moved-same-revision',{**relocation,'revision':1})
+            verify_transition(equivocated,i,release.MODULE_REPO,REPO,False)
+            sign('wrong-host-workflow',{**relocation,'modules':[{**relocation['modules'][0],'workflow_id':1},relocation['modules'][1]]},False)
+            run('java','-cp',f'{classes}:{ROOT/"runtime/src/main/resources"}','Mod04DistributionChecks','relocation-cache',i,public,REPO,migrated,release.MODULE_REPO,p/'migration-cache',inputs)
+            # No legacy signed index exists on today's live repositories; exercise
+            # the first-index route too, without inventing a historical receipt.
+            empty_legacy=Remote();empty_legacy.fail=False;fresh_target=Remote(destination,20000);fresh_target.fail=False
+            fresh_work=p/'fresh-target';fresh_work.mkdir()
+            release.sign_and_publish(fresh_target,ident,personal,qual,classes,fresh_work,cli,private,public,legacy=empty_legacy,destination=destination)
+            self.assertEqual(fresh_target.events[-1],'hooklab-index-r1')
+            self.assertEqual(empty_legacy.events,[])
             # Exact provider job and artifact responses for testing-lane admission.
             fixtures=p/'testing';fixtures.mkdir();routes={}
             def add(path,obj):

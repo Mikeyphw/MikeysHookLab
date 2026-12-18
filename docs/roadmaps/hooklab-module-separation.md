@@ -172,3 +172,65 @@ Modules CI establishes unsigned build and module fixture qualification, not
 host ART, actual LSPosed target execution or production signing acceptance.
 Host qualification requires the exact PR's hosted gates; CI24 remains under
 the existing explicit manual-full policy.
+
+## SEP07 — Protected distribution relocation
+
+SEP07 may precede SEP05/06: the qualified host pack roster is unchanged and
+includes the host-built ChatGPT runtime/UI as well as external Merlin and
+ObtainX. Privileged MCC remains host-owned. No claim of source transfer for
+either remaining module is made. The host remains the signing and integration
+qualification authority. The published destination is now
+`Mikeyphw/MikeysHookLabModules` (repository ID 1489065096, main); its release
+tags identify the destination commit while signed pack provenance and the
+qualification receipt continue to identify the exact host commit/tree/run.
+
+The same protected `hooklab-module-signing` environment and publisher key
+are required. In that host environment configure
+`HOOKLAB_MODULES_RELEASE_TOKEN`, a fine-grained credential scoped only to
+MikeysHookLabModules Contents read/write. The host workflow token is read-only;
+the target credential is not passed into compilation/verification children.
+The old host publication route is superseded, not run in parallel. SDK
+publication stays on the host. An exact fresh main host manual-full
+qualification (including all 24 CI24 shards) remains required. No changes to
+the signing fingerprint, physical qualification, review or scope policy.
+
+If a legacy signed index exists, verify it using the same public key, carry
+forward its highest revision, retained current/rollback signed pack and receipt
+bytes, prior version identities and revocations, then sign a strictly newer
+index for Modules. Only provider asset locators change for relocated versions.
+Keep the legacy releases untouched. Check both repository heads and legacy
+distribution inventory before the index is published; module assets are
+read back first. Same-identity interrupted uploads resume; a divergent draft,
+competing legacy revision or changed key fails closed. If no legacy index
+exists, begin revision 1 without fabricating old release evidence.
+
+In the manager, Repository > Source > Use official repository presents the
+Modules destination for explicit review and persists the reviewed selection.
+An existing selection is preserved until that review; old and new verified
+indexes share a one-way continuity check, and an old source cannot install
+after the new source is accepted for the same publisher. Testing artifacts
+remain hosted by the host repository, independently of the stable source;
+host-specific authenticated testing can still be selected explicitly.
+Both Go and Java require host workflow identity and unchanged exact host
+qualification receipts for Modules distribution. Other repositories retain
+their original validation rules.
+
+Acceptance: source and regression tests, real Go/Java signed fixture
+relocation and interrupted publication, hosted host build/visual gates and
+manual-full CI24; actual protected publication and device install/rollback
+remain external checks. The release inventory at development start contained
+only host SDK v1.0.0 and no signed module index on either repository.
+
+### SEP07-HF01 — SDK testkit version reconciliation
+
+The SEP07 host distribution index verifier is part of the SDK JVM testkit
+source inventory. Hosted run 50395065962 correctly refused the unmodified
+v1.0.0 fingerprint. Bump the distribution to v1.0.1 with the reviewed exact
+input digest; the compile-time SDK sources, API 102 and SDK ABI 1 remain
+unchanged. Existing published v1.0.0 archive and Merlin/ObtainX source/D8
+locks remain immutable and valid. New SDK publication uses the existing
+protected SDK workflow only after full exact-main CI24 qualification; no
+automatic release or consumer repin is implied. The SDK test fixture now
+derives archive name and conflict tag from the actual version contract,
+and the fast regression exercises actual producer source admission and
+stale-pin refusal without a Java toolchain.

@@ -80,6 +80,9 @@ func indexRows(m map[string]any) ([]any, error) {
 		if !hash(h, 64) || digests[h] || !hash(s(row, "qualification_sha256"), 64) || !hash(s(row, "input_sha256"), 64) || !positiveBound(row, "size", packMax) || !positiveBound(row, "qualification_size", MaxBytes) || n(row, "workflow_id") < 1 || s(row, "tag") != "hooklab-module-"+s(mf, "module_id")+"-v"+s(mf, "version") {
 			return nil, invalid
 		}
+		if s(m, "repository") == "Mikeyphw/MikeysHookLabModules" && n(row, "workflow_id") != 425729236 {
+			return nil, invalid
+		}
 		digests[h] = true
 		for _, k := range []string{"asset_id", "qualification_asset_id"} {
 			a := n(row, k)
@@ -196,7 +199,14 @@ func verifyIndexInputs(m map[string]any, rows []any, pub []byte, dir string) err
 		}
 		qh := s(row, "qualification_sha256")
 		q, e := packRead(filepath.Join(dir, qh+".json"), MaxBytes)
-		if e != nil || int64(len(q)) != n(row, "qualification_size") || digestBytes(q) != qh || checkReleaseReceipt(q, s(m, "repository"), p) != nil {
+		repo := s(m, "repository")
+		if repo == "Mikeyphw/MikeysHookLabModules" {
+			if n(row, "workflow_id") != 425729236 {
+				return invalid
+			}
+			repo = "Mikeyphw/MikeysHookLab"
+		}
+		if e != nil || int64(len(q)) != n(row, "qualification_size") || digestBytes(q) != qh || checkReleaseReceipt(q, repo, p) != nil {
 			return invalid
 		}
 	}

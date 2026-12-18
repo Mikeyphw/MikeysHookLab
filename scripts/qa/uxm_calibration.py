@@ -174,6 +174,7 @@ def instrument(method, out, ident, app_hash, test_hash):
 
 def native_capture(out):
     import native_smoke as n
+    from uxm_transport import read_evidence
     spec();ident=identity();n.guard();env=n.environment();out.mkdir(parents=True,exist_ok=False)
     ah=n.digest(n.one('app/build/outputs/apk/debug/*.apk'));th=n.digest(n.one('app/build/outputs/apk/androidTest/debug/*.apk'))
     n.installed_digest(n.PKG,ah);n.installed_digest(n.PKG+'.test',th)
@@ -181,9 +182,9 @@ def native_capture(out):
     for name in names:n.adb('shell','run-as',n.PKG,'rm','-f',base+name)
     instrument('pairedSwatches',out,ident,ah,th)
     for name in names[:-1]:
-        (out/name).write_bytes(n.raw('exec-out','run-as',n.PKG,'cat',base+name));read(out/name)
+        (out/name).write_bytes(read_evidence(base+name,limit=LIMIT));read(out/name)
     instrument('realActivityPerformance',out,ident,ah,th)
-    name=names[-1];(out/name).write_bytes(n.raw('exec-out','run-as',n.PKG,'cat',base+name));read(out/name)
+    name=names[-1];(out/name).write_bytes(read_evidence(base+name,limit=LIMIT));read(out/name)
     n.installed_digest(n.PKG,ah);n.installed_digest(n.PKG+'.test',th)
     records,performance=native_records(out,ident,env)
     write(out/'binding.json',{'identity':ident,'environment':env,'apk_sha256':ah,'test_apk_sha256':th,'records':records,'performance_sha256':sha(out/'performance.json'),'performance_summary':performance})
