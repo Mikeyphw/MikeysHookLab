@@ -10,7 +10,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import urllib.error
 import zipfile
 from xml.etree.ElementTree import ParseError
 from pathlib import Path
@@ -33,7 +32,7 @@ class Api(release.Api):
         sdk.require(sdk.matches(r'hooklab-sdk-v'+sdk.SEMVER,tag),'SDK tag refused')
         try:
             return self.json(PREFIX+'/git/ref/tags/'+tag)
-        except urllib.error.HTTPError as exc:
+        except tr.ProviderError as exc:
             if exc.code == 404:
                 return None
             raise
@@ -72,12 +71,19 @@ def verify_ci24(api, ident, root):
     """Independently verify every shard receipt and XML digest, not job labels."""
     rid,attempt=ident['run_id'],ident['run_attempt']
     suffix=f'{rid}-{attempt}'
-    names={f'hooklab-ci24-{suffix}-shard-{i}' for i in range(1,25)} | {
-        f'hooklab-ci24-{suffix}-summary', f'hooklab-dependencies-{suffix}'}
-    inv=tr.artifact_inventory(api,rid,attempt,ident['source_sha'],REPOSITORY_ID,names)
+    producers={f'hooklab-ci24-{suffix}-shard-{i}':f'ci24 / JVM / shard {i}/24' for i in range(1,25)}
+    producers.update({f'hooklab-ci24-{suffix}-summary':'ci24 / Summarize all 24 shards (fail closed)',
+                      f'hooklab-dependencies-{suffix}':'Android build, unit tests and lint'})
+    job_path=PREFIX+f'/actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100'
+    listing=api.json(job_path)
+    inv=tr.artifact_inventory(api,rid,attempt,ident['source_sha'],REPOSITORY_ID,set(producers),producers,listing)
     expected={'repository':REPO,'source_sha':ident['source_sha'],'source_tree':ident['source_tree'],
               'run_id':str(rid),'run_attempt':str(attempt)}
     tr.verify_payloads(root,expected,['ci24'],api,inv,None)
+    sdk.require(api.json(job_path)==listing and
+                tr.artifact_inventory(api,rid,attempt,ident['source_sha'],REPOSITORY_ID,set(producers),producers,listing)==inv
+                and verify_main(api,rid,ident['source_sha'],ident['source_tree'])==ident,
+                'qualification evidence changed during SDK verification')
     return sdk.digest(sdk.canonical(inv))
 
 
