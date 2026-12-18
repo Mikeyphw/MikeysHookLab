@@ -220,3 +220,17 @@ relocation and interrupted publication, hosted host build/visual gates and
 manual-full CI24; actual protected publication and device install/rollback
 remain external checks. The release inventory at development start contained
 only host SDK v1.0.0 and no signed module index on either repository.
+
+### SEP07-HF01 — SDK testkit version reconciliation
+
+The SEP07 host distribution index verifier is part of the SDK JVM testkit
+source inventory. Hosted run 50395065962 correctly refused the unmodified
+v1.0.0 fingerprint. Bump the distribution to v1.0.1 with the reviewed exact
+input digest; the compile-time SDK sources, API 102 and SDK ABI 1 remain
+unchanged. Existing published v1.0.0 archive and Merlin/ObtainX source/D8
+locks remain immutable and valid. New SDK publication uses the existing
+protected SDK workflow only after full exact-main CI24 qualification; no
+automatic release or consumer repin is implied. The SDK test fixture now
+derives archive name and conflict tag from the actual version contract,
+and the fast regression exercises actual producer source admission and
+stale-pin refusal without a Java toolchain.
