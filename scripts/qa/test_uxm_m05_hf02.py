@@ -53,13 +53,22 @@ def assert_geometry_only_extension(test, root, predecessor):
     reviewed_actions = (root / 'scripts/qa/fixtures/m05-hf08-mcc-actions.patch').read_bytes()
     test.assertEqual(hashlib.sha256(reviewed_actions).hexdigest(), '3df2a642b625deb190bc67b6186514a13b4f351a77a1d7e10c92fa37d0786a55')
     test.assertEqual(mcc_actions, reviewed_actions)
-    # Keep HF08 MCC actions byte-exact. Bind the separately reviewed HF13
-    # rotation/transport-only successor to its complete unified delta.
-    current = (root / ADAPTIVE).read_bytes()
+    # Preserve the established rotation/transport delta against the exact
+    # predecessor of the workspace-readiness repair, not the mutable checkout.
+    rotation_source = git(root, 'show', '4e29868294f7403ab89020cc7d62c9fc221318eb:'+ADAPTIVE, raw=True)
     rotation = ''.join(difflib.unified_diff(hf08.decode().splitlines(True),
-        current.decode().splitlines(True), fromfile='before', tofile='after')).encode()
+        rotation_source.decode().splitlines(True), fromfile='before', tofile='after')).encode()
     test.assertEqual(hashlib.sha256(rotation).hexdigest(),
                      'f53c480970c008ec1c4711c6f11b1ad60000c13ae21d096c10d86ce1fe8ca288')
+    # Separately pin the complete HF02 workspace-only readiness delta. Any
+    # other change to the instrumentation source remains a contract failure.
+    current = (root / ADAPTIVE).read_bytes()
+    workspace = ''.join(difflib.unified_diff(rotation_source.decode().splitlines(True),
+        current.decode().splitlines(True), fromfile='before', tofile='after')).encode()
+    reviewed_workspace = (root / 'scripts/qa/fixtures/qre35-hf02-workspace-readiness.patch').read_bytes()
+    test.assertEqual(hashlib.sha256(reviewed_workspace).hexdigest(),
+                     '8f4eeea362b2e916cf9957b6bf2557afa9927ff3a5c2b7cf0d82276aba34be67')
+    test.assertEqual(workspace, reviewed_workspace)
 
 
 class GeometryRepairTests(unittest.TestCase):
@@ -151,3 +160,4 @@ class GeometryRepairTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+

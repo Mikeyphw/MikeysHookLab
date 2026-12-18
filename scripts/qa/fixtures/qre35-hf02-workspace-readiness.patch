@@ -1,0 +1,70 @@
+--- before
++++ after
+@@ -501,15 +501,55 @@
+         });
+     }
+     private com.mikeyphw.hooklab.packs.PackManagerActivity awaitWorkspace(String module)throws Exception{
++        // RESUMED/focused is not render completion: PackManagerActivity loads its
++        // model on the framework worker and publishes the workspace on the UI thread.
++        // Observe the actual selected Configure tab and rendered heading, without
++        // relaunching the Activity, selecting a tab, or repeating the catalog click.
++        final String[] flags={"matching_resumed_activity","window_focused","configure_attached","configure_selected","configure_ready","heading_rendered"};
++        final boolean[] sample=new boolean[flags.length];
++        final View[] previous={null,null,null};int stable=0;
++        final String label=app.getString(R.string.mod03_configure)+" · "+app.getString(R.string.mod03_selected);
+         for(int attempt=0;attempt<50;attempt++){
++            ins.waitForIdleSync();
+             final com.mikeyphw.hooklab.packs.PackManagerActivity[] found={null};
+-            ins.runOnMainSync(()->{for(android.app.Activity a:androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)){
+-                if(a instanceof com.mikeyphw.hooklab.packs.PackManagerActivity&&a.getWindow().getDecorView().hasWindowFocus()&&module.equals(a.getIntent().getStringExtra("module_id")))found[0]=(com.mikeyphw.hooklab.packs.PackManagerActivity)a;
+-            }});
+-            if(found[0]!=null){onView(withText(app.getString(R.string.mod03_configure)+" · "+app.getString(R.string.mod03_selected))).perform(scrollTo()).check(matches(isDisplayed()));return found[0];}
+-            SystemClock.sleep(200);
+-        }
+-        throw new AssertionError("real module workspace not resumed: "+module);
++            final View[] observed={null,null,null};
++            ins.runOnMainSync(()->{
++                java.util.Arrays.fill(sample,false);
++                java.util.Collection<android.app.Activity> resumed=androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED);
++                if(resumed.size()!=1)return;
++                android.app.Activity a=resumed.iterator().next();
++                if(!(a instanceof com.mikeyphw.hooklab.packs.PackManagerActivity)||a.isFinishing()||a.isDestroyed()||!module.equals(a.getIntent().getStringExtra("module_id")))return;
++                sample[0]=true;
++                View root=a.getWindow().getDecorView(),tab=root.findViewWithTag("uxm02:tab:1"),heading=root.findViewWithTag("uxm02:heading:1");
++                sample[1]=root.isAttachedToWindow()&&root.hasWindowFocus();
++                sample[2]=tab instanceof com.google.android.material.button.MaterialButton&&tab.isAttachedToWindow()&&tab.isShown();
++                sample[3]=sample[2]&&tab.isSelected()&&label.contentEquals(((TextView)tab).getText());
++                int minimum=Math.round(48*a.getResources().getDisplayMetrics().density);
++                sample[4]=sample[3]&&tab.isEnabled()&&tab.isClickable()&&tab.getWidth()>=minimum&&tab.getHeight()>=minimum;
++                sample[5]=heading instanceof TextView&&heading.isAttachedToWindow()&&heading.isShown()&&heading.getWidth()>0&&heading.getHeight()>0
++                    &&a.getString(R.string.mod03_configure).contentEquals(((TextView)heading).getText());
++                for(boolean ready:sample)if(!ready)return;
++                found[0]=(com.mikeyphw.hooklab.packs.PackManagerActivity)a;
++                observed[0]=root;observed[1]=tab;observed[2]=heading;
++            });
++            if(found[0]!=null&&observed[0]==previous[0]&&observed[1]==previous[1]&&observed[2]==previous[2]){
++                if(++stable>=2){
++                    onView(org.hamcrest.Matchers.allOf(withTagValue(org.hamcrest.Matchers.is((Object)"uxm02:tab:1")),withText(label),isEnabled(),isClickable()))
++                        .inRoot(androidx.test.espresso.matcher.RootMatchers.withDecorView(org.hamcrest.Matchers.is(observed[0])))
++                        .perform(scrollTo()).check(matches(isDisplayed()));
++                    return found[0];
++                }
++            }else stable=0;
++            System.arraycopy(observed,0,previous,0,previous.length);SystemClock.sleep(200);
++        }
++        JSONObject evidence=new JSONObject().put("schema","hooklab.uxr04.workspace-readiness.v1")
++            .put("source",InstrumentationRegistry.getArguments().getString("uxr04_source",""))
++            .put("test",activeTest).put("phase",phase).put("stable_samples",stable);
++        for(int i=0;i<flags.length;i++)evidence.put(flags[i],sample[i]);
++        File tmp=new File(folder,"workspace-readiness.tmp");
++        Files.write(tmp.toPath(),evidence.toString().getBytes(StandardCharsets.UTF_8));
++        Files.move(tmp.toPath(),new File(folder,"workspace-readiness.json").toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
++        throw new AssertionError("real module Configure workspace not stably rendered");
+     }
+     @Test public void adaptiveJourney()throws Exception{
+         activeTest="adaptiveJourney";
+@@ -715,3 +755,4 @@
+     }
+ 
+ }
++
