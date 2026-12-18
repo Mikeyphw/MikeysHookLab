@@ -231,6 +231,25 @@ def import_readiness(source,test,phase):
   return row
  except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
 
+def workspace_readiness(source,test,phase):
+ if test!=JOURNEY or phase!='OPEN_GROUP':return None
+ try:
+  raw=n.raw('exec-out','run-as',n.PKG,'cat','files/uxr04-adaptive/workspace-readiness.json');require(0<len(raw)<=4096,'workspace readiness size')
+  def unique(items):
+   result={}
+   for key,value in items:
+    require(key not in result,'duplicate workspace readiness key');result[key]=value
+   return result
+  row=json.loads(raw,object_pairs_hook=unique)
+  flags={'matching_resumed_activity','window_focused','configure_attached','configure_selected','configure_ready','heading_rendered'}
+  if not isinstance(row,dict) or set(row)!=flags|{'schema','source','test','phase','stable_samples'} or row['schema']!='hooklab.uxr04.workspace-readiness.v1' or row['source']!=source or row['test']!='adaptiveJourney' or row['phase']!=phase:return None
+  if any(type(row[k]) is not bool for k in flags) or type(row['stable_samples']) is not int or not 0<=row['stable_samples']<2:return None
+  if not row['matching_resumed_activity'] and any(row[k] for k in flags-{'matching_resumed_activity'}):return None
+  if row['configure_selected'] and not row['configure_attached'] or row['configure_ready'] and not row['configure_selected']:return None
+  if row['stable_samples'] and not all(row[k] for k in flags):return None
+  return row
+ except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):return None
+
 ROTATION_OBSERVATIONS=40
 ROTATION_REASSERT_AT=10
 ROTATION_POLL_SECONDS=.25
@@ -282,7 +301,7 @@ def instrument(test,cfg,source,out):
  lock_matrix_rotation(cfg)
  # A checkpoint from a different invocation must never be accepted as current.
  n.clear_failure_checkpoint()
- if test in (JOURNEY,PERF):n.adb('shell','run-as',n.PKG,'rm','-f','files/uxr04-adaptive/phase.json','files/uxr04-adaptive/phase.tmp','files/uxr04-adaptive/home-targets.json','files/uxr04-adaptive/target-geometry-failure.json','files/uxr04-adaptive/target-geometry-failure.tmp','files/uxr04-adaptive/viewport-failure.json','files/uxr04-adaptive/catalog-readiness.json','files/uxr04-adaptive/navigation-touch.json','files/uxr04-adaptive/navigation-touch.tmp','files/uxr04-adaptive/rotation-request.json','files/uxr04-adaptive/rotation-request.tmp','files/uxr04-adaptive/rotation-readiness.json','files/uxr04-adaptive/rotation-readiness.tmp','files/uxr04-adaptive/help-readiness.json','files/uxr04-adaptive/import-readiness.json','files/uxr04-adaptive/import-readiness.tmp','files/uxr04-adaptive/search-readiness.json','files/uxr04-adaptive/search-readiness.tmp')
+ if test in (JOURNEY,PERF):n.adb('shell','run-as',n.PKG,'rm','-f','files/uxr04-adaptive/phase.json','files/uxr04-adaptive/phase.tmp','files/uxr04-adaptive/home-targets.json','files/uxr04-adaptive/target-geometry-failure.json','files/uxr04-adaptive/target-geometry-failure.tmp','files/uxr04-adaptive/viewport-failure.json','files/uxr04-adaptive/catalog-readiness.json','files/uxr04-adaptive/navigation-touch.json','files/uxr04-adaptive/navigation-touch.tmp','files/uxr04-adaptive/rotation-request.json','files/uxr04-adaptive/rotation-request.tmp','files/uxr04-adaptive/rotation-readiness.json','files/uxr04-adaptive/rotation-readiness.tmp','files/uxr04-adaptive/help-readiness.json','files/uxr04-adaptive/import-readiness.json','files/uxr04-adaptive/import-readiness.tmp','files/uxr04-adaptive/search-readiness.json','files/uxr04-adaptive/search-readiness.tmp','files/uxr04-adaptive/workspace-readiness.json','files/uxr04-adaptive/workspace-readiness.tmp')
  output='';rc=None;reason=None;result=None
  try:
   result=run_instrumentation(test,cfg,source)
@@ -315,6 +334,7 @@ def instrument(test,cfg,source,out):
   if failure['checkpoint_phase'] in SEARCH_READINESS_PHASES:failure['search_readiness']=search_readiness(source,test,failure['checkpoint_phase'])
   if failure['checkpoint_phase'] in ('OPEN_HOOKS','OPEN_APPS','RETURN_HOME','OPEN_SETTINGS'):failure['navigation_touch']=navigation_touch(source,test,failure['checkpoint_phase'])
   if failure['checkpoint_phase'] in ('OPEN_DIAGNOSTICS','IMPORT_OPEN','IMPORT_DISMISSED'):failure['import_readiness']=import_readiness(source,test,failure['checkpoint_phase'])
+  if failure['checkpoint_phase']=='OPEN_GROUP':failure['workspace_readiness']=workspace_readiness(source,test,failure['checkpoint_phase'])
   dump(out/'failure.json',failure)
   print('ADAPTIVE_FAILURE '+json.dumps(failure,sort_keys=True),flush=True)
   raise ValueError('instrumentation failed: '+test) from None
@@ -640,3 +660,4 @@ def main():
   return 0
  except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError,zipfile.BadZipFile) as e:print('EXTENDED_UI_REFUSED',e,file=sys.stderr);return 2
 if __name__=='__main__':raise SystemExit(main())
+
