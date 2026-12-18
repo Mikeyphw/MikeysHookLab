@@ -233,6 +233,37 @@ class AdaptiveMatrixTests(unittest.TestCase):
    with self.assertRaisesRegex(ValueError,'instrumentation failed'):a.instrument(a.JOURNEY,a.config('api36-landscape'),'a'*40,out)
    failure=json.loads((out/'failure.json').read_text());self.assertEqual(failure['reason'],'TEST_FAILED');self.assertEqual(failure['import_readiness'],row);run.assert_called_once()
    self.assertTrue(any('files/uxr04-adaptive/import-readiness.json' in call.args for call in adb.call_args_list))
+ def test_workspace_readiness_waits_for_rendered_selected_tab_in_owned_window(self):
+  root=Path(__file__).resolve().parents[2]
+  java=(root/'app/src/androidTest/java/com/mikeyphw/hooklab/qa/AdaptiveUiTest.java').read_text()
+  gate=java[java.index('private com.mikeyphw.hooklab.packs.PackManagerActivity awaitWorkspace('):java.index('@Test public void adaptiveJourney')]
+  for marker in ('resumed.size()!=1','root.hasWindowFocus()','uxm02:tab:1','uxm02:heading:1','tab.isSelected()','label.contentEquals','tab.isEnabled()','heading.isAttachedToWindow()','++stable>=2','withDecorView','perform(scrollTo()).check(matches(isDisplayed()))','workspace-readiness.json'):
+   self.assertIn(marker,gate)
+  for forbidden in ('click()','startActivity(','recreate(','setSelected(','setText('):self.assertNotIn(forbidden,gate)
+  self.assertLess(gate.index('++stable>=2'),gate.index('onView('))
+ def test_workspace_readiness_is_exact_source_phase_and_fail_closed(self):
+  from unittest.mock import patch
+  row={'schema':'hooklab.uxr04.workspace-readiness.v1','source':'a'*40,'test':'adaptiveJourney','phase':'OPEN_GROUP','stable_samples':0,'matching_resumed_activity':True,'window_focused':True,'configure_attached':False,'configure_selected':False,'configure_ready':False,'heading_rendered':False}
+  with patch.object(a.n,'raw',side_effect=lambda *args:json.dumps(row).encode()):
+   self.assertEqual(a.workspace_readiness('a'*40,a.JOURNEY,'OPEN_GROUP'),row)
+   self.assertIsNone(a.workspace_readiness('b'*40,a.JOURNEY,'OPEN_GROUP'))
+   self.assertIsNone(a.workspace_readiness('a'*40,a.PERF,'OPEN_GROUP'))
+   self.assertIsNone(a.workspace_readiness('a'*40,a.JOURNEY,'OPEN_APP'))
+   for key,value in [('stable_samples',True),('stable_samples',1),('stable_samples',2),('configure_attached','private'),('configure_selected',True),('configure_ready',True),('matching_resumed_activity',False),('extra','private')]:
+    original=row.copy();row[key]=value;self.assertIsNone(a.workspace_readiness('a'*40,a.JOURNEY,'OPEN_GROUP'));row.clear();row.update(original)
+  with patch.object(a.n,'raw',return_value=(json.dumps(row)[:-1]+',"source":"'+('a'*40)+'"}').encode()):
+   self.assertIsNone(a.workspace_readiness('a'*40,a.JOURNEY,'OPEN_GROUP'))
+ def test_workspace_timeout_evidence_does_not_waive_failed_instrumentation(self):
+  import subprocess
+  from unittest.mock import patch
+  source='a'*40
+  row={'schema':'hooklab.uxr04.workspace-readiness.v1','source':source,'test':'adaptiveJourney','phase':'OPEN_GROUP','stable_samples':0,'matching_resumed_activity':True,'window_focused':True,'configure_attached':False,'configure_selected':False,'configure_ready':False,'heading_rendered':False}
+  raw='INSTRUMENTATION_STATUS_CODE: -2\nINSTRUMENTATION_CODE: -1\n'
+  with tempfile.TemporaryDirectory() as tmp,patch.object(a,'lock_matrix_rotation'),patch.object(a.n,'clear_failure_checkpoint'),patch.object(a.n,'adb') as adb,patch.object(a,'checkpoint_phase',return_value='OPEN_GROUP'),patch.object(a.n,'failure_checkpoint',return_value=None),patch.object(a,'run_instrumentation',return_value=subprocess.CompletedProcess([],0,raw,'')) as run,patch.object(a.n,'raw',return_value=json.dumps(row).encode()):
+   out=Path(tmp)
+   with self.assertRaisesRegex(ValueError,'instrumentation failed'):a.instrument(a.JOURNEY,a.config('api29-compact'),source,out)
+   failure=json.loads((out/'failure.json').read_text());self.assertEqual(failure['reason'],'TEST_FAILED');self.assertEqual(failure['workspace_readiness'],row);run.assert_called_once()
+   self.assertTrue(any('files/uxr04-adaptive/workspace-readiness.json' in call.args for call in adb.call_args_list))
  def test_instrument_missing_terminal_timeout_and_spawn_fail_closed(self):
   import subprocess
   from unittest.mock import patch
@@ -414,3 +445,4 @@ class AdaptiveMatrixTests(unittest.TestCase):
    self.assertIsNone(a.viewport_failure('b'*40,a.JOURNEY));self.assertIsNone(a.viewport_failure('a'*40,a.PERF))
    row['rotation']=True;self.assertIsNone(a.viewport_failure('a'*40,a.JOURNEY));row['rotation']=1
    row['text']='PRIVATE';self.assertIsNone(a.viewport_failure('a'*40,a.JOURNEY))
+
