@@ -276,6 +276,22 @@ class ReuseTests(unittest.TestCase):
             # Matching archive digest is insufficient when internal evidence drifts.
             p=dest/'hooklab-go-11-1'/'go-receipt.json';v=json.loads(p.read_text());v['run_attempt']='2';a.dump(p,v);package()
             with self.assertRaisesRegex(ValueError,'Go receipt mismatch'):r.verify_payloads(self.root,prior,sorted(r.REUSE),api,inv,'not present')
+    def test_artifact_api_uses_supported_media_type_and_unsigned_storage_request(self):
+        import urllib.error
+        api=r.Api('fixture-secret')
+        raw=b'ZIP bytes'
+        url='https://fixture.blob.core.windows.net/evidence?signature=fixture'
+        redirect=urllib.error.HTTPError('https://api.github.com/fixture',302,'Found',{'Location':url},None)
+        with patch.object(api.opener,'open',side_effect=[redirect,io.BytesIO(raw)]) as op:
+            self.assertEqual(api.artifact(123,len(raw)),raw)
+            provider=op.call_args_list[0].args[0];storage=op.call_args_list[1].args[0]
+            self.assertEqual(provider.get_header('Accept'),'application/vnd.github+json')
+            self.assertEqual(provider.get_header('Authorization'),'Bearer fixture-secret')
+            self.assertEqual(storage.full_url,url)
+            self.assertIsNone(storage.get_header('Authorization'))
+        failure=urllib.error.HTTPError('https://api.github.com/fixture',415,'Unsupported Media Type',{},None)
+        with patch.object(api.opener,'open',side_effect=failure):
+            with self.assertRaisesRegex(r.ProviderError,'^ARTIFACT_DOWNLOAD_HTTP_415$'):api.artifact(123,len(raw))
     def test_repo_api_origin_and_no_auth_redirect(self):
         api=r.Api('fixture');self.assertRaises(ValueError,api._request,'/repos/other/repo/actions/runs/12','application/json');self.assertIsNone(r.NoRedirect().redirect_request(None,None,302,None,None,'https://other.example/'))
 

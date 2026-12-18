@@ -108,7 +108,7 @@ class Api:
     def artifact(self, aid, size):
         require(integer(aid) and integer(size) and size<=MAX_ZIP,'artifact bounds')
         try:
-            response=self.opener.open(self._request(f'/repos/{q.REPO}/actions/artifacts/{aid}/zip','application/octet-stream'),timeout=30)
+            response=self.opener.open(self._request(f'/repos/{q.REPO}/actions/artifacts/{aid}/zip','application/vnd.github+json'),timeout=30)
         except urllib.error.HTTPError as error:
             code=error.code;location=error.headers.get('Location','');error.close()
             if code not in (301,302,303,307,308):raise ProviderError('ARTIFACT_DOWNLOAD',code) from None
