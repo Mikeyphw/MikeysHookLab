@@ -103,7 +103,7 @@ class Api(tr.Api):
     def tag(self,tag):
         require(re.fullmatch(r'hooklab-(?:index-r[1-9][0-9]*|module-[a-z][a-z0-9_]{0,63}-v[0-9]+\.[0-9]+\.[0-9]+)',tag),'tag route')
         try:return self.json(f'/repos/{q.REPO}/git/ref/tags/{tag}')
-        except urllib.error.HTTPError as e:
+        except tr.ProviderError as e:
             if e.code==404:return None
             raise
 
@@ -122,13 +122,18 @@ def verified_run(api,rid,root,work,cli):
     runinfo=api.json(f'{prefix}/actions/runs/{rid}');attempt=runinfo.get('run_attempt');repo=runinfo.get('repository') or {};repoid=repo.get('id')
     require(type(rid) is int and rid>0 and tr.integer(attempt) and tr.integer(repoid) and runinfo.get('id')==rid and runinfo.get('workflow_id')==tr.WORKFLOW_ID and runinfo.get('path','').split('@')[0]==tr.WORKFLOW and runinfo.get('head_sha')==head and runinfo.get('head_branch')=='main' and runinfo.get('event') in ('push','workflow_dispatch') and runinfo.get('status')=='completed' and runinfo.get('conclusion')=='success' and repo.get('full_name')==q.REPO and (runinfo.get('head_repository') or {}).get('id')==repoid,'fresh exact main qualification required')
     require(api.json(prefix+'/git/ref/heads/main')['object']['sha']==head,'main advanced')
-    suffix=f'{rid}-{attempt}';names={f'hooklab-qualification-{suffix}',f'hooklab-mod02-art-{suffix}',f'hooklab-mod02-personal-signing-inputs-{suffix}',f'hooklab-mod02-test-packs-{suffix}'}
-    inv=tr.artifact_inventory(api,rid,attempt,head,repoid,names)
+    suffix=f'{rid}-{attempt}'
+    producers={f'hooklab-qualification-{suffix}':'HookLab / targeted qualification'}
+    producers.update({f'hooklab-mod02-{kind}-{suffix}':'visual / Real Activity native visual candidate gate'
+                      for kind in ('art','personal-signing-inputs','test-packs')})
+    job_path=f'{prefix}/actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100'
+    listing=api.json(job_path)
+    inv=tr.artifact_inventory(api,rid,attempt,head,repoid,set(producers),producers,listing)
     qual=f'hooklab-qualification-{suffix}';raw=tr.archive(api,inv[qual]);qual_dir=work/'qualification';zip_members(raw,{'plan.json','receipt.json'},qual_dir)
     plan=q.strict_json((qual_dir/'plan.json').read_bytes());receipt=q.strict_json((qual_dir/'receipt.json').read_bytes())
     expected=q.plan(root,head,plan['requested_base'] or '',runinfo['event'],rid,attempt);require(expected==plan,'independent plan mismatch')
     require({k for k,v in expected['gates'].items() if v['required']}==set(q.GATES)-{'functional'} and expected['adaptive_cases']==sorted(q.CASES),'full fresh qualification required')
-    jobs=tr.provider_jobs(expected,api.json(f'{prefix}/actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100'),rid,attempt,head)
+    jobs=tr.provider_jobs(expected,listing,rid,attempt,head)
     require(receipt==q.aggregate(expected,plan,jobs) and receipt['overall']=='PASS_TARGETED_HOSTED','qualification receipt mismatch')
     require((qual_dir/'receipt.json').stat().st_size<=MAX_JSON,'qualification exceeds signed metadata bound')
     ident={'source_sha':head,'source_tree':tree,'run_id':rid,'run_attempt':attempt}
@@ -142,6 +147,9 @@ def verified_run(api,rid,root,work,cli):
     classes=work/'classes';classes.mkdir();sources=sorted(root.glob('sdk/src/main/java/**/*.java'))+sorted(root.glob('runtime/src/main/java/**/*.java'))+[root/'scripts/qa/Mod02PackChecks.java',root/'scripts/qa/Mod04DistributionChecks.java']
     run('javac','--release','17','-Xlint:all','-Werror','-d',classes,*sources,*sorted(root.glob('app/src/main/java/com/mikeyphw/hooklab/packs/distribution/*.java')))
     for m in ROSTER:run('java','-cp',f'{classes}:{root/"runtime/src/main/resources"}','Mod02PackChecks',signed/(m+'.hookpack'),signed/'publisher-test.der')
+    require(api.json(f'{prefix}/actions/runs/{rid}')==runinfo and api.json(job_path)==listing
+            and tr.artifact_inventory(api,rid,attempt,head,repoid,set(producers),producers,listing)==inv
+            and api.json(prefix+'/git/ref/heads/main')['object']['sha']==head,'module qualification changed during verification')
     return ident,personal,qual_dir/'receipt.json',classes
 
 def asset_row(row,name):

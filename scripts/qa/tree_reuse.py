@@ -67,6 +67,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class ProviderError(ValueError):
     """Only fixed operation and numeric status, never URLs or response bodies."""
     def __init__(self, operation, code):
+        self.code = code
         super().__init__(f'{operation}_HTTP_{code}')
 
 

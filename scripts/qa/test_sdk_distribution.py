@@ -189,16 +189,6 @@ class SdkDistributionTests(unittest.TestCase):
         with mock.patch.object(publisher,'verify_ci24',return_value='a'*64):publisher.publish(api,self.archive,self.lock_path,100)
         self.assertEqual(api.writes,4)
 
-    def test_ci24_exact_artifact_scope(self):
-        api=FakeApi(self.commit,self.tree);ident=publisher.verify_main(api,100,self.commit,self.tree)
-        expected={f'hooklab-ci24-100-1-shard-{i}' for i in range(1,25)}|{'hooklab-ci24-100-1-summary','hooklab-dependencies-100-1'}
-        inv={name:{'id':i+1,'sha256':'a'*64,'size':1} for i,name in enumerate(sorted(expected))}
-        with mock.patch.object(publisher.tr,'artifact_inventory',return_value=inv) as inventory, mock.patch.object(publisher.tr,'verify_payloads') as verify:
-            result=publisher.verify_ci24(api,ident,self.host)
-        inventory.assert_called_once_with(api,100,1,self.commit,publisher.REPOSITORY_ID,expected)
-        verify.assert_called_once_with(self.host,{'repository':sdk.REPO,'source_sha':self.commit,'source_tree':self.tree,'run_id':'100','run_attempt':'1'},['ci24'],api,inv,None)
-        self.assertEqual(result,sdk.digest(sdk.canonical(inv)))
-
     def test_hosted_guard_and_workflow(self):
         with mock.patch.dict(os.environ,{},clear=True),self.assertRaises(ValueError):publisher.hosted_identity()
         wf=(sdk.ROOT/'.github/workflows/sdk-release.yml').read_text()
@@ -208,10 +198,149 @@ class SdkDistributionTests(unittest.TestCase):
         self.assertNotIn('gradlew',wf)
 
 
+class ReleaseEvidenceTests(unittest.TestCase):
+    """Exercise production provider admission and real CI24 archive/XML replay."""
+
+    def setUp(self):
+        import ci24
+        import dependency_prep as dp
+        import xml.etree.ElementTree as ET
+        tmp=tempfile.TemporaryDirectory(prefix='hooklab-sdk-evidence-')
+        self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)/'source';self.root.mkdir()
+        call('git','init','-q',self.root)
+        for i in range(24):
+            path=self.root/f'app/src/test/java/example/T{i:02}Test.java'
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_text(f'package example; public class T{i:02}Test {{ @Test public void works() {{}} }}')
+        call('git','-C',self.root,'add','.')
+        call('git','-C',self.root,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','Evidence fixture')
+        self.commit=call('git','-C',self.root,'rev-parse','HEAD').decode().strip()
+        self.tree=call('git','-C',self.root,'rev-parse','HEAD^{tree}').decode().strip()
+        self.api=FakeApi(self.commit,self.tree)
+        self.ident=publisher.verify_main(self.api,100,self.commit,self.tree)
+        ident={'repository':sdk.REPO,'source_sha':self.commit,'source_tree':self.tree,'run_id':'100','run_attempt':'1'}
+        self.dest=Path(tmp.name)/'evidence'
+        ready=self.dest/'hooklab-dependencies-100-1'/'ready.json';h='a'*64
+        ci24.dump(ready,{'schema':dp.SCHEMA,**ident,'graph_sha256':dp.graph_digest(self.root),
+                         'resolution_sha256':dp.resolution_digest(self.root),'profile':'jvm','tasks':dp.JVM_TASKS,
+                         'offline_result':'PASS','elapsed_seconds':0,'reused_ready':False,'locks':['app.lockfile'],
+                         'mirror':{'primary':dp.POLICY['primary_fingerprint'],'signer':dp.POLICY['signing_fingerprint'],'files':[]},
+                         'files':{'modules/a':h,'wrapper/a':h,'repository/.hooklab-attestation.json':h,'locks/app.lockfile':h}})
+        classes=ci24.inventory(self.root);dh=ci24.digest(ready);shards=[]
+        for i in range(1,25):
+            folder=self.dest/f'hooklab-ci24-100-1-shard-{i}';j=folder/'junit';j.mkdir(parents=True)
+            assigned=ci24.assignment(classes,i)
+            for fq,record in assigned.items():
+                e=ET.Element('testsuite',{'tests':str(len(record['methods'])),'failures':'0','errors':'0','skipped':'0'})
+                for m in record['methods']:ET.SubElement(e,'testcase',{'classname':fq,'name':m})
+                ET.ElementTree(e).write(j/('TEST-'+fq+'.xml'))
+            hashes,cases=ci24.parse_xml(j,assigned)
+            ci24.dump(folder/'receipt.json',{'schema':ci24.SCHEMA,**ident,'dependency_receipt_sha256':dh,'shard':i,'shards':24,
+                       'classes':assigned,'status':'PASS','gradle_exit':0,'release_qualified':False,'physical_device_qualified':False,
+                       'junit_sha256':hashes,'tests':cases,'test_count':len(cases)})
+            shards.append(ci24.verify_shard(folder,assigned,ident,i,dh))
+        ci24.dump(self.dest/'hooklab-ci24-100-1-summary'/'CI24_SUMMARY.json',
+                  {'schema':ci24.SUMMARY,**ident,'dependency_receipt_sha256':dh,'overall':'PASS_CI24_VERIFIED','shard_count':24,
+                   'class_count':24,'test_count':24,'shards':shards,'release_qualified':False,
+                   'physical_device_qualified':False,'emulator_ui_qualified':False})
+        self.package()
+
+    def package(self):
+        self.api.artifacts=[];self.api.blobs={}
+        for i,folder in enumerate(sorted(self.dest.iterdir()),1):
+            buf=io.BytesIO()
+            with zipfile.ZipFile(buf,'w') as z:
+                for path in sorted(folder.rglob('*')):
+                    if path.is_file():z.write(path,path.relative_to(folder).as_posix())
+            raw=buf.getvalue();self.api.blobs[i]=raw
+            self.api.artifacts.append({'name':folder.name,'id':i,'size_in_bytes':len(raw),'digest':'sha256:'+sdk.digest(raw),
+                'expired':False,'created_at':'2026-01-01T00:30:00Z','expires_at':'2099-01-01T00:00:00Z',
+                'workflow_run':{'id':100,'head_sha':self.commit,'repository_id':publisher.REPOSITORY_ID,
+                                'head_repository_id':publisher.REPOSITORY_ID}})
+
+    def test_ci24_exact_artifact_scope(self):
+        digest=publisher.verify_ci24(self.api,self.ident,self.root)
+        self.assertRegex(digest,r'^[a-f0-9]{64}$')
+        self.assertEqual(publisher.verify_ci24(self.api,self.ident,self.root),digest)
+        self.assertEqual(len(self.api.blobs),26)
+
+    def test_bad_provider_evidence_refused(self):
+        for change in ('missing','duplicate','expired','wrong-head','wrong-producer-time','job-attempt','job-duplicate','run-race','inventory-race','bad-digest'):
+            with self.subTest(change=change):
+                self.package();self.api.change=None;self.api.read_count=0;self.api.artifact_reads=0
+                row=self.api.artifacts[0]
+                if change=='missing':self.api.artifacts.pop()
+                elif change=='duplicate':self.api.artifacts.append(copy.deepcopy(row))
+                elif change=='expired':row['expired']=True
+                elif change=='wrong-head':row['workflow_run']['head_sha']='0'*40
+                elif change=='wrong-producer-time':row['created_at']='2025-01-01T00:00:00Z'
+                elif change=='bad-digest':row['digest']='sha256:'+'0'*64
+                else:self.api.change=change
+                with self.assertRaises(ValueError):publisher.verify_ci24(self.api,self.ident,self.root)
+
+    def test_archive_rehashed_but_xml_invalid(self):
+        path=next(self.dest.glob('*/junit/*.xml'))
+        path.write_bytes(path.read_bytes()+b' ')
+        self.package()
+        with self.assertRaises(ValueError):publisher.verify_ci24(self.api,self.ident,self.root)
+
+
+    def test_module_publisher_producer_binding(self):
+        # Exercise the actual module admission and ZIP handling up to the native
+        # verifier. Java/DEX and plan replay are separate hosted prerequisites.
+        module=publisher.release
+        self.dest=Path(self.root.parent)/'module-evidence'
+        plan={'requested_base':'','gates':{k:{'required':k!='functional'} for k in module.q.GATES},
+              'adaptive_cases':sorted(module.q.CASES)}
+        receipt={'overall':'PASS_TARGETED_HOSTED'}
+        folders={
+            'hooklab-qualification-100-1':{'plan.json':sdk.canonical(plan),'receipt.json':sdk.canonical(receipt)},
+            'hooklab-mod02-art-100-1':{'mod02-art.json':b'{}'},
+            'hooklab-mod02-test-packs-100-1':{'receipt.json':b'{}','publisher-test.der':b'fixture',
+                                              **{m+'.hookpack':b'fixture' for m in module.ROSTER}},
+            'hooklab-mod02-personal-signing-inputs-100-1':{'receipt.json':b'{}',
+               **{m+'/'+n:b'fixture' for m in module.ROSTER for n in ('manifest.json','provenance.json','classes.dex')},
+               **{m+'/'+n:b'fixture' for m in module.ui_modules() for n in ('ui.dex','ui-resources.json')}}}
+        for folder,entries in folders.items():
+            for name,raw in entries.items():
+                path=self.dest/folder/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(raw)
+        self.package()
+        self.api.extra_jobs=['visual / Real Activity native visual candidate gate']
+        for change in (None,'wrong-producer-time','inventory-race'):
+            with self.subTest(change=change),tempfile.TemporaryDirectory() as work:
+                self.package();self.api.change=None;self.api.artifact_reads=0
+                if change=='wrong-producer-time':
+                    next(a for a in self.api.artifacts if 'mod02-art' in a['name'])['created_at']='2025-01-01T00:00:00Z'
+                elif change=='inventory-race':self.api.change=change
+                with mock.patch.object(module.q,'plan',return_value=plan),mock.patch.object(module.tr,'provider_jobs',return_value={}),mock.patch.object(module.q,'aggregate',return_value=receipt),mock.patch.object(module,'verify_artifacts') as verify,mock.patch.object(module,'run'):
+                    if change:
+                        with self.assertRaises(ValueError):module.verified_run(self.api,100,self.root,Path(work),Path('fixture'))
+                        if change=='wrong-producer-time':verify.assert_not_called()
+                    else:
+                        result=module.verified_run(self.api,100,self.root,Path(work),Path('fixture'))
+                        self.assertEqual(result[0]['source_sha'],self.commit)
+                        verify.assert_called_once()
+
+
+class ReleaseTagTests(unittest.TestCase):
+    def test_only_missing_tag_is_absence(self):
+        import urllib.error
+        for cls,tag in ((publisher.Api,'hooklab-sdk-v1.0.0'),(publisher.release.Api,'hooklab-module-merlin-v1.0.0')):
+            api=cls('fixture')
+            for code in (404,403,500):
+                with self.subTest(cls=cls,code=code),mock.patch.object(api.opener,'open',
+                        side_effect=urllib.error.HTTPError('https://api.github.com',code,'fixture',{},None)),mock.patch.object(publisher.tr.time,'sleep'):
+                    if code==404:self.assertIsNone(api.tag(tag))
+                    else:
+                        with self.assertRaises(publisher.tr.ProviderError):api.tag(tag)
+
+
 class FakeApi:
     def __init__(self,commit,tree):
         self.commit=commit;self.tree=tree;self.rows=[];self.contents={};self.tags={};self.writes=0
         self.change=None;self.read_count=0;self.interrupt_upload=False
+        self.artifacts=[];self.blobs={};self.artifact_reads=0;self.extra_jobs=[]
         self.repo={'id':publisher.REPOSITORY_ID,'full_name':sdk.REPO}
 
     def json(self,path):
@@ -225,13 +354,23 @@ class FakeApi:
             if self.change=='run-race' and self.read_count>1:run['run_attempt']=2
             return copy.deepcopy(run)
         if path==prefix+'/actions/runs/100/attempts/1/jobs?per_page=100':
-            jobs=[{'name':n,'run_id':100,'run_attempt':1,'head_sha':self.commit,'status':'completed','conclusion':'success'} for n in sorted(publisher.REQUIRED)]
+            jobs=[{'name':n,'id':i+1,'run_id':100,'run_attempt':1,'head_sha':self.commit,'status':'completed','conclusion':'success',
+                   'started_at':'2026-01-01T00:00:00Z','completed_at':'2026-01-01T01:00:00Z'} for i,n in enumerate(sorted(publisher.REQUIRED|set(self.extra_jobs)))]
             if self.change=='missing-shard':jobs=[j for j in jobs if j['name']!='ci24 / JVM / shard 24/24']
-            if self.change=='job-attempt':jobs[0]['run_attempt']=2
+            if self.change=='job-attempt':
+                next(j for j in jobs if j['name']=='ci24 / JVM / shard 1/24')['run_attempt']=2
+            if self.change=='job-duplicate':jobs.append(copy.deepcopy(jobs[0]))
             return {'total_count':len(jobs),'jobs':jobs}
+        if path==prefix+'/actions/runs/100/artifacts?per_page=100':
+            self.artifact_reads+=1;rows=copy.deepcopy(self.artifacts)
+            if self.change=='inventory-race' and self.artifact_reads>1:rows[0]['id']+=1000
+            return {'total_count':len(rows),'artifacts':rows}
         if path==prefix+'/git/ref/heads/main':return {'object':{'sha':'0'*40 if self.change=='main' else self.commit}}
         if path==prefix+'/git/commits/'+self.commit:return {'sha':self.commit,'tree':{'sha':self.tree}}
         raise AssertionError(path)
+
+    def artifact(self,aid,size):
+        raw=self.blobs[aid];sdk.require(len(raw)==size,'artifact length mismatch');return raw
 
     def releases(self):return copy.deepcopy(self.rows)
 
