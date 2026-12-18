@@ -117,8 +117,8 @@ def instrument(method,out,ident,app_hash,test_hash,case,repeat=None,restoring=Fa
         raise ValueError('Full calibration instrumentation '+reason+' '+method+' '+case) from None
     print('UXM_FULL_CALIBRATION_INSTRUMENTATION_PASS',method,case,repeat or '-',flush=True)
 def pull(name):
-    import native_smoke as n
-    raw=n.raw('exec-out','run-as',n.PKG,'cat',BASE+name);require(0<len(raw)<=16*1024*1024,'Full calibration evidence size');return raw
+    from uxm_transport import read_evidence
+    return read_evidence(BASE+name)
 def probe(out,ident,app_hash,test_hash,case,restoring=False,rotation=None):
     import native_smoke as n
     n.adb('shell','run-as',n.PKG,'rm','-f',BASE+'viewport.json');instrument('fullViewportWitness',out,ident,app_hash,test_hash,case,restoring=restoring,rotation=rotation)

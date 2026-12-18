@@ -1,11 +1,12 @@
-"""Bounded recovery of the exact disposable emulator, only for cleanup.
+"""Bounded recovery of the exact disposable emulator.
 
-Never retry an acquisition, reconnect another device, restart a guest, or accept
-partial evidence. A successful reconnect does not turn an interrupted stage into
-success. Callers still verify their original state and preserve the primary error.
+Never replay instrumentation, timing samples or mutations. Only cleanup and
+read-only transfer of already-written, checksum-bound evidence can recover.
+A reconnect alone is never successful qualification.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
@@ -74,3 +75,86 @@ def ensure_same_boot(expected):
         if attempt + 1 < ATTEMPTS:
             time.sleep(POLL_SECONDS)
     raise ValueError('Exact emulator transport recovery exhausted')
+
+EVIDENCE_LIMIT = 16 * 1024 * 1024
+READ_TRANSPORT_ERRORS = frozenset((
+    'adb: error: closed', 'error: closed', 'adb: error: device disconnected',
+    'error: device disconnected', 'adb: error: protocol fault (couldn\'t read status): connection reset by peer',
+))
+EVIDENCE_ATTEMPTS = 2
+
+
+class EvidenceTransferInterrupted(Exception):
+    """An ambiguous or incomplete read, not an instrumentation failure."""
+
+
+def _evidence_command(*args):
+    # Unlike exec-out, shell v2 with no PTY carries the remote command exit
+    # status and separates stderr without mangling binary screenshots.
+    try:
+        result = subprocess.run(['adb', '-s', n.SERIAL, 'shell', '-T', 'run-as', n.PKG, *args],
+                                capture_output=True, timeout=30, check=False)
+    except subprocess.TimeoutExpired:
+        raise EvidenceTransferInterrupted('read timeout') from None
+    if result.returncode or result.stderr:
+        # A failed binary read may have already emitted a partial stdout.
+        # Classify only stderr when present; never treat those bytes as evidence.
+        lines = (result.stderr or result.stdout).decode('utf-8', 'replace').splitlines()
+        meaningful = [line.strip() for line in lines if line.strip()]
+        if result.returncode and meaningful and all(line in n._PRE_DISPATCH or line in READ_TRANSPORT_ERRORS for line in meaningful):
+            raise EvidenceTransferInterrupted('ADB transport unavailable')
+        raise ValueError('Calibration evidence command failed')
+    if not result.stdout:
+        raise EvidenceTransferInterrupted('empty ADB response')
+    return result.stdout
+
+
+def read_evidence(path, *, limit=EVIDENCE_LIMIT):
+    """Transfer an existing private evidence file; never regenerate it.
+
+    The original guard/boot identity is mandatory. An interrupted read can
+    be repeated only on that boot, with the same observed file size and hash.
+    Missing, oversized, changed, or corrupt evidence is never admitted.
+    """
+    n.require(re.fullmatch(r'files/uxm-(?:calibration|native)/[A-Za-z0-9][A-Za-z0-9_.-]{0,150}', path)
+              is not None, 'Invalid calibration evidence path')
+    n.require(type(limit) is int and 0 < limit <= 32 * 1024 * 1024, 'Invalid calibration evidence limit')
+    witness = n._guard_witness
+    n.require(witness is not None and witness[0] == 36 and BOOT_ID.fullmatch(witness[1]) is not None,
+              'Calibration evidence guard required')
+    expected_boot = witness[1]
+    anchor = None
+    observed_size = None
+    for attempt in range(EVIDENCE_ATTEMPTS):
+        try:
+            size_raw = _evidence_command('stat', '-c', '%s', path).strip()
+            n.require(re.fullmatch(rb'[0-9]{1,10}', size_raw) is not None, 'Invalid calibration evidence size response')
+            size = int(size_raw)
+            n.require(0 < size <= limit, 'Calibration evidence size')
+            n.require(observed_size is None or observed_size == size, 'Calibration evidence changed during transfer')
+            observed_size = size
+            digest_raw = _evidence_command('sha256sum', path).strip()
+            match = re.fullmatch(rb'([a-f0-9]{64})[ \t]+\*?' + re.escape(path.encode('ascii')), digest_raw)
+            n.require(match is not None, 'Invalid calibration evidence digest response')
+            observed = (size, match[1].decode('ascii'))
+            n.require(anchor is None or anchor == observed, 'Calibration evidence changed during transfer')
+            anchor = observed
+            # Bound the read even if the file changes after stat. The digest
+            # is over the complete original file, not an accepted prefix.
+            data = _evidence_command('head', '-c', str(size + 1), path)
+            if len(data) < size:
+                raise EvidenceTransferInterrupted('short ADB response')
+            n.require(len(data) == size and hashlib.sha256(data).hexdigest() == anchor[1],
+                      'Calibration evidence digest mismatch')
+            if attempt:
+                ensure_same_boot(expected_boot)
+                n.require(n._guard_witness == witness, 'Calibration evidence guard changed')
+                print('UXM_EVIDENCE_TRANSFER_RECOVERED', path.rsplit('/', 1)[-1], flush=True)
+            return data
+        except EvidenceTransferInterrupted as failure:
+            print('UXM_EVIDENCE_TRANSFER_INTERRUPTED', path.rsplit('/', 1)[-1], str(failure), flush=True)
+            if attempt + 1 == EVIDENCE_ATTEMPTS:
+                raise ValueError('Calibration evidence transfer exhausted') from None
+            ensure_same_boot(expected_boot)
+            n.require(n._guard_witness == witness, 'Calibration evidence guard changed')
+    raise AssertionError('unreachable evidence transfer state')
