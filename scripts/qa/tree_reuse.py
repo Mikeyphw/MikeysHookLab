@@ -24,9 +24,15 @@ from pathlib import Path
 import qualification as q
 
 REUSE = frozenset(('ci24', 'terminal', 'adaptive', 'go'))
-# While CI24 is operator-deferred, reuse only independently replayed
-# adaptive receipts. Visual comparison and separate timing gates stay fresh.
+# CI24 remains independently deferred. The complete workspace visual/timing
+# partition is separately eligible only with exact byte replay.
 DEFERRED_REUSE = frozenset(('adaptive',))
+
+
+def permitted(plan):
+    base=DEFERRED_REUSE if plan.get('ci24_execution')=='manual-deferred' else REUSE
+    return base|{'visual'} if plan.get('visual_partition')=='workspace-v1' else base
+
 WORKFLOW = '.github/workflows/android.yml'
 WORKFLOW_ID = 425729236
 MAX_JSON = 16 * 1024 * 1024
@@ -278,7 +284,7 @@ def unpack_evidence(raw, target, budget):
         require(seen,'empty evidence archive')
 
 
-def verify_payloads(root, expected, eligible, api, inv, qual):
+def verify_payloads(root, expected, eligible, api, inv, qual, evidence=None):
     """Re-run the same read-only validators over the admitted PR bytes.
 
     The checkout is the identical merged tree; source identity in evidence
@@ -311,6 +317,10 @@ def verify_payloads(root, expected, eligible, api, inv, qual):
             if priority:
                 pf=dest/f'hooklab-priority-summary-{suffix}'
                 require({p.name for p in pf.iterdir()}=={'extended-summary.json'} and q.strict_json((pf/'extended-summary.json').read_bytes())=={c:cases[c] for c in priority},'independent priority summary mismatch')
+        if 'visual' in eligible:
+            import visual_history
+            require(evidence is not None,'missing visual aggregate evidence')
+            visual_history.verify(root,expected,dest,evidence)
         if 'go' in eligible:
             f=dest/f'hooklab-go-{suffix}'
             require({p.name for p in f.iterdir()}=={'go-receipt.json'},'Go evidence roster')
@@ -321,7 +331,7 @@ def verify_payloads(root, expected, eligible, api, inv, qual):
             tests=data['tests'];require(isinstance(tests,list) and tests and all(isinstance(t,str) and len(t)<=512 and '::' in t for t in tests) and tests==sorted(set(tests)),'invalid Go test roster')
 
 
-def admit(root, plan, api, current_run):
+def admit(root, plan, api, current_run, *, include_visual=True):
     require(plan['event']=='push' and plan['base_sha'] and plan['requested_base']==plan['base_sha'] and plan['full_reason'] is None,'fresh qualification event/base')
     head=plan['source_sha'];base=plan['base_sha'];tree=plan['source_tree']
     parents=q.git(root,'rev-list','--parents','-n','1',head).split()
@@ -371,7 +381,8 @@ def admit(root, plan, api, current_run):
     job_path=f'{prefix}/actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100'
     listing=api.json(job_path)
     jobs=provider_jobs(expected,listing,rid,attempt,prior)
-    allowed=DEFERRED_REUSE if expected.get('ci24_execution')=='manual-deferred' else REUSE
+    allowed=permitted(expected)
+    if not include_visual:allowed=allowed-{'visual'}
     eligible=sorted(g for g in allowed if expected['gates'][g]['required'])
     require(eligible,'no reusable gates')
     qual=f'hooklab-qualification-{rid}-{attempt}'
@@ -386,16 +397,21 @@ def admit(root, plan, api, current_run):
         producers.update({f'hooklab-extended-summary-{rid}-{attempt}':'adaptive / Extended UI / exact matrix aggregate',
                           f'hooklab-matrix-apks-{rid}-{attempt}':'Android build, unit tests and lint'})
         if priority:producers[f'hooklab-priority-summary-{rid}-{attempt}']='adaptive_priority / Extended UI / exact matrix aggregate'
+    if 'visual' in eligible:
+        import visual_history
+        for name,job in visual_history.producers(expected).items():
+            require(name not in producers or producers[name]==job,'visual artifact producer collision')
+            producers[name]=job
     if 'go' in eligible:producers[f'hooklab-go-{rid}-{attempt}']='HookLab / Go qualification'
     names=set(producers)
     inv=artifact_inventory(api,rid,attempt,prior,rid_repo,names,producers,listing)
-    # Independent visual reports are carried by the same upstream aggregate.
-    # They are not adopted as current visual/performance qualification.
+    # The current receipt retains original artifact identities. Visual reports
+    # are checked against the archived bytes but never copied as fresh outputs.
     members={'plan.json','receipt.json'}
     if expected['gates']['visual']['required']:members.update(VISUAL_RECEIPTS)
     evidence=read_json_zip(archive(api,inv[qual]),members,ADAPTER_RECEIPTS)
     require(evidence['plan.json']==expected and evidence['receipt.json']==q.aggregate(expected,expected,jobs),'prior qualification receipt differs from exact plan and provider results')
-    verify_payloads(root,expected,eligible,api,inv,qual)
+    verify_payloads(root,expected,eligible,api,inv,qual,evidence)
     # Preserve each artifact's independent provider identity/digest. The
     # aggregate and per-gate verification jobs in the admitted run succeeded.
     # No commit-bound artifact is copied to main or claimed rebuilt there.
@@ -403,9 +419,8 @@ def admit(root, plan, api, current_run):
     return {'schema':'hooklab.tree-reuse.v1','repository':q.REPO,'current_commit':head,'current_tree':tree,'current_base':base,'current_run':str(current_run),'current_attempt':plan['run_attempt'],'current_plan_sha256':plan['plan_sha256'],'prior_commit':prior,'prior_run':str(rid),'prior_attempt':str(attempt),'prior_pr':number,'prior_plan_sha256':expected['plan_sha256'],'prior_receipt_sha256':q.sha(q.canonical(evidence['receipt.json'])),'gates':eligible,'artifacts':inv}
 
 
-def decide(root,plan,api,current_run):
-    if plan['event']!='push':return None
-    try:return admit(root,plan,api,current_run)
+def _try_admit(root,plan,api,current_run,include_visual):
+    try:return admit(root,plan,api,current_run,include_visual=include_visual)
     except Exception as exc:
         # Fixed, non-secret diagnostics only; no provider message, URL, or
         # exception payload may reach logs. The original full gates run.
@@ -443,5 +458,17 @@ def decide(root,plan,api,current_run):
             # Classify unexpected errors without printing arbitrary payloads.
             reason=next((label for kind,label in ((urllib.error.URLError,'TRANSPORT'),(TimeoutError,'TIMEOUT'),(KeyError,'MISSING_FIELD'),(TypeError,'FIELD_TYPE'),(AttributeError,'FIELD_SHAPE'),(ImportError,'DEPENDENCY'),(zipfile.BadZipFile,'BAD_ZIP'),(OSError,'IO'),(ValueError,'VALIDATION')) if isinstance(exc,kind)),'UNEXPECTED')
             if isinstance(exc,ValueError) and re.fullmatch(r'(?:RUN|RUN_DISCOVERY|MERGE_ASSOCIATION|MERGED_PR|JOBS|ARTIFACTS)_TRANSPORT',str(exc)):reason=str(exc)
-        print('TREE_REUSE_NOT_ADMITTED: fresh required qualification '+reason,flush=True)
+        if isinstance(exc,ValueError) and re.fullmatch(r'VISUAL_REPLAY_(?:LEGACY_VISUAL|UXM_VISUAL|CALIBRATION|F07|FULL_CALIBRATION|ROUTE_CALIBRATION|WORKSPACE|M0[1-5]_TIMING|SETTINGS|TIMEOUT)',str(exc)):reason=str(exc)
+        prefix='VISUAL_REUSE_NOT_ADMITTED' if include_visual else 'TREE_REUSE_NOT_ADMITTED'
+        print(prefix+': fresh required qualification '+reason,flush=True)
         return None
+
+
+def decide(root,plan,api,current_run):
+    if plan['event']!='push':return None
+    if 'visual' in permitted(plan) and plan['gates']['visual']['required']:
+        result=_try_admit(root,plan,api,current_run,True)
+        if result:return result
+        # A visual/timing refusal never forces an otherwise valid adaptive
+        # matrix to run again. Revalidate the smaller proof from scratch.
+    return _try_admit(root,plan,api,current_run,False)

@@ -137,7 +137,7 @@ jobs:
       - name: Install prior evidence verifier dependencies
         if: github.event_name == 'push'
         continue-on-error: true
-        run: python3 -m pip install --user Pillow==11.3.0
+        run: python3 -m pip install --user Pillow==11.3.0 numpy==2.3.5
       - name: Compute exact Git-tree impact
         id: plan
         env:
@@ -145,6 +145,18 @@ jobs:
         run: |
           set -Eeuo pipefail
           mkdir -p "$RUNNER_TEMP/qualification"
+          plan="$RUNNER_TEMP/qualification/plan.json"
+          native_output="$RUNNER_TEMP/hooklab-native-output"
+          # Historical admission precedes the fresh-only Devtool adapter.
+          # Preserve the adapter's independent observation for fresh runs.
+          if [[ "$EVENT_NAME" == push && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
+            test ! -e "$native_output"
+            python3 -B scripts/qa/qualification.py plan --head "$SOURCE_SHA" --base "$BASE_SHA" --event "$EVENT_NAME" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --plan "$plan" --github-output "$native_output" --reuse "$RUNNER_TEMP/qualification/reuse.json"
+            if [[ -f "$RUNNER_TEMP/qualification/reuse.json" ]]; then
+              cat "$native_output" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
           if [[ "$GITHUB_RUN_ATTEMPT" == 1 && "$EVENT_NAME" != workflow_dispatch ]] &&
              git cat-file -e "$BASE_SHA:config/devtool-consumer-qualification.json" 2>/dev/null &&
              git diff --quiet "$BASE_SHA" "$SOURCE_SHA" -- .github/workflows .github/actions scripts/qa config; then
@@ -155,14 +167,17 @@ jobs:
             git -C "$runtime" checkout -q --detach 1f8716b62822cd80c64c089bbad1dc12953bae20
             test "$(git -C "$runtime" rev-parse HEAD)" = "1f8716b62822cd80c64c089bbad1dc12953bae20"
             export PYTHONPATH="$runtime"
+            rm -f "$plan"
             if python3 -P -B -m devtool.qualification_consumer schedule --root "$PWD" --base "$BASE_SHA" --head "$SOURCE_SHA" --event "$EVENT_NAME" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --plan "$RUNNER_TEMP/qualification/plan.json" --schedule "$RUNNER_TEMP/qualification/devtool-schedule.json" --github-output "$GITHUB_OUTPUT"; then
               :
             else
               code=$?
               test "$code" = 4
-              rm -f "$RUNNER_TEMP/qualification/plan.json"
-              python3 -B scripts/qa/qualification.py plan --head "$SOURCE_SHA" --base "$BASE_SHA" --event "$EVENT_NAME" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --plan "$RUNNER_TEMP/qualification/plan.json" --github-output "$GITHUB_OUTPUT" --reuse "$RUNNER_TEMP/qualification/reuse.json"
+              rm -f "$plan"
+              python3 -B scripts/qa/qualification.py plan --head "$SOURCE_SHA" --base "$BASE_SHA" --event "$EVENT_NAME" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --plan "$plan" --github-output "$GITHUB_OUTPUT"
             fi
+          elif [[ -f "$native_output" ]]; then
+            cat "$native_output" >> "$GITHUB_OUTPUT"
           else
             python3 -B scripts/qa/qualification.py plan --head "$SOURCE_SHA" --base "$BASE_SHA" --event "$EVENT_NAME" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --plan "$RUNNER_TEMP/qualification/plan.json" --github-output "$GITHUB_OUTPUT" --reuse "$RUNNER_TEMP/qualification/reuse.json"
           fi
@@ -201,6 +216,24 @@ jobs:
           cache: false
       - name: Install pinned Python QA dependencies
         run: python -m pip install 'playwright==1.57.0' 'Pillow==11.3.0' 'numpy==2.3.5'
+      - name: Prove original hosted visual and timing evidence replay
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/qre35-visual-performance-reuse' && github.event.pull_request.base.sha == '89041aac8def0380f58790027c64d4005c64bb9f'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          replay="$RUNNER_TEMP/visual-history-source"
+          git worktree add --detach "$replay" 89041aac8def0380f58790027c64d4005c64bb9f
+          trap 'git worktree remove "$replay"' EXIT
+          PYTHONPATH="$PWD/scripts/qa" python3 -P -B -c '
+          import os, sys
+          from pathlib import Path
+          import qualification as q, tree_reuse as r
+          root=Path(sys.argv[1])
+          plan=q.plan(root,"89041aac8def0380f58790027c64d4005c64bb9f","6d1a823dab82a4326aa408236182d6db8567e755","push","50298792423","1")
+          proof=r.decide(root,plan,r.Api(os.environ["GH_TOKEN"]),50298792423)
+          q.require(proof is not None and proof["prior_run"]=="50292603483" and proof["gates"]==["adaptive","visual"] and len(proof["artifacts"])==26,"live visual and timing replay refused")
+          print("HOSTED_VISUAL_TIMING_ADMISSION_REPLAY_PASS",proof["prior_run"],proof["prior_commit"],len(proof["artifacts"]))' "$replay"
       - name: Validate source contract
         run: python3 -B scripts/check_contract.py
       - name: Audit final UI accessibility, routing and privacy
@@ -345,7 +378,7 @@ jobs:
       - name: Install prior evidence verifier dependencies
         if: github.event_name == 'push'
         continue-on-error: true
-        run: python3 -m pip install --user Pillow==11.3.0
+        run: python3 -m pip install --user Pillow==11.3.0 numpy==2.3.5
       - uses: actions/setup-python@v6
         if: needs.visual.result == 'success'
         with:

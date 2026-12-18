@@ -51,7 +51,7 @@ class ReuseTests(unittest.TestCase):
         # Provider identity tests isolate the payload validator. Its own full
         # synthetic fixture tests below exercise the real read-only validators.
         with patch.object(r,'verify_payloads'):
-            return r.admit(self.root,self.plan,self.api,12)
+            return r.admit(self.root,self.plan,self.api,12,include_visual=False)
     def fallback(self,plan=None):
         with patch.object(r,'verify_payloads'):
             return r.decide(self.root,self.plan if plan is None else plan,self.api,12)
@@ -81,7 +81,7 @@ class ReuseTests(unittest.TestCase):
         # source_sha. Preserve the same mechanics in this synthetic provider.
         prior={**self.prior,'source_sha':self.head}
         with patch.object(q,'plan',return_value=prior),patch.object(r,'verify_payloads') as verify:
-            proof=r.admit(self.root,self.plan,self.api,12)
+            proof=r.admit(self.root,self.plan,self.api,12,include_visual=False)
         self.assertEqual(proof['gates'],['adaptive'])
         self.assertEqual(verify.call_args.args[2],['adaptive'])
         self.assertTrue(all('job_id' in a for a in proof['artifacts'].values()))
@@ -93,6 +93,38 @@ class ReuseTests(unittest.TestCase):
         self.assertEqual(receipt['gates']['visual']['verdict'],'PASS')
         with self.assertRaises(ValueError):q.aggregate(self.plan,self.plan,js,{**proof,'gates':['adaptive','ci24']})
         with self.assertRaises(ValueError):q.aggregate(self.plan,self.plan,{**js,'visual':'skipped'},proof)
+    def visual_artifacts(self):
+        import visual_history as visual
+        rows=self.api.rows[self.artpath];existing={a['name'] for a in rows['artifacts']};template=rows['artifacts'][0]
+        for i,name in enumerate(sorted(visual.producers(self.prior)),2000):
+            if name in existing:continue
+            b=archive({'fixture.json':{}});self.api.blobs[i]=b
+            rows['artifacts'].append({**template,'name':name,'id':i,'digest':'sha256:'+q.sha(b),'size_in_bytes':len(b)})
+        rows['total_count']=len(rows['artifacts'])
+    def test_visual_and_performance_are_atomic_with_adaptive_fallback(self):
+        self.deferred();self.visual_artifacts()
+        prior={**self.prior,'source_sha':self.head}
+        with patch.object(q,'plan',return_value=prior),patch.object(r,'verify_payloads') as verify:
+            proof=r.decide(self.root,self.plan,self.api,12)
+            self.assertEqual(proof['gates'],['adaptive','visual'])
+            self.assertEqual(verify.call_args.args[2],['adaptive','visual'])
+        js=jobs(self.plan);js.update(ci24='skipped',adaptive='skipped',visual='skipped')
+        receipt=q.aggregate(self.plan,self.plan,js,proof)
+        self.assertEqual(receipt['gates']['visual']['verdict'],'REUSED_TREE_QUALIFIED')
+        self.assertFalse(receipt['visual_approved'])
+        # Loss of any timing input must execute the entire visual partition.
+        rows=self.api.rows[self.artpath];rows['artifacts']=[a for a in rows['artifacts'] if a['name']!='hooklab-uxm-m05-candidate-performance-11-1'];rows['total_count']=len(rows['artifacts'])
+        with patch.object(q,'plan',return_value=prior),patch.object(r,'verify_payloads'):
+            proof=r.decide(self.root,self.plan,self.api,12)
+            self.assertEqual(proof['gates'],['adaptive'])
+            with self.assertRaises(ValueError):q.aggregate(self.plan,self.plan,js,proof)
+        # A failed actual replay also falls back to fresh visual, even with
+        # complete successful provider jobs and archive metadata.
+        self.visual_artifacts()
+        def fail_visual(root,expected,eligible,*args):
+            if 'visual' in eligible:raise ValueError('VISUAL_REPLAY_M03_TIMING')
+        with patch.object(q,'plan',return_value=prior),patch.object(r,'verify_payloads',side_effect=fail_visual):
+            self.assertEqual(r.decide(self.root,self.plan,self.api,12)['gates'],['adaptive'])
     def test_current_mixed_jobs_are_independently_observed_without_self_approval(self):
         self.deferred()
         current_path=self.prefix+'/actions/runs/12'
@@ -113,6 +145,17 @@ class ReuseTests(unittest.TestCase):
             with self.assertRaises(ValueError):r.verify_current_jobs(self.api,self.plan,{'gates':['adaptive']},js)
             row['conclusion']=old
         with self.assertRaises(ValueError):r.verify_current_jobs(self.api,self.plan,{'gates':['adaptive']},{**js,'visual':'skipped'})
+        # A reused visual call must appear as the one skipped workflow, not
+        # a partially executed timing/visual job family.
+        rows[:]=[row for row in rows if not row['name'].startswith('visual / ')]
+        rows.append({**template,'name':'visual','id':1002,'status':'completed','conclusion':'skipped'})
+        self.api.rows[current_path+'/attempts/1/jobs?per_page=100']['total_count']=len(rows)
+        mixed=r.verify_current_jobs(self.api,self.plan,{'gates':['adaptive','visual']},{**js,'visual':'skipped'})
+        self.assertEqual(mixed['jobs']['visual']['conclusion'],'skipped')
+        self.assertEqual(mixed['jobs']['design / Frozen browser reference and semantic gate']['conclusion'],'success')
+        rows[-1]['conclusion']='success'
+        with self.assertRaises(ValueError):r.verify_current_jobs(self.api,self.plan,{'gates':['adaptive','visual']},{**js,'visual':'skipped'})
+
     def test_producer_job_identity_and_interval_required(self):
         row=next(x for x in self.api.rows[self.artpath]['artifacts'] if x['name']=='hooklab-matrix-apks-11-1')
         row['created_at']=(dt.datetime.now(dt.timezone.utc)+dt.timedelta(minutes=5)).isoformat()
@@ -218,7 +261,7 @@ class ReuseTests(unittest.TestCase):
     def test_unsafe_zip_member(self):
         with self.assertRaises(ValueError):r.read_json_zip(archive({'../plan.json':{}}),{'plan.json'})
     def test_payload_admission_does_not_accept_provider_metadata_only(self):
-        with self.assertRaises(ValueError):r.admit(self.root,self.plan,self.api,12)
+        with self.assertRaises(ValueError):r.admit(self.root,self.plan,self.api,12,include_visual=False)
     def test_tampered_underlying_artifact(self):
         proof=self.admit();item=proof['artifacts']['hooklab-go-11-1'];self.api.blobs[item['id']]=b'changed'
         with self.assertRaisesRegex(ValueError,'artifact digest mismatch'):r.archive(self.api,item)

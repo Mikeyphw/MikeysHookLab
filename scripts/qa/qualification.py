@@ -225,7 +225,7 @@ def aggregate(expected, observed, jobs, reuse=None):
     require(not deferred or (expected['event']!='workflow_dispatch' and expected['gates']['ci24']['required']),'invalid deferred qualification')
     if reuse:
         import tree_reuse
-        require(reuse['current_plan_sha256']==expected['plan_sha256'] and reused and reused<=(tree_reuse.DEFERRED_REUSE if deferred else tree_reuse.REUSE) and all(expected['gates'][g]['required'] for g in reused),'reuse is not bound to required gates')
+        require(reuse['current_plan_sha256']==expected['plan_sha256'] and reused and reused<=tree_reuse.permitted(expected) and all(expected['gates'][g]['required'] for g in reused),'reuse is not bound to required gates')
     for gate in GATES:
         needed=expected['gates'][gate]['required'];result=jobs[gate]
         if deferred and gate=='ci24':
@@ -278,8 +278,10 @@ def cli():
             if a.reuse is not None and a.reuse.exists():
                 require(a.event=='push' and a.reuse.is_file() and not a.reuse.is_symlink() and a.reuse.stat().st_size<=8*1024*1024,'invalid reuse proof')
                 import tree_reuse
-                reuse=tree_reuse.admit(a.root,expected,tree_reuse.Api(os.environ.get('GH_TOKEN')),int(a.run_id))
-                require(strict_json(a.reuse.read_bytes())==reuse,'reuse evidence changed since impact planning')
+                recorded=strict_json(a.reuse.read_bytes())
+                require(isinstance(recorded,dict) and isinstance(recorded.get('gates'),list),'invalid recorded reuse gate roster')
+                reuse=tree_reuse.admit(a.root,expected,tree_reuse.Api(os.environ.get('GH_TOKEN')),int(a.run_id),include_visual='visual' in recorded['gates'])
+                require(recorded==reuse,'reuse evidence changed since impact planning')
             if a.priority_result is not None:verify_priority_result(expected,a.priority_result,reuse)
             observed=strict_json(a.plan.read_bytes())
             from rerun_artifacts import provenance_for
