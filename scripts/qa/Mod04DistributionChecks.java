@@ -77,11 +77,78 @@ public final class Mod04DistributionChecks {
             GithubRepository.Cached before=legacy.refresh(cache,key,old.issuedAt);
             GithubRepository.Cached after=moved.refresh(cache,key,next.issuedAt);
             check(moved.stable(after,after.index.entries.get(0),key,next.issuedAt).length>0);
+            refused(()->cache.readReviewed(args[3],key));
+            check(cache.readReviewed(args[5],key).index.digest.equals(next.digest));
+            final int[] commits={0};
+            cache.commitReviewed(after.index,key,next.issuedAt,()->commits[0]++);
+            refused(()->cache.commitReviewed(before.index,key,next.issuedAt,()->commits[0]++));
+            refused(()->cache.commitReviewed(after.index,key,next.expiresAt,()->commits[0]++));
+            check(commits[0]==1);
+            java.util.List<TweakSpec> specs=new java.util.ArrayList<>();
+            for(var hook:BuiltinRegistry.current().hooks())specs.add(new TweakSpec(hook.id,hook.packageName,hook.minVersion,hook.maxVersion));
+            var chat=new UnifiedCatalog(specs).module("chatgpt");
+            check(CatalogUpdates.state(after.index,next.issuedAt,chat,Map.of("com.openai.chatgpt",2632128L),"1.1.0",null)==UnifiedCatalog.Update.AVAILABLE);
             refused(()->legacy.refresh(cache,key,old.issuedAt));
             refused(()->legacy.stable(before,before.index.entries.get(0),key,old.issuedAt));
         }
     }
+    private static void catalogReview(String[] args)throws Exception{
+        byte[] key=bytes(Path.of(args[2]));
+        DistributionIndex index=DistributionIndex.verify(bytes(Path.of(args[1])),key,args[3]);
+        var known=index.entries.get(0);var moved=index.entries.get(1);var future=index.entries.get(2);
+        var target=known.targets().get(0);
+        check(known.hostReviewed()&&target.packageName.equals("com.openai.chatgpt"));
+        check(target.minVersion==2632128L&&target.maxVersion==2632128L);
+        try{known.targets().clear();throw new AssertionError("mutable signed targets");}catch(UnsupportedOperationException expected){}
+        check(!moved.hostReviewed()&&!future.hostReviewed());
+        check(!moved.compatible(Map.of("com.example.unreviewed",2632128L,"com.openai.chatgpt",2632128L)));
+        check(!future.compatible(Map.of("com.example.unreviewed",2632128L)));
+        check(index.newest(future.module,Map.of("com.example.unreviewed",2632128L),null,null)==null);
+        check(index.revoked.contains(known.sha256));
+        check(index.newest(known.module,Map.of("com.openai.chatgpt",2632128L),null,null)==null);
+        check(!index.fresh(index.expiresAt));
+    }
+    private static void catalogCache(String[] args)throws Exception{
+        byte[] key=bytes(Path.of(args[2]));
+        DistributionIndex old=DistributionIndex.verify(bytes(Path.of(args[1])),key,DistributionIndex.OFFICIAL);
+        DistributionIndex moved=DistributionIndex.verify(bytes(Path.of(args[3])),key,DistributionIndex.MODULES);
+        DistributionIndex successor=DistributionIndex.verify(bytes(Path.of(args[4])),key,DistributionIndex.MODULES);
+        Path root=Path.of(args[5]);GithubRepository.Cache cache=new GithubRepository.Cache(root);
+        // Actual refresh uses the production transport and verifies RSA and
+        // revision; fixture transport carries no credentials or pack assets.
+        for(DistributionIndex value:java.util.List.of(old,moved,successor)){
+            GithubRepository.Transport transport=(uri,accept,credential,etag,max)->{
+                check(credential==null);
+                if(uri.getPath().endsWith("/releases")){
+                    String json="[{\"tag_name\":\"hooklab-index-r"+value.revision+"\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"hooklab-index.json\",\"size\":"+value.encoded().length+",\"id\":999}]}]";
+                    return new GithubRepository.Reply(200,json.getBytes(StandardCharsets.UTF_8),null,null);
+                }
+                return new GithubRepository.Reply(200,value.encoded(),null,null);
+            };
+            try(GithubRepository api=new GithubRepository(value.repository,null,transport)){
+                check(api.refresh(cache,key,1000).index.digest.equals(value.digest));
+            }
+            if(value==moved){
+                refused(()->cache.readReviewed(old.repository,key));
+                final int[] actions={0};
+                cache.commitReviewed(moved,key,1000,()->actions[0]++);
+                refused(()->cache.commitReviewed(old,key,1000,()->actions[0]++));
+                check(actions[0]==1);
+            }
+        }
+        final int[] actions={0};
+        refused(()->cache.commitReviewed(moved,key,1000,()->actions[0]++));
+        refused(()->cache.commitReviewed(successor,key,2000,()->actions[0]++));
+        check(actions[0]==0&&cache.readReviewed(moved.repository,key).index.revoked.contains(moved.entries.get(0).sha256));
+        java.util.List<TweakSpec> specs=new java.util.ArrayList<>();
+        for(var hook:BuiltinRegistry.current().hooks())specs.add(new TweakSpec(hook.id,hook.packageName,hook.minVersion,hook.maxVersion));
+        var chat=new UnifiedCatalog(specs).module("chatgpt");var versions=Map.of("com.openai.chatgpt",2632128L);
+        check(CatalogUpdates.state(moved,1000,chat,versions,"1.1.0",null)==UnifiedCatalog.Update.AVAILABLE);
+        check(CatalogUpdates.state(successor,1000,chat,versions,"1.1.0",null)==UnifiedCatalog.Update.NONE);
+    }
     public static void main(String[] args)throws Exception{
+        if("catalog-cache".equals(args[0])){catalogCache(args);return;}
+        if("catalog-review".equals(args[0])){catalogReview(args);return;}
         if("relocation-cache".equals(args[0])){relocationCache(args);return;}
         if("transition".equals(args[0])){byte[] key=bytes(Path.of(args[2]));DistributionIndex next=DistributionIndex.verify(bytes(Path.of(args[1])),key,args[3]);next.successor(DistributionIndex.verify(bytes(Path.of(args[4])),key,args[5]));return;}
         if("profiles".equals(args[0])){qualificationProfiles(Path.of(args[1]),args[2]);return;}

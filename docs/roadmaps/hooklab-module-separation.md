@@ -234,3 +234,44 @@ automatic release or consumer repin is implied. The SDK test fixture now
 derives archive name and conflict tag from the actual version contract,
 and the fast regression exercises actual producer source admission and
 stale-pin refusal without a Java toolchain.
+
+## SEP08 — Signed catalog review and explicit host boundaries
+
+The selected, user-reviewed repository is now the shared source of the
+Repository and Modules update projections; existing legacy selection is
+preserved. Both reads enforce SEP07 one-way publisher continuity even when
+offline. No cache is treated as install authorization. A signed index from
+the Modules repository uses the same pinned publisher and host qualification
+contract as before; the signed format and release authority are unchanged.
+
+Version history presents the exact repository, publisher, revision, catalog
+digest, archive digest, provenance, revocation, signed hook IDs, target
+packages and version bounds. Advertised modules outside the host catalog are
+discoverable for review, but not installable. Changed/unsupported host target
+rosters are visibly identified, not silently added to the host registry.
+Known targets are compared to the independently reviewed APK policy and
+PackageManager observations. Unknown/hidden packages are not assumed
+installed or approved. Revoked local archives are identified for explicit
+operator review; no signed metadata can silently activate, roll back, remove,
+or reconfigure an installed pack.
+
+Stable install confirmation identifies the exact catalog and target roster
+for the batch. It obtains a fresh signature-verified index again, then
+serializes the local transaction with a rechecked cache identity and freshness.
+A changed revision, revoked candidate, changed host version, moved source,
+ended review or changed store digest refuses the transaction. Scope and
+publication remain separate existing explicit operations. The host's Android
+visibility declarations and LSPosed scope roster are unchanged. A future
+target outside that reviewed roster requires a reviewed host APK update; a
+valid publisher signature alone must not expand host capabilities.
+
+The JVM testkit inventory changes, so SDK distribution 1.0.2 pins the exact
+new inputs without changing SDK ABI 1 or API 102. Prior binary SDK locks and
+published artifacts are immutable; a new SDK release requires its ordinary
+protected full CI24 publication route.
+
+Acceptance includes real Java RSA verification, repository/cache continuity,
+expired and superseded review refusal, revoked/unknown target controls, and
+exact host manifest/scope parity. Hosted Android compile, visual and
+integration gates and actual protected publication/device acceptance are
+separate evidence. CI24 remains explicit manual-full.

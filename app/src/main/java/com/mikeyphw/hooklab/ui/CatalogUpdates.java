@@ -7,12 +7,13 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Read-only projection from a signature-verified index and verified pack catalog.
+ * The caller must read the explicitly selected source through Cache.readReviewed.
  * A cached index is not permission to download, publish, or activate a pack. */
 public final class CatalogUpdates {
     private CatalogUpdates() { }
     public static UnifiedCatalog.Update state(DistributionIndex index,long now,UnifiedCatalog.Module module,
             Map<String,Long> versions,String installed,String pin) {
-        if(index==null||!index.fresh(now)||!DistributionIndex.OFFICIAL.equals(index.repository)||installed==null)
+        if(index==null||!index.fresh(now)||installed==null)
             return UnifiedCatalog.Update.UNKNOWN;
         for(String pkg:module.group.packages)if(!versions.containsKey(pkg))return UnifiedCatalog.Update.UNKNOWN;
         return index.newest(module.descriptor.id,versions,installed,pin)==null?UnifiedCatalog.Update.NONE:UnifiedCatalog.Update.AVAILABLE;

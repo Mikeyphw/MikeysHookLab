@@ -64,12 +64,40 @@ public final class DistributionIndex {
             qualificationAssetId=positive(m,"qualification_asset_id",Long.MAX_VALUE);require(qualificationAssetId!=assetId);qualificationSha256=hash(m,"qualification_sha256",64);qualificationSize=positive(m,"qualification_size",MAX_RECEIPT);
             workflowId=positive(m,"workflow_id",Long.MAX_VALUE);inputSha256=hash(m,"input_sha256",64);changelog=text(m,"changelog");require(changelog.length()<=1000&&changelog.chars().allMatch(c->c>=32&&c<=126||c==10));
         }
-        public boolean compatible(Map<String,Long> versions){
-            if(sdkMin>HookSdk.VERSION||sdkMax<HookSdk.VERSION||!PackPolicy.settingsAllowed(module,settingsSchema,version))return false;
-            Map<String,HookSdk.HookDescriptor> expected=new TreeMap<>();for(HookSdk.HookDescriptor h:PackPolicy.hooks().values())if(h.moduleId.equals(module))expected.put(h.id,h);
-            for(Object item:list(manifest,"hooks",32)){Map<?,?> h=object(item);HookSdk.HookDescriptor descriptor=expected.remove(text(h,"id"));if(descriptor==null||!descriptor.packageName.equals(text(h,"package"))||descriptor.minVersion!=number(h,"min_version")||descriptor.maxVersion!=number(h,"max_version"))return false;
-                Long version=versions.get(descriptor.packageName);if(version==null||version<descriptor.minVersion||version>descriptor.maxVersion)return false;}
+        /** Signed advertised target, not a host authorization or a scope grant. */
+        public static final class Target {
+            public final String id, packageName;
+            public final long minVersion, maxVersion;
+            private Target(Map<?,?> row){
+                id=text(row,"id");packageName=text(row,"package");
+                minVersion=number(row,"min_version");maxVersion=number(row,"max_version");
+            }
+        }
+        public List<Target> targets(){
+            List<Target> result=new ArrayList<>();
+            for(Object row:list(manifest,"hooks",32))result.add(new Target(object(row)));
+            return List.copyOf(result);
+        }
+        /** The signed manifest may advertise future capabilities; only the
+         * parent APK can admit its exact reviewed module and target roster. */
+        public boolean hostReviewed(){
+            if(!PackPolicy.MODULES.contains(module)||sdkMin>HookSdk.VERSION||sdkMax<HookSdk.VERSION||
+                    !PackPolicy.settingsAllowed(module,settingsSchema,version))return false;
+            Map<String,HookSdk.HookDescriptor> expected=new TreeMap<>();
+            for(HookSdk.HookDescriptor h:PackPolicy.hooks().values())if(h.moduleId.equals(module))expected.put(h.id,h);
+            for(Target t:targets()){
+                HookSdk.HookDescriptor h=expected.remove(t.id);
+                if(h==null||!h.packageName.equals(t.packageName)||h.minVersion!=t.minVersion||h.maxVersion!=t.maxVersion)return false;
+            }
             return expected.isEmpty();
+        }
+        public boolean compatible(Map<String,Long> versions){
+            if(!hostReviewed())return false;
+            for(Target t:targets()){
+                Long version=versions.get(t.packageName);
+                if(version==null||version<t.minVersion||version>t.maxVersion)return false;
+            }
+            return true;
         }
         public HookPack.Verified verifyPack(byte[] bytes,byte[] publicKey)throws GeneralSecurityException {
             require(bytes!=null&&bytes.length==size&&sha256.equals(HookPack.digest(bytes)));HookPack.Verified pack=HookPack.verify(bytes,publicKey);PackPolicy.verifyMigration(pack);

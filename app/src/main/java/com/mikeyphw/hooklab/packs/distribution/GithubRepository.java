@@ -111,6 +111,20 @@ public final class GithubRepository implements AutoCloseable {
             if(Files.exists(root,LinkOption.NOFOLLOW_LINKS))require(Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS),"CACHE_REFUSED");Path p=file(repo,key);if(!Files.exists(p,LinkOption.NOFOLLOW_LINKS))return null;require(Files.isRegularFile(p,LinkOption.NOFOLLOW_LINKS)&&Files.size(p)<=DistributionIndex.MAX_BYTES+512,"CACHE_REFUSED");byte[] all=Files.readAllBytes(p);int a=-1,b=-1;for(int i=0;i<all.length&&b<0;i++)if(all[i]=='\n'){if(a<0)a=i;else b=i;}
             require(a>0&&a<22&&b>a&&b-a<256,"CACHE_REFUSED");long asset=Long.parseLong(new String(all,0,a,java.nio.charset.StandardCharsets.US_ASCII));String t=new String(all,a+1,b-a-1,java.nio.charset.StandardCharsets.US_ASCII);require(asset>0&&(t.isEmpty()||etag(t)!=null),"CACHE_REFUSED");return new Cached(DistributionIndex.verify(Arrays.copyOfRange(all,b+1,all.length),key,repo),asset,etag(t),false);
         }}
+        /** Presentation and commit review must obey relocation too. Raw read is
+         * reserved for continuity history and conditional transport requests. */
+        public Cached readReviewed(String repo,byte[] key)throws IOException,GeneralSecurityException {synchronized(LOCK){
+            Cached value=read(repo,key);
+            if(value!=null)continuity(value.index,key);
+            return value;
+        }}
+        @FunctionalInterface public interface ReviewedAction {void run()throws Exception;}
+        /** Confirm the exact fresh review and serialize it against cache updates. */
+        public void commitReviewed(DistributionIndex review,byte[] key,long now,ReviewedAction action)throws Exception {synchronized(LOCK){
+            Cached current=readReviewed(review.repository,key);
+            require(current!=null&&current.index.digest.equals(review.digest)&&current.index.fresh(now),"UPDATE_REVIEW_STALE");
+            action.run();
+        }}
         public void continuity(DistributionIndex value,byte[] key)throws IOException,GeneralSecurityException {synchronized(LOCK){
             Cached old=read(value.repository,key);value.successor(old==null?null:old.index);
             if(DistributionIndex.MODULES.equals(value.repository)){
