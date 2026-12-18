@@ -105,3 +105,38 @@ Unexpected output, preexisting packages, boot/user drift and incomplete readines
 refuse. There is no automatic uninstall, app data clear, acquisition retry or
 change to APK digests, UI assertions or aggregate qualification. Hosted emulator
 acceptance remains independent of local fixture tests.
+
+## SEP03 — Merlin external source authority
+
+SEP02B was merged at Modules commit `7cf5b3bbca53fc2b0432aedc5207d1ca41bafd15`.
+The exact postmerge unsigned candidate (run 50350083977) is independently
+reviewed in `config/merlin-external-source.json`: repository ID, commit/tree,
+source/evidence member hashes, reviewed SDK lock, candidate artifact identity,
+manifest and DEX digest. Modules is now public; no cross-repository token,
+private credential, or signing key is needed for source acquisition.
+
+Both hosted pack routes use the same external Merlin builder. It reads only
+the reviewed source blobs from the fixed repository, verifies the exact
+commit/tree, regular-file roster, Git object hashes and SHA-256, and independently
+acquires the public binary SDK against the pinned lock. It executes no external
+build scripts. Only external Merlin Java classes are compiled into DEX with
+the existing pinned Android SDK and D8; byte-for-byte parity with the reviewed
+Modules candidate is mandatory. There is no historical host source fallback.
+The separately pinned historical mirror remains for review and legacy fixtures
+until SEP09; subsequent reviewed external source revisions need not change it.
+
+The existing host authority signs the ordinary ephemeral-test archives and
+qualifies real ART class loading, independent Go/Java verification, isolated
+production store trust and import, invalid confirmation and absent-scope
+refusals. The native visual route also installs the personal-channel emulator
+fixture through the production store and checks the actual Merlin manager
+version, with hooks remaining disabled. No real LSPosed target is invoked or
+user-controlled signing authority changed. The protected release verifier
+requires that the independently retrieved signed and unsigned payloads agree
+with the external DEX lock. Existing personal release signing, version
+continuity, scope and runtime selection remain host-owned.
+
+Acceptance requires the exact hosted build and manager/ART gates to pass.
+The Modules postmerge unsigned receipt is not host ART, device, or
+production release acceptance. CI24 remains subject to the existing explicit
+manual-full policy; do not report it as passed if deferred.
