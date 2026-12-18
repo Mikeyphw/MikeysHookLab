@@ -139,25 +139,25 @@ class ReuseTests(unittest.TestCase):
                 calls.append(p)
                 if len(calls)==1:return []
             return original(p)
-        with patch.object(self.api,'json',side_effect=delayed),patch.object(r.time,'sleep') as sleep:
+        with patch.object(self.api,'json',side_effect=delayed),patch.object(r,'time') as clock:
             self.assertEqual(self.admit()['prior_pr'],37)
-            sleep.assert_called_once_with(2)
+            clock.sleep.assert_called_once_with(2)
         self.api.rows[self.prpath]['merge_commit_sha']='0'*40
-        with patch.object(r.time,'sleep') as sleep:
+        with patch.object(r,'time') as clock:
             self.assertIsNone(self.fallback())
-            sleep.assert_not_called()
+            clock.sleep.assert_not_called()
     def test_provider_http_diagnostics_are_safe_and_transient_retries_bounded(self):
         import contextlib
         import urllib.error
         api=r.Api('secret-token')
         path=self.prefix+'/actions/runs?head_sha='+self.pr
         error=lambda code:urllib.error.HTTPError('https://secret.example/token',code,'secret message',{},None)
-        with patch.object(api.opener,'open',side_effect=error(403)) as op,patch.object(r.time,'sleep') as sleep:
+        with patch.object(api.opener,'open',side_effect=error(403)) as op,patch.object(r,'time') as clock:
             with self.assertRaisesRegex(r.ProviderError,'^RUN_DISCOVERY_HTTP_403$'):api.json(path)
-            self.assertEqual(op.call_count,1);sleep.assert_not_called()
-        with patch.object(api.opener,'open',side_effect=[error(503),error(503),error(503)]) as op,patch.object(r.time,'sleep') as sleep:
+            self.assertEqual(op.call_count,1);clock.sleep.assert_not_called()
+        with patch.object(api.opener,'open',side_effect=[error(503),error(503),error(503)]) as op,patch.object(r,'time') as clock:
             with self.assertRaisesRegex(r.ProviderError,'^RUN_DISCOVERY_HTTP_503$'):api.json(path)
-            self.assertEqual(op.call_count,3);self.assertEqual(sleep.call_count,2)
+            self.assertEqual(op.call_count,3);self.assertEqual(clock.sleep.call_count,2)
         with patch.object(r,'admit',side_effect=r.ProviderError('RUN_DISCOVERY',403)),contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertIsNone(r.decide(self.root,self.plan,self.api,12))
             self.assertIn('RUN_DISCOVERY_HTTP_403',out.getvalue())
