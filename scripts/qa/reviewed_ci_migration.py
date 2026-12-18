@@ -18,6 +18,10 @@ QRE35_HF01_PREIMAGE="147e2a4bd5216b41560e649eaf0203cdb1f63b2c"
 QRE35_HF01_PREIMAGE_PIN="9f7d5a162779b58e61fc7dffd415199b2ecad41fd91d364162bdd521336fc9ee"
 QRE35_HF01_DELTA_PIN="212629ff69b69cb8d4d532bb5c5512ac3e0ffbffc8bfaebfb47fb6ec7f220819"
 
+QRE35_VISUAL_PREIMAGE="89041aac8def0380f58790027c64d4005c64bb9f"
+QRE35_VISUAL_PREIMAGE_PIN="5bd38914ebd53488228c0e29424adfe7693ae6ddd3cc38e696ef10f9245b28fd"
+QRE35_VISUAL_DELTA_PIN="b52bcfcdccdcea72a6cb320b2dc2c374991dbb970cd1ae2a7be17a0893d4ef5b"
+
 def assert_reviewed_workflow(test, name, historical=None):
     path='.github/workflows/'+name
     old=subprocess.check_output(['git','show',PREIMAGE+':'+path],cwd=ROOT)
@@ -54,6 +58,16 @@ def assert_reviewed_workflow(test, name, historical=None):
         test.assertEqual(hf01['workflow'],name)
         patch=hf01['unified_diff'].encode()
         test.assertEqual(hashlib.sha256(patch).hexdigest(),QRE35_HF01_DELTA_PIN)
-        actual=''.join(difflib.unified_diff(enrolled.decode().splitlines(True),current.decode().splitlines(True),fromfile='before',tofile='after')).encode()
+        prior=subprocess.check_output(['git','show',QRE35_VISUAL_PREIMAGE+':'+path],cwd=ROOT)
+        test.assertEqual(hashlib.sha256(prior).hexdigest(),QRE35_VISUAL_PREIMAGE_PIN)
+        actual=''.join(difflib.unified_diff(enrolled.decode().splitlines(True),prior.decode().splitlines(True),fromfile='before',tofile='after')).encode()
+        test.assertEqual(actual,patch)
+        visual=json.loads((ROOT/'scripts/qa/fixtures/qre35-visual-history-android.yml.json').read_text())
+        test.assertEqual(set(visual),{'schema','workflow','unified_diff'})
+        test.assertEqual(visual['schema'],'hooklab.reviewed-workflow-delta.v1')
+        test.assertEqual(visual['workflow'],name)
+        patch=visual['unified_diff'].encode()
+        test.assertEqual(hashlib.sha256(patch).hexdigest(),QRE35_VISUAL_DELTA_PIN)
+        actual=''.join(difflib.unified_diff(prior.decode().splitlines(True),current.decode().splitlines(True),fromfile='before',tofile='after')).encode()
         test.assertEqual(actual,patch)
     return old
