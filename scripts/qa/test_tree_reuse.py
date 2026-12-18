@@ -38,14 +38,14 @@ class ReuseTests(unittest.TestCase):
         run={'id':11,'workflow_id':r.WORKFLOW_ID,'path':r.WORKFLOW,'head_sha':self.pr,'head_branch':'feature','event':'pull_request','run_attempt':1,'status':'completed','conclusion':'success','repository':repo,'head_repository':repo,'pull_requests':[{'number':37}],'created_at':(now-dt.timedelta(minutes=5)).isoformat(),'updated_at':(now-dt.timedelta(minutes=2)).isoformat()}
         self.runpath=self.prefix+'/actions/runs/11';self.jobpath=self.runpath+'/attempts/1/jobs?per_page=100';self.artpath=self.runpath+'/artifacts?per_page=100';self.prpath=self.prefix+'/pulls/37';self.api.rows.update({self.prefix+'/actions/runs/12':{**run,'id':12,'event':'push','head_sha':self.head,'head_branch':'main'},self.prefix+'/commits/'+self.head+'/pulls?per_page=100':[pr],self.prpath:pr,self.prefix+f'/actions/workflows/{r.WORKFLOW_ID}/runs?head_sha={self.pr}&event=pull_request&per_page=100':{'total_count':1,'workflow_runs':[run]},self.runpath:run})
         names={n:'success' for n in r.BASE_JOBS|set(r.DIRECT.values())|{'design / Frozen browser reference and semantic gate','visual / Real Activity native visual candidate gate','adaptive / Extended UI / exact matrix aggregate','ci24 / Summarize all 24 shards (fail closed)'}|{f'ci24 / JVM / shard {i}/24' for i in range(1,25)}|{'adaptive / Adaptive UI / '+c for c in q.CASES if c not in q.PRIORITY_CASES}|{'adaptive_priority / Adaptive UI / '+c for c in q.PRIORITY_CASES}|{'adaptive_priority / Extended UI / exact matrix aggregate'}}
-        names.update({'visual / Workspace calibration on isolated API36 emulator':'success','visual / Exact visual calibration partition aggregate':'success'})
+        names.update({'visual / Workspace calibration on isolated API36 emulator':'success','visual / Exact visual calibration partition aggregate':'success','visual / Exact predecessor and candidate Settings timing comparison':'success'})
         names.update({'functional':'skipped','adaptive / Extended UI / exact shared APK build':'skipped','adaptive_priority / Extended UI / exact shared APK build':'skipped','ci24 / Standalone dependency preparation':'skipped'})
-        rr=[{'name':n,'conclusion':v,'run_id':11,'run_attempt':1,'head_sha':self.pr,'status':'completed'} for n,v in names.items()];self.api.rows[self.jobpath]={'total_count':len(rr),'jobs':rr}
-        self.qual='hooklab-qualification-11-1';artifacts={self.qual:archive({'plan.json':prior,'receipt.json':q.aggregate(prior,prior,jobs(prior))})}
+        rr=[{'name':n,'id':i,'conclusion':v,'run_id':11,'run_attempt':1,'head_sha':self.pr,'status':'completed','started_at':(now-dt.timedelta(minutes=5)).isoformat(),'completed_at':(now-dt.timedelta(minutes=2)).isoformat()} for i,(n,v) in enumerate(names.items(),1)];self.api.rows[self.jobpath]={'total_count':len(rr),'jobs':rr}
+        self.qual='hooklab-qualification-11-1';artifacts={self.qual:archive({'plan.json':prior,'receipt.json':q.aggregate(prior,prior,jobs(prior)),**{name:{} for name in r.VISUAL_RECEIPTS}})}
         for n in {f'hooklab-ci24-11-1-shard-{i}' for i in range(1,25)}|{'hooklab-ci24-11-1-summary','hooklab-dependencies-11-1','hooklab-extended-summary-11-1','hooklab-priority-summary-11-1','hooklab-matrix-apks-11-1','hooklab-go-11-1'}|{f'hooklab-extended-11-1-{c}' for c in q.CASES}:artifacts[n]=archive({'fixture.json':{}})
         aa=[]
         for i,(n,b) in enumerate(artifacts.items(),1):
-            self.api.blobs[i]=b;aa.append({'id':i,'name':n,'digest':'sha256:'+q.sha(b),'size_in_bytes':len(b),'expired':False,'expires_at':(now+dt.timedelta(days=1)).isoformat(),'workflow_run':{'id':11,'head_sha':self.pr,'repository_id':1,'head_repository_id':1}})
+            self.api.blobs[i]=b;aa.append({'id':i,'name':n,'digest':'sha256:'+q.sha(b),'size_in_bytes':len(b),'expired':False,'created_at':(now-dt.timedelta(minutes=3)).isoformat(),'expires_at':(now+dt.timedelta(days=1)).isoformat(),'workflow_run':{'id':11,'head_sha':self.pr,'repository_id':1,'head_repository_id':1}})
         self.api.rows[self.artpath]={'total_count':len(aa),'artifacts':aa}
     def admit(self):
         # Provider identity tests isolate the payload validator. Its own full
@@ -60,6 +60,66 @@ class ReuseTests(unittest.TestCase):
         j=jobs(self.plan);j.update({g:'skipped' for g in proof['gates']});receipt=q.aggregate(self.plan,self.plan,j,proof)
         self.assertEqual(receipt['overall'],'PASS_TARGETED_HOSTED_WITH_REUSE');self.assertEqual(receipt['gates']['adaptive']['verdict'],'REUSED_TREE_QUALIFIED');self.assertEqual(receipt['gates']['android']['verdict'],'PASS');self.assertFalse(receipt['physical_device_qualified']);self.assertEqual(receipt['tree_reuse']['prior_commit'],self.pr)
         with self.assertRaises(ValueError):q.aggregate(self.plan,self.plan,j)
+    def deferred(self):
+        # The test's provider fixture already models the exact tree/merge. Set
+        # the reviewed plan flag on both records and rehash; mock only plan
+        # recomputation in the deferred admission test.
+        for plan in (self.plan,self.prior):
+            plan['ci24_execution']='manual-deferred';plan.pop('plan_sha256');plan['plan_sha256']=q.sha(q.canonical(plan))
+        listing=self.api.rows[self.jobpath]
+        listing['jobs']=[j for j in listing['jobs'] if not j['name'].startswith('ci24 / ')]
+        exemplar=listing['jobs'][0]
+        listing['jobs'].append({**exemplar,'name':'ci24','id':999,'conclusion':'skipped'})
+        listing['total_count']=len(listing['jobs'])
+        j=jobs(self.prior);j['ci24']='skipped'
+        b=archive({'plan.json':self.prior,'receipt.json':q.aggregate(self.prior,self.prior,j),**{name:{} for name in r.VISUAL_RECEIPTS}})
+        row=next(x for x in self.api.rows[self.artpath]['artifacts'] if x['name']==self.qual)
+        self.api.blobs[row['id']]=b;row.update(digest='sha256:'+q.sha(b),size_in_bytes=len(b))
+    def test_deferred_ci24_allows_only_independently_replayed_adaptive(self):
+        self.deferred()
+        # admit reconstructs the PR plan using the merge commit then rewrites
+        # source_sha. Preserve the same mechanics in this synthetic provider.
+        prior={**self.prior,'source_sha':self.head}
+        with patch.object(q,'plan',return_value=prior),patch.object(r,'verify_payloads') as verify:
+            proof=r.admit(self.root,self.plan,self.api,12)
+        self.assertEqual(proof['gates'],['adaptive'])
+        self.assertEqual(verify.call_args.args[2],['adaptive'])
+        self.assertTrue(all('job_id' in a for a in proof['artifacts'].values()))
+        js=jobs(self.plan);js.update(ci24='skipped',adaptive='skipped')
+        receipt=q.aggregate(self.plan,self.plan,js,proof)
+        self.assertEqual(receipt['overall'],'UI_STABILIZATION_NOT_FULLY_QUALIFIED')
+        self.assertEqual(receipt['gates']['ci24']['verdict'],'DEFERRED_MANUAL')
+        self.assertEqual(receipt['gates']['adaptive']['verdict'],'REUSED_TREE_QUALIFIED')
+        self.assertEqual(receipt['gates']['visual']['verdict'],'PASS')
+        with self.assertRaises(ValueError):q.aggregate(self.plan,self.plan,js,{**proof,'gates':['adaptive','ci24']})
+        with self.assertRaises(ValueError):q.aggregate(self.plan,self.plan,{**js,'visual':'skipped'},proof)
+    def test_current_mixed_jobs_are_independently_observed_without_self_approval(self):
+        self.deferred()
+        current_path=self.prefix+'/actions/runs/12'
+        self.api.rows[current_path].update(status='in_progress',conclusion=None)
+        rows=[{**j,'run_id':12,'head_sha':self.head} for j in self.api.rows[self.jobpath]['jobs']
+              if not j['name'].startswith(('adaptive / ','adaptive_priority / '))]
+        template=rows[0]
+        for i,name in enumerate(('adaptive','adaptive_priority'),1000):rows.append({**template,'name':name,'id':i,'conclusion':'skipped'})
+        agg=next(j for j in rows if j['name']=='HookLab / targeted qualification');agg.update(status='in_progress',conclusion=None)
+        self.api.rows[current_path+'/attempts/1/jobs?per_page=100']={'total_count':len(rows),'jobs':rows}
+        js=jobs(self.plan);js.update(ci24='skipped',adaptive='skipped')
+        result=r.verify_current_jobs(self.api,self.plan,{'gates':['adaptive']},js)
+        self.assertFalse(result['qualification_conferred'])
+        self.assertIsNone(result['jobs']['HookLab / targeted qualification']['conclusion'])
+        self.assertEqual(result['jobs']['adaptive']['conclusion'],'skipped')
+        for name in ('adaptive','visual / Exact predecessor and candidate Settings timing comparison'):
+            row=next(j for j in rows if j['name']==name);old=row['conclusion'];row['conclusion']='failure'
+            with self.assertRaises(ValueError):r.verify_current_jobs(self.api,self.plan,{'gates':['adaptive']},js)
+            row['conclusion']=old
+        with self.assertRaises(ValueError):r.verify_current_jobs(self.api,self.plan,{'gates':['adaptive']},{**js,'visual':'skipped'})
+    def test_producer_job_identity_and_interval_required(self):
+        row=next(x for x in self.api.rows[self.artpath]['artifacts'] if x['name']=='hooklab-matrix-apks-11-1')
+        row['created_at']=(dt.datetime.now(dt.timezone.utc)+dt.timedelta(minutes=5)).isoformat()
+        self.assertIsNone(self.fallback())
+        row['created_at']=self.api.rows[self.jobpath]['jobs'][0]['started_at']
+        next(j for j in self.api.rows[self.jobpath]['jobs'] if j['name']=='Android build, unit tests and lint')['id']=None
+        self.assertIsNone(self.fallback())
     def test_wrong_event_and_direct_push(self):
         self.assertIsNone(self.fallback({**self.plan,'event':'workflow_dispatch'}));self.assertIsNone(self.fallback({**self.plan,'base_sha':self.pr,'requested_base':self.pr}))
     def test_unexpected_validator_exception_falls_back(self):
@@ -102,9 +162,17 @@ class ReuseTests(unittest.TestCase):
     def test_tampered_receipt_digest(self):
         self.api.blobs[1]=b'tampered';self.assertIsNone(self.fallback())
     def test_wrong_plan_even_with_matching_artifact_digest(self):
-        b=archive({'plan.json':{**self.prior,'policy_sha256':'0'*64},'receipt.json':q.aggregate(self.prior,self.prior,jobs(self.prior))});self.api.blobs[1]=b;self.api.rows[self.artpath]['artifacts'][0].update(digest='sha256:'+q.sha(b),size_in_bytes=len(b));self.assertIsNone(self.fallback())
+        b=archive({'plan.json':{**self.prior,'policy_sha256':'0'*64},'receipt.json':q.aggregate(self.prior,self.prior,jobs(self.prior)),**{name:{} for name in r.VISUAL_RECEIPTS}});self.api.blobs[1]=b;self.api.rows[self.artpath]['artifacts'][0].update(digest='sha256:'+q.sha(b),size_in_bytes=len(b));self.assertIsNone(self.fallback())
     def test_forbidden_gate_reuse_and_rerun_mismatch(self):
         proof=self.admit();j=jobs(self.plan);j.update({g:'skipped' for g in proof['gates']});self.assertRaises(ValueError,q.aggregate,self.plan,self.plan,j,{**proof,'gates':['android']});self.assertRaises(ValueError,q.aggregate,self.plan,self.plan,{**j,'adaptive':'success'},proof)
+    def test_known_aggregate_receipts_are_exact_and_optional_adapter_pair_is_atomic(self):
+        names={'plan.json','receipt.json'}|r.VISUAL_RECEIPTS
+        data={name:{} for name in names}
+        self.assertEqual(r.read_json_zip(archive(data),names,r.ADAPTER_RECEIPTS),data)
+        pair={**data,**{name:{} for name in r.ADAPTER_RECEIPTS}}
+        self.assertEqual(r.read_json_zip(archive(pair),names,r.ADAPTER_RECEIPTS),pair)
+        for amended in ({**data,'unreviewed.json':{}},{**data,'devtool-observation.json':{}},{k:v for k,v in data.items() if k!='uxm-receipt.json'}):
+            with self.assertRaises(ValueError):r.read_json_zip(archive(amended),names,r.ADAPTER_RECEIPTS)
     def test_unsafe_zip_member(self):
         with self.assertRaises(ValueError):r.read_json_zip(archive({'../plan.json':{}}),{'plan.json'})
     def test_payload_admission_does_not_accept_provider_metadata_only(self):

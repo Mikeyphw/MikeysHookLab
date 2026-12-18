@@ -222,10 +222,10 @@ def aggregate(expected, observed, jobs, reuse=None):
     rows={}
     reused=set(reuse['gates']) if reuse else set()
     deferred=expected.get('ci24_execution')=='manual-deferred'
-    require(not deferred or (expected['event']!='workflow_dispatch' and expected['gates']['ci24']['required'] and not reuse),'invalid deferred qualification')
+    require(not deferred or (expected['event']!='workflow_dispatch' and expected['gates']['ci24']['required']),'invalid deferred qualification')
     if reuse:
         import tree_reuse
-        require(reuse['current_plan_sha256']==expected['plan_sha256'] and reused and reused<=tree_reuse.REUSE and all(expected['gates'][g]['required'] for g in reused),'reuse is not bound to required gates')
+        require(reuse['current_plan_sha256']==expected['plan_sha256'] and reused and reused<=(tree_reuse.DEFERRED_REUSE if deferred else tree_reuse.REUSE) and all(expected['gates'][g]['required'] for g in reused),'reuse is not bound to required gates')
     for gate in GATES:
         needed=expected['gates'][gate]['required'];result=jobs[gate]
         if deferred and gate=='ci24':
@@ -245,7 +245,8 @@ def aggregate(expected, observed, jobs, reuse=None):
     if 'visual_partition' in expected:
         require(expected['visual_partition']=='workspace-v1','unknown visual partition');receipt['visual_partition']=expected['visual_partition']
     if reuse:
-        receipt.update(overall='PASS_TARGETED_HOSTED_WITH_REUSE',tree_reuse=reuse)
+        receipt['tree_reuse']=reuse
+        if not deferred:receipt['overall']='PASS_TARGETED_HOSTED_WITH_REUSE'
     return receipt
 
 def cli():
@@ -255,7 +256,7 @@ def cli():
         if a.mode=='plan':
             a.plan.parent.mkdir(parents=True,exist_ok=True);a.plan.write_bytes(canonical(expected)+b'\n')
             reuse=None
-            if expected.get('ci24_execution')!='manual-deferred' and a.reuse is not None and a.event=='push' and os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GH_TOKEN'):
+            if a.reuse is not None and a.event=='push' and a.attempt=='1' and os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GH_TOKEN'):
                 import tree_reuse
                 reuse=tree_reuse.decide(a.root,expected,tree_reuse.Api(os.environ['GH_TOKEN']),int(a.run_id))
                 if reuse:
@@ -291,6 +292,11 @@ def cli():
                 result=aggregate(expected,expected,strict_json(a.jobs),reuse)
                 result['impact_acquisition']={'plan_sha256':original['plan_sha256'],'artifact':provenance}
             else:result=aggregate(expected,observed,strict_json(a.jobs),reuse)
+            if reuse and a.mode=='aggregate':
+                require(os.environ.get('GITHUB_ACTIONS')=='true' and os.environ.get('GITHUB_RUN_ID')==a.run_id and os.environ.get('GITHUB_RUN_ATTEMPT')==a.attempt,'mixed observation requires exact hosted context')
+                observation=tree_reuse.verify_current_jobs(tree_reuse.Api(os.environ['GH_TOKEN']),expected,reuse,strict_json(a.jobs))
+                witness=a.receipt.with_name('mixed-job-observation.json');require(not witness.exists(),'fresh mixed observation required')
+                witness.write_bytes(canonical(observation)+b'\n')
             if a.mode=='verify':require(a.receipt.is_file() and not a.receipt.is_symlink() and strict_json(a.receipt.read_bytes())==result,'aggregate receipt differs')
             else:a.receipt.write_bytes(canonical(result)+b'\n')
             print(result['overall'],result['plan_sha256'])
