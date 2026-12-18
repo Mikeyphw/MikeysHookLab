@@ -23,6 +23,9 @@ from pathlib import Path
 import qualification as q
 
 REUSE = frozenset(('ci24', 'terminal', 'adaptive', 'go'))
+# While CI24 is operator-deferred, reuse only independently replayed
+# adaptive receipts. Visual comparison and separate timing gates stay fresh.
+DEFERRED_REUSE = frozenset(('adaptive',))
 WORKFLOW = '.github/workflows/android.yml'
 WORKFLOW_ID = 425729236
 MAX_JSON = 16 * 1024 * 1024
@@ -98,14 +101,18 @@ def collection(obj, key):
     return rows
 
 
-def provider_jobs(plan, listing, rid, attempt, head):
+def provider_jobs(plan, listing, rid, attempt, head, *, reused=frozenset(), in_run=False):
     actual={}
     for row in collection(listing,'jobs'):
         name=row.get('name')
-        require(isinstance(name,str) and name not in actual and row.get('status')=='completed' and row.get('run_id')==rid and row.get('run_attempt')==attempt and row.get('head_sha')==head,'job identity or uniqueness mismatch')
-        require(row.get('conclusion') in ('success','skipped'),'prior job was not successful or intentionally skipped')
-        actual[name]=row['conclusion']
-    require(all(actual.get(name)=='success' for name in BASE_JOBS),'prior final gate not successful')
+        require(isinstance(name,str) and name not in actual and row.get('run_id')==rid and row.get('run_attempt')==attempt and row.get('head_sha')==head,'job identity or uniqueness mismatch')
+        if in_run and name=='HookLab / targeted qualification':
+            require(row.get('status')=='in_progress' and row.get('conclusion') is None,'current aggregate not running')
+        else:
+            require(row.get('status')=='completed' and row.get('conclusion') in ('success','skipped'),'prior job was not successful or intentionally skipped')
+        actual[name]=row.get('conclusion')
+    require(BASE_JOBS<=actual.keys() and actual['HookLab / impact plan']=='success'
+            and actual['HookLab / targeted qualification']==(None if in_run else 'success'),'prior final gate not successful')
     expected={g:{n} for g,n in DIRECT.items()}
     priority,remaining=q.split_adaptive_cases(plan['adaptive_cases'])
     expected.update(ci24={f'ci24 / JVM / shard {i}/24' for i in range(1,25)}|{'ci24 / Summarize all 24 shards (fail closed)'},
@@ -113,11 +120,11 @@ def provider_jobs(plan, listing, rid, attempt, head):
         design={'design / Frozen browser reference and semantic gate'},visual={'visual / Real Activity native visual candidate gate'},
         functional={'functional / Production Activity selected fixtures'})
     if plan.get('visual_partition')=='workspace-v1':
-        expected['visual'].update({'visual / Workspace calibration on isolated API36 emulator','visual / Exact visual calibration partition aggregate'})
+        expected['visual'].update({'visual / Workspace calibration on isolated API36 emulator','visual / Exact visual calibration partition aggregate','visual / Exact predecessor and candidate Settings timing comparison'})
     else:require(plan.get('visual_partition') is None,'unknown visual partition')
     used=set(BASE_JOBS); jobs={}
     priority_jobs={name for name in actual if name=='adaptive_priority' or name.startswith('adaptive_priority / ')}
-    if priority:
+    if priority and 'adaptive' not in reused:
         names={'adaptive_priority / Adaptive UI / '+c for c in priority}|{'adaptive_priority / Extended UI / exact matrix aggregate'}
         build='adaptive_priority / Extended UI / exact shared APK build'
         if build in priority_jobs:require(actual[build]=='skipped','redundant priority build executed');names.add(build)
@@ -130,7 +137,13 @@ def provider_jobs(plan, listing, rid, attempt, head):
             require(actual[optional]=='skipped','redundant prior build executed');relevant.remove(optional);used.add(optional)
         # A provider naming an unexpanded skipped matrix unexpectedly causes
         # exact-tree reuse to fall back to fresh execution, never qualification.
-        if plan['gates'][gate]['required']:
+        if gate in reused:
+            require(all(actual[n]=='skipped' for n in relevant) and (relevant==names if gate in DIRECT else relevant=={gate}),'current reused job unexpectedly executed or missing '+gate)
+            jobs[gate]='skipped'
+        elif gate=='ci24' and plan.get('ci24_execution')=='manual-deferred':
+            require(relevant=={'ci24'} and actual['ci24']=='skipped','prior deferred CI24 mismatch')
+            jobs[gate]='skipped'
+        elif plan['gates'][gate]['required']:
             require(relevant==names and all(actual[n]=='success' for n in names),'incomplete prior required gate '+gate)
             jobs[gate]='success'
         else:
@@ -141,22 +154,56 @@ def provider_jobs(plan, listing, rid, attempt, head):
     return jobs
 
 
-def read_json_zip(raw, wanted):
+VISUAL_RECEIPTS = frozenset(('uxm-receipt.json','uxm-calibration-receipt.json','uxm-full-calibration-receipt.json','uxm-route-calibration-receipt.json','uxm-workspace-calibration-receipt.json'))
+ADAPTER_RECEIPTS = frozenset(('devtool-schedule.json','devtool-observation.json'))
+
+def verify_current_jobs(api,plan,reuse,jobs):
+    """Read actual current required jobs; the aggregate cannot attest itself."""
+    rid=int(plan['run_id']);attempt=int(plan['run_attempt']);head=plan['source_sha']
+    prefix=f'/repos/{q.REPO}/actions/runs/{rid}'
+    def binding():
+        row=api.json(prefix)
+        require(row.get('id')==rid and row.get('run_attempt')==attempt and row.get('head_sha')==head
+                and row.get('workflow_id')==WORKFLOW_ID and row.get('path','').split('@')[0]==WORKFLOW
+                and row.get('event')=='push' and row.get('head_branch')=='main'
+                and row.get('status')=='in_progress' and row.get('conclusion') is None
+                and (row.get('repository') or {}).get('full_name')==q.REPO
+                and integer((row.get('repository') or {}).get('id'))
+                and (row.get('head_repository') or {}).get('id')==(row.get('repository') or {}).get('id'),
+                'current aggregate run identity mismatch')
+        return {k:row.get(k) for k in ('id','run_attempt','head_sha','status','conclusion','workflow_id')}
+    before=binding();path=prefix+f'/attempts/{attempt}/jobs?per_page=100';listing=api.json(path)
+    rows=collection(listing,'jobs')
+    require(all(integer(row.get('id')) for row in rows) and len({row['id'] for row in rows})==len(rows),'current job ID roster mismatch')
+    checked=provider_jobs(plan,listing,rid,attempt,head,reused=set(reuse['gates']),in_run=True)
+    require(checked==jobs,'current provider jobs differ from workflow results')
+    # A running aggregate's step list can change as this very check executes.
+    # Compare only provider identity/status/outcome, not mutable step timing.
+    def projection(body):return sorted((row['id'],row['name'],row['run_id'],row['run_attempt'],row['head_sha'],row['status'],row.get('conclusion')) for row in collection(body,'jobs'))
+    require(binding()==before and projection(api.json(path))==projection(listing),'current job evidence changed')
+    return {'schema':'hooklab.mixed-job-observation.v1','run_id':str(rid),'run_attempt':str(attempt),
+            'source_sha':head,'source_tree':plan['source_tree'],'jobs':{row['name']:{'id':row['id'],'conclusion':row.get('conclusion')} for row in rows},
+            'aggregate_running':True,'qualification_conferred':False}
+
+
+def read_json_zip(raw, wanted, optional=frozenset()):
     """Read a fixed small JSON member set, never extract files."""
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         names=set(); result={}
         for item in z.infolist():
             name=item.filename;kind=stat.S_IFMT(item.external_attr>>16)
-            require(name not in names and name in wanted and not item.is_dir() and kind in (0,stat.S_IFREG) and 0<item.file_size<=MAX_JSON,'unexpected or unsafe evidence member')
+            require(name not in names and name in (wanted|optional) and not item.is_dir() and kind in (0,stat.S_IFREG) and 0<item.file_size<=MAX_JSON,'unexpected or unsafe evidence member')
             names.add(name);result[name]=q.strict_json(z.read(item))
-        require(names==set(wanted),'missing evidence member')
+        require(names==set(wanted) or names==set(wanted)|set(optional),'missing or partial evidence member roster')
         return result
 
 
-def artifact_inventory(api, rid, attempt, head, repo_id, names):
+def artifact_inventory(api, rid, attempt, head, repo_id, names, producers, listing):
     prefix=f'/repos/{q.REPO}'
     rows=collection(api.json(f'{prefix}/actions/runs/{rid}/artifacts?per_page=100'),'artifacts')
     out={}
+    by_job={row['name']:row for row in collection(listing,'jobs')}
+    require(set(producers)==set(names),'artifact producer roster mismatch')
     for row in rows:
         name=row.get('name')
         if name not in names:continue
@@ -164,7 +211,11 @@ def artifact_inventory(api, rid, attempt, head, repo_id, names):
         require(name not in out and integer(row.get('id')) and integer(row.get('size_in_bytes')) and row['size_in_bytes']<=MAX_ZIP and row.get('expired') is False and isinstance(digest,str) and digest.startswith('sha256:') and HEX256.fullmatch(digest[7:]),'artifact admission failed')
         require(binding.get('id')==rid and binding.get('head_sha')==head and binding.get('repository_id')==repo_id and binding.get('head_repository_id')==repo_id,'artifact run or repository mismatch')
         require(when(row['expires_at'])>dt.datetime.now(dt.timezone.utc),'expired artifact')
-        out[name]={'id':row['id'],'sha256':digest[7:],'size':row['size_in_bytes']}
+        job=by_job.get(producers[name],{})
+        require(integer(job.get('id')) and job.get('status')=='completed' and job.get('conclusion')=='success'
+                and job.get('head_sha')==head and job.get('run_id')==rid and job.get('run_attempt')==attempt
+                and when(job['started_at'])<=when(row['created_at'])<=when(job['completed_at']), 'artifact producer identity or interval mismatch')
+        out[name]={'id':row['id'],'sha256':digest[7:],'size':row['size_in_bytes'],'job_id':job['id'],'producer':producers[name]}
     require(set(out)==set(names),'missing prior artifacts')
     return out
 
@@ -257,7 +308,7 @@ def admit(root, plan, api, current_run):
     rid=rows[0]['id'];require(rid!=current_run,'current run cannot qualify itself')
     def prior_run():
         row=api.json(f'{prefix}/actions/runs/{rid}');attempt=row.get('run_attempt')
-        require(row.get('id')==rid and integer(attempt) and row.get('workflow_id')==WORKFLOW_ID and row.get('path','').split('@')[0]==WORKFLOW and row.get('head_sha')==prior and row.get('head_branch')==h.get('ref') and row.get('event')=='pull_request' and row.get('status')=='completed' and row.get('conclusion')=='success' and (row.get('repository') or {}).get('id')==rid_repo and (row.get('head_repository') or {}).get('id')==rid_repo,'prior run identity or conclusion mismatch')
+        require(row.get('id')==rid and attempt==1 and row.get('workflow_id')==WORKFLOW_ID and row.get('path','').split('@')[0]==WORKFLOW and row.get('head_sha')==prior and row.get('head_branch')==h.get('ref') and row.get('event')=='pull_request' and row.get('status')=='completed' and row.get('conclusion')=='success' and (row.get('repository') or {}).get('id')==rid_repo and (row.get('head_repository') or {}).get('id')==rid_repo,'prior run identity or conclusion mismatch')
         prs=row.get('pull_requests');require(isinstance(prs,list) and (not prs or any(p.get('number')==number for p in prs)),'prior PR mismatch')
         require(when(row['created_at'])<=when(row['updated_at'])<=merged_at,'prior qualification not completed before merge')
         return row
@@ -265,33 +316,67 @@ def admit(root, plan, api, current_run):
     expected=q.plan(root,head,base,'pull_request',str(rid),str(attempt));expected['source_sha']=prior;expected.pop('plan_sha256');expected['plan_sha256']=q.sha(q.canonical(expected))
     # Plan equivalence is based on the exact same tree and base, not just a
     # successful job name, workflow ID or changed-files approximation.
-    require(all(expected[k]==plan[k] for k in ('source_tree','base_sha','policy_sha256','changes','overlays','gates','adaptive_cases','functional_tests','full_reason')),'prior qualification coverage differs')
-    listing=api.json(f'{prefix}/actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100')
+    require(all(expected[k]==plan[k] for k in ('source_tree','base_sha','policy_sha256','changes','overlays','gates','adaptive_cases','functional_tests','full_reason','visual_partition','adaptive_profile')),'prior qualification coverage differs')
+    require(expected.get('ci24_execution')==plan.get('ci24_execution'),'prior deferred scope differs')
+    job_path=f'{prefix}/actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100'
+    listing=api.json(job_path)
     jobs=provider_jobs(expected,listing,rid,attempt,prior)
-    eligible=sorted(g for g in REUSE if expected['gates'][g]['required'])
+    allowed=DEFERRED_REUSE if expected.get('ci24_execution')=='manual-deferred' else REUSE
+    eligible=sorted(g for g in allowed if expected['gates'][g]['required'])
     require(eligible,'no reusable gates')
     qual=f'hooklab-qualification-{rid}-{attempt}'
-    names={qual}
-    if 'ci24' in eligible:names|={f'hooklab-ci24-{rid}-{attempt}-shard-{i}' for i in range(1,25)}|{f'hooklab-ci24-{rid}-{attempt}-summary',f'hooklab-dependencies-{rid}-{attempt}'}
+    producers={qual:'HookLab / targeted qualification'}
+    if 'ci24' in eligible:
+        producers.update({f'hooklab-ci24-{rid}-{attempt}-shard-{i}':f'ci24 / JVM / shard {i}/24' for i in range(1,25)})
+        producers.update({f'hooklab-ci24-{rid}-{attempt}-summary':'ci24 / Summarize all 24 shards (fail closed)',
+                          f'hooklab-dependencies-{rid}-{attempt}':'Android build, unit tests and lint'})
     if 'adaptive' in eligible:
-        names|={f'hooklab-extended-{rid}-{attempt}-{c}' for c in expected['adaptive_cases']}|{f'hooklab-extended-summary-{rid}-{attempt}',f'hooklab-matrix-apks-{rid}-{attempt}'}
-        if q.split_adaptive_cases(expected['adaptive_cases'])[0]:names.add(f'hooklab-priority-summary-{rid}-{attempt}')
-    if 'go' in eligible:names.add(f'hooklab-go-{rid}-{attempt}')
-    inv=artifact_inventory(api,rid,attempt,prior,rid_repo,names)
-    evidence=read_json_zip(archive(api,inv[qual]),{'plan.json','receipt.json'})
+        priority,_=q.split_adaptive_cases(expected['adaptive_cases'])
+        producers.update({f'hooklab-extended-{rid}-{attempt}-{c}':('adaptive_priority' if c in priority else 'adaptive')+' / Adaptive UI / '+c for c in expected['adaptive_cases']})
+        producers.update({f'hooklab-extended-summary-{rid}-{attempt}':'adaptive / Extended UI / exact matrix aggregate',
+                          f'hooklab-matrix-apks-{rid}-{attempt}':'Android build, unit tests and lint'})
+        if priority:producers[f'hooklab-priority-summary-{rid}-{attempt}']='adaptive_priority / Extended UI / exact matrix aggregate'
+    if 'go' in eligible:producers[f'hooklab-go-{rid}-{attempt}']='HookLab / Go qualification'
+    names=set(producers)
+    inv=artifact_inventory(api,rid,attempt,prior,rid_repo,names,producers,listing)
+    # Independent visual reports are carried by the same upstream aggregate.
+    # They are not adopted as current visual/performance qualification.
+    members={'plan.json','receipt.json'}
+    if expected['gates']['visual']['required']:members.update(VISUAL_RECEIPTS)
+    evidence=read_json_zip(archive(api,inv[qual]),members,ADAPTER_RECEIPTS)
     require(evidence['plan.json']==expected and evidence['receipt.json']==q.aggregate(expected,expected,jobs),'prior qualification receipt differs from exact plan and provider results')
     verify_payloads(root,expected,eligible,api,inv,qual)
     # Preserve each artifact's independent provider identity/digest. The
     # aggregate and per-gate verification jobs in the admitted run succeeded.
     # No commit-bound artifact is copied to main or claimed rebuilt there.
-    require(prior_run()==row and artifact_inventory(api,rid,attempt,prior,rid_repo,names)==inv,'prior evidence changed during admission')
+    require(prior_run()==row and api.json(job_path)==listing and artifact_inventory(api,rid,attempt,prior,rid_repo,names,producers,listing)==inv,'prior evidence changed during admission')
     return {'schema':'hooklab.tree-reuse.v1','repository':q.REPO,'current_commit':head,'current_tree':tree,'current_base':base,'current_run':str(current_run),'current_attempt':plan['run_attempt'],'current_plan_sha256':plan['plan_sha256'],'prior_commit':prior,'prior_run':str(rid),'prior_attempt':str(attempt),'prior_pr':number,'prior_plan_sha256':expected['plan_sha256'],'prior_receipt_sha256':q.sha(q.canonical(evidence['receipt.json'])),'gates':eligible,'artifacts':inv}
 
 
 def decide(root,plan,api,current_run):
     if plan['event']!='push':return None
     try:return admit(root,plan,api,current_run)
-    except Exception:
-        # Do not expose API errors or signed URLs. The original full gates run.
-        print('TREE_REUSE_NOT_ADMITTED: fresh required qualification',flush=True)
+    except Exception as exc:
+        # Fixed, non-secret diagnostics only; no provider message, URL, or
+        # exception payload may reach logs. The original full gates run.
+        reason={
+            'prior run identity or conclusion mismatch':'PRIOR_RUN',
+            'prior qualification not completed before merge':'PRIOR_INTERVAL',
+            'prior qualification coverage differs':'PLAN_COVERAGE',
+            'prior deferred scope differs':'DEFERRED_SCOPE',
+            'prior deferred CI24 mismatch':'DEFERRED_ROSTER',
+            'unexpected prior provider job':'JOB_ROSTER',
+            'artifact producer identity or interval mismatch':'PRODUCER_BINDING',
+            'artifact admission failed':'ARTIFACT_METADATA',
+            'missing prior artifacts':'ARTIFACT_ROSTER',
+            'expired artifact':'ARTIFACT_EXPIRED',
+            'artifact digest mismatch':'ARTIFACT_DIGEST',
+            'artifact length mismatch':'ARTIFACT_LENGTH',
+            'unrecognized artifact storage':'ARTIFACT_STORAGE',
+            'missing or partial evidence member roster':'RECEIPT_ROSTER',
+            'unexpected or unsafe evidence member':'RECEIPT_MEMBER',
+            'prior qualification receipt differs from exact plan and provider results':'RECEIPT_BINDING',
+            'prior evidence changed during admission':'EVIDENCE_CHANGED',
+        }.get(str(exc),'OTHER') if isinstance(exc,ValueError) else 'OTHER'
+        print('TREE_REUSE_NOT_ADMITTED: fresh required qualification '+reason,flush=True)
         return None
