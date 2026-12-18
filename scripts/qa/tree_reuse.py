@@ -13,6 +13,7 @@ import os
 import re
 import stat
 import tempfile
+import time
 import urllib.error
 import subprocess
 import sys
@@ -57,6 +58,22 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class ProviderError(ValueError):
+    """Only fixed operation and numeric status, never URLs or response bodies."""
+    def __init__(self, operation, code):
+        super().__init__(f'{operation}_HTTP_{code}')
+
+
+def api_operation(path):
+    route=path.split('?',1)[0]
+    if route.endswith('/pulls'):return 'MERGE_ASSOCIATION'
+    if '/pulls/' in route:return 'MERGED_PR'
+    if route.endswith('/jobs'):return 'JOBS'
+    if route.endswith('/artifacts'):return 'ARTIFACTS'
+    if route.endswith('/runs'):return 'RUN_DISCOVERY'
+    return 'RUN'
+
+
 class Api:
     """Fixed GitHub API origin; no authorization header on artifact redirects."""
     def __init__(self, token):
@@ -71,24 +88,41 @@ class Api:
             'X-GitHub-Api-Version':'2022-11-28', 'User-Agent':'HookLab-tree-qualification'})
 
     def json(self, path):
-        with self.opener.open(self._request(path,'application/vnd.github+json'), timeout=30) as response:
-            data=response.read(MAX_JSON+1)
-        require(len(data)<=MAX_JSON,'oversized API response')
-        return q.strict_json(data)
+        operation=api_operation(path)
+        for delay in (0, 2, 4):
+            if delay:time.sleep(delay)
+            try:
+                with self.opener.open(self._request(path,'application/vnd.github+json'), timeout=30) as response:
+                    data=response.read(MAX_JSON+1)
+                require(len(data)<=MAX_JSON,'oversized API response')
+                return q.strict_json(data)
+            except urllib.error.HTTPError as error:
+                code=error.code;error.close()
+                # Retry bounded, transient server responses only. Permissions,
+                # missing resources and malformed evidence remain refusals.
+                if code not in (429,500,502,503,504) or delay==4:
+                    raise ProviderError(operation,code) from None
+            except (urllib.error.URLError,TimeoutError) as error:
+                if delay==4:raise ValueError(operation+'_TRANSPORT') from None
 
     def artifact(self, aid, size):
         require(integer(aid) and integer(size) and size<=MAX_ZIP,'artifact bounds')
         try:
-            response=self.opener.open(self._request(f'/repos/{q.REPO}/actions/artifacts/{aid}/zip','application/octet-stream'),timeout=30)
+            response=self.opener.open(self._request(f'/repos/{q.REPO}/actions/artifacts/{aid}/zip','application/vnd.github+json'),timeout=30)
         except urllib.error.HTTPError as error:
-            require(error.code in (301,302,303,307,308),'artifact download refused')
-            target=urllib.parse.urlsplit(error.headers.get('Location',''))
+            code=error.code;location=error.headers.get('Location','');error.close()
+            if code not in (301,302,303,307,308):raise ProviderError('ARTIFACT_DOWNLOAD',code) from None
+            target=urllib.parse.urlsplit(location)
             require(target.scheme=='https' and target.hostname and not target.username and not target.password and target.port in (None,443),'unsafe download redirect')
             # GitHub controls the signed download URL. Explicitly restrict known
             # Actions storage domains and never forward the GitHub bearer token.
             host=target.hostname.lower()
             require(host.endswith(('.blob.core.windows.net','.actions.githubusercontent.com','.githubusercontent.com')),'unrecognized artifact storage')
-            response=self.opener.open(urllib.request.Request(target.geturl(),headers={'User-Agent':'HookLab-tree-qualification'}),timeout=60)
+            try:
+                response=self.opener.open(urllib.request.Request(target.geturl(),headers={'User-Agent':'HookLab-tree-qualification'}),timeout=60)
+            except urllib.error.HTTPError as error:
+                code=error.code;error.close()
+                raise ProviderError('ARTIFACT_STORAGE',code) from None
         with response:
             raw=response.read(size+1)
         require(len(raw)==size,'artifact length mismatch')
@@ -297,15 +331,31 @@ def admit(root, plan, api, current_run):
     current=api.json(f'{prefix}/actions/runs/{current_run}')
     repo=current.get('repository') or {};rid_repo=repo.get('id')
     require(integer(rid_repo) and repo.get('full_name')==q.REPO and current.get('id')==int(plan['run_id']) and current.get('run_attempt')==int(plan['run_attempt']) and current.get('event')=='push' and current.get('head_sha')==head and current.get('head_branch')=='main' and current.get('workflow_id')==WORKFLOW_ID and current.get('path','').split('@')[0]==WORKFLOW,'current run identity mismatch')
-    pulls=api.json(f'{prefix}/commits/{head}/pulls?per_page=100')
-    require(isinstance(pulls,list) and len(pulls)==1,'ambiguous merge PR')
-    pr=pulls[0];number=pr.get('number');require(integer(number),'missing PR identity')
-    pr=api.json(f'{prefix}/pulls/{number}');h=pr.get('head') or {};b=pr.get('base') or {}
-    require(pr.get('merged') is True and pr.get('state')=='closed' and pr.get('merge_commit_sha')==head and h.get('sha')==prior and b.get('sha')==base and b.get('ref')=='main' and (h.get('repo') or {}).get('id')==rid_repo and (b.get('repo') or {}).get('id')==rid_repo,'not a trusted same-repository merged PR')
+    # The immediately triggered push may precede GitHub's merge-association
+    # index. Retry only absent/unmerged association, never contradictory data.
+    for delay in (0, 2, 4, 8, 16):
+        if delay:time.sleep(delay)
+        pulls=api.json(f'{prefix}/commits/{head}/pulls?per_page=100')
+        require(isinstance(pulls,list) and len(pulls)<=1,'ambiguous merge PR')
+        if not pulls:continue
+        number=pulls[0].get('number');require(integer(number),'missing PR identity')
+        pr=api.json(f'{prefix}/pulls/{number}')
+        if pr.get('merged') is True:break
+        require(pr.get('state')=='open' and pr.get('merged') is False,'not a trusted same-repository merged PR')
+    else:raise ValueError('merge association not ready')
+    h=pr.get('head') or {};b=pr.get('base') or {}
+    require(pr.get('number')==number and pr.get('state')=='closed' and pr.get('merge_commit_sha')==head and h.get('sha')==prior and b.get('sha')==base and b.get('ref')=='main' and (h.get('repo') or {}).get('id')==rid_repo and (b.get('repo') or {}).get('id')==rid_repo,'not a trusted same-repository merged PR')
     merged_at=when(pr['merged_at'])
-    rows=collection(api.json(f'{prefix}/actions/workflows/{WORKFLOW_ID}/runs?head_sha={prior}&event=pull_request&per_page=100'),'workflow_runs')
-    require(len(rows)==1 and integer(rows[0].get('id')),'ambiguous prior workflow run')
-    rid=rows[0]['id'];require(rid!=current_run,'current run cannot qualify itself')
+    # Discover from the repository-wide head/event inventory and require
+    # the exact workflow ID. Unrelated workflows never qualify this gate.
+    def discovery():
+        rows=collection(api.json(f'{prefix}/actions/runs?head_sha={prior}&event=pull_request&per_page=100'),'workflow_runs')
+        require(all(integer(x.get('id')) and integer(x.get('workflow_id')) and x.get('head_sha')==prior and x.get('event')=='pull_request' for x in rows)
+                and len({x['id'] for x in rows})==len(rows),'invalid prior workflow inventory')
+        matches=[x for x in rows if x['workflow_id']==WORKFLOW_ID]
+        require(len(matches)==1,'ambiguous prior workflow run')
+        return matches[0]['id']
+    rid=discovery();require(rid!=current_run,'current run cannot qualify itself')
     def prior_run():
         row=api.json(f'{prefix}/actions/runs/{rid}');attempt=row.get('run_attempt')
         require(row.get('id')==rid and attempt==1 and row.get('workflow_id')==WORKFLOW_ID and row.get('path','').split('@')[0]==WORKFLOW and row.get('head_sha')==prior and row.get('head_branch')==h.get('ref') and row.get('event')=='pull_request' and row.get('status')=='completed' and row.get('conclusion')=='success' and (row.get('repository') or {}).get('id')==rid_repo and (row.get('head_repository') or {}).get('id')==rid_repo,'prior run identity or conclusion mismatch')
@@ -349,7 +399,7 @@ def admit(root, plan, api, current_run):
     # Preserve each artifact's independent provider identity/digest. The
     # aggregate and per-gate verification jobs in the admitted run succeeded.
     # No commit-bound artifact is copied to main or claimed rebuilt there.
-    require(prior_run()==row and api.json(job_path)==listing and artifact_inventory(api,rid,attempt,prior,rid_repo,names,producers,listing)==inv,'prior evidence changed during admission')
+    require(discovery()==rid and prior_run()==row and api.json(job_path)==listing and artifact_inventory(api,rid,attempt,prior,rid_repo,names,producers,listing)==inv,'prior evidence changed during admission')
     return {'schema':'hooklab.tree-reuse.v1','repository':q.REPO,'current_commit':head,'current_tree':tree,'current_base':base,'current_run':str(current_run),'current_attempt':plan['run_attempt'],'current_plan_sha256':plan['plan_sha256'],'prior_commit':prior,'prior_run':str(rid),'prior_attempt':str(attempt),'prior_pr':number,'prior_plan_sha256':expected['plan_sha256'],'prior_receipt_sha256':q.sha(q.canonical(evidence['receipt.json'])),'gates':eligible,'artifacts':inv}
 
 
@@ -360,6 +410,16 @@ def decide(root,plan,api,current_run):
         # Fixed, non-secret diagnostics only; no provider message, URL, or
         # exception payload may reach logs. The original full gates run.
         reason={
+            'fresh qualification event/base':'EVENT_BASE',
+            'not an exact two-parent merge':'MERGE_PARENTS',
+            'different merged tree':'MERGE_TREE',
+            'current run identity mismatch':'CURRENT_RUN',
+            'ambiguous merge PR':'MERGE_ASSOCIATION',
+            'merge association not ready':'MERGE_PENDING',
+            'missing PR identity':'MERGE_PR_ID',
+            'not a trusted same-repository merged PR':'MERGE_PR_BINDING',
+            'ambiguous prior workflow run':'RUN_DISCOVERY',
+            'invalid prior workflow inventory':'RUN_INVENTORY',
             'prior run identity or conclusion mismatch':'PRIOR_RUN',
             'prior qualification not completed before merge':'PRIOR_INTERVAL',
             'prior qualification coverage differs':'PLAN_COVERAGE',
@@ -378,5 +438,10 @@ def decide(root,plan,api,current_run):
             'prior qualification receipt differs from exact plan and provider results':'RECEIPT_BINDING',
             'prior evidence changed during admission':'EVIDENCE_CHANGED',
         }.get(str(exc),'OTHER') if isinstance(exc,ValueError) else 'OTHER'
+        if isinstance(exc,ProviderError):reason=str(exc)
+        elif reason=='OTHER':
+            # Classify unexpected errors without printing arbitrary payloads.
+            reason=next((label for kind,label in ((urllib.error.URLError,'TRANSPORT'),(TimeoutError,'TIMEOUT'),(KeyError,'MISSING_FIELD'),(TypeError,'FIELD_TYPE'),(AttributeError,'FIELD_SHAPE'),(ImportError,'DEPENDENCY'),(zipfile.BadZipFile,'BAD_ZIP'),(OSError,'IO'),(ValueError,'VALIDATION')) if isinstance(exc,kind)),'UNEXPECTED')
+            if isinstance(exc,ValueError) and re.fullmatch(r'(?:RUN|RUN_DISCOVERY|MERGE_ASSOCIATION|MERGED_PR|JOBS|ARTIFACTS)_TRANSPORT',str(exc)):reason=str(exc)
         print('TREE_REUSE_NOT_ADMITTED: fresh required qualification '+reason,flush=True)
         return None

@@ -36,7 +36,7 @@ class ReuseTests(unittest.TestCase):
         self.api=FixtureApi();self.prefix='/repos/'+q.REPO;now=dt.datetime.now(dt.timezone.utc)
         repo={'id':1,'full_name':q.REPO};pr={'number':37,'state':'closed','merged':True,'merge_commit_sha':self.head,'head':{'sha':self.pr,'ref':'feature','repo':repo},'base':{'sha':self.base,'ref':'main','repo':repo},'merged_at':(now-dt.timedelta(minutes=1)).isoformat()}
         run={'id':11,'workflow_id':r.WORKFLOW_ID,'path':r.WORKFLOW,'head_sha':self.pr,'head_branch':'feature','event':'pull_request','run_attempt':1,'status':'completed','conclusion':'success','repository':repo,'head_repository':repo,'pull_requests':[{'number':37}],'created_at':(now-dt.timedelta(minutes=5)).isoformat(),'updated_at':(now-dt.timedelta(minutes=2)).isoformat()}
-        self.runpath=self.prefix+'/actions/runs/11';self.jobpath=self.runpath+'/attempts/1/jobs?per_page=100';self.artpath=self.runpath+'/artifacts?per_page=100';self.prpath=self.prefix+'/pulls/37';self.api.rows.update({self.prefix+'/actions/runs/12':{**run,'id':12,'event':'push','head_sha':self.head,'head_branch':'main'},self.prefix+'/commits/'+self.head+'/pulls?per_page=100':[pr],self.prpath:pr,self.prefix+f'/actions/workflows/{r.WORKFLOW_ID}/runs?head_sha={self.pr}&event=pull_request&per_page=100':{'total_count':1,'workflow_runs':[run]},self.runpath:run})
+        self.runpath=self.prefix+'/actions/runs/11';self.jobpath=self.runpath+'/attempts/1/jobs?per_page=100';self.artpath=self.runpath+'/artifacts?per_page=100';self.prpath=self.prefix+'/pulls/37';self.api.rows.update({self.prefix+'/actions/runs/12':{**run,'id':12,'event':'push','head_sha':self.head,'head_branch':'main'},self.prefix+'/commits/'+self.head+'/pulls?per_page=100':[pr],self.prpath:pr,self.prefix+f'/actions/runs?head_sha={self.pr}&event=pull_request&per_page=100':{'total_count':1,'workflow_runs':[run]},self.runpath:run})
         names={n:'success' for n in r.BASE_JOBS|set(r.DIRECT.values())|{'design / Frozen browser reference and semantic gate','visual / Real Activity native visual candidate gate','adaptive / Extended UI / exact matrix aggregate','ci24 / Summarize all 24 shards (fail closed)'}|{f'ci24 / JVM / shard {i}/24' for i in range(1,25)}|{'adaptive / Adaptive UI / '+c for c in q.CASES if c not in q.PRIORITY_CASES}|{'adaptive_priority / Adaptive UI / '+c for c in q.PRIORITY_CASES}|{'adaptive_priority / Extended UI / exact matrix aggregate'}}
         names.update({'visual / Workspace calibration on isolated API36 emulator':'success','visual / Exact visual calibration partition aggregate':'success','visual / Exact predecessor and candidate Settings timing comparison':'success'})
         names.update({'functional':'skipped','adaptive / Extended UI / exact shared APK build':'skipped','adaptive_priority / Extended UI / exact shared APK build':'skipped','ci24 / Standalone dependency preparation':'skipped'})
@@ -120,6 +120,48 @@ class ReuseTests(unittest.TestCase):
         row['created_at']=self.api.rows[self.jobpath]['jobs'][0]['started_at']
         next(j for j in self.api.rows[self.jobpath]['jobs'] if j['name']=='Android build, unit tests and lint')['id']=None
         self.assertIsNone(self.fallback())
+    def test_repository_run_inventory_filters_exact_workflow(self):
+        path=self.prefix+f'/actions/runs?head_sha={self.pr}&event=pull_request&per_page=100'
+        run=self.api.rows[self.runpath]
+        self.api.rows[path]={'total_count':2,'workflow_runs':[run,{**run,'id':99,'workflow_id':999}]}
+        self.assertEqual(self.admit()['prior_run'],'11')
+        self.api.rows[path]['workflow_runs'][1]['workflow_id']=r.WORKFLOW_ID
+        self.assertIsNone(self.fallback())
+        self.api.rows[path]['workflow_runs'][1]['workflow_id']=999
+        self.api.rows[path]['total_count']=3
+        self.assertIsNone(self.fallback())
+    def test_merge_index_visibility_retry_without_weakening_binding(self):
+        path=self.prefix+'/commits/'+self.head+'/pulls?per_page=100'
+        original=self.api.json
+        calls=[]
+        def delayed(p):
+            if p==path:
+                calls.append(p)
+                if len(calls)==1:return []
+            return original(p)
+        with patch.object(self.api,'json',side_effect=delayed),patch.object(r,'time') as clock:
+            self.assertEqual(self.admit()['prior_pr'],37)
+            clock.sleep.assert_called_once_with(2)
+        self.api.rows[self.prpath]['merge_commit_sha']='0'*40
+        with patch.object(r,'time') as clock:
+            self.assertIsNone(self.fallback())
+            clock.sleep.assert_not_called()
+    def test_provider_http_diagnostics_are_safe_and_transient_retries_bounded(self):
+        import contextlib
+        import urllib.error
+        api=r.Api('secret-token')
+        path=self.prefix+'/actions/runs?head_sha='+self.pr
+        error=lambda code:urllib.error.HTTPError('https://secret.example/token',code,'secret message',{},None)
+        with patch.object(api.opener,'open',side_effect=error(403)) as op,patch.object(r,'time') as clock:
+            with self.assertRaisesRegex(r.ProviderError,'^RUN_DISCOVERY_HTTP_403$'):api.json(path)
+            self.assertEqual(op.call_count,1);clock.sleep.assert_not_called()
+        with patch.object(api.opener,'open',side_effect=[error(503),error(503),error(503)]) as op,patch.object(r,'time') as clock:
+            with self.assertRaisesRegex(r.ProviderError,'^RUN_DISCOVERY_HTTP_503$'):api.json(path)
+            self.assertEqual(op.call_count,3);self.assertEqual(clock.sleep.call_count,2)
+        with patch.object(r,'admit',side_effect=r.ProviderError('RUN_DISCOVERY',403)),contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertIsNone(r.decide(self.root,self.plan,self.api,12))
+            self.assertIn('RUN_DISCOVERY_HTTP_403',out.getvalue())
+            self.assertNotIn('secret',out.getvalue())
     def test_wrong_event_and_direct_push(self):
         self.assertIsNone(self.fallback({**self.plan,'event':'workflow_dispatch'}));self.assertIsNone(self.fallback({**self.plan,'base_sha':self.pr,'requested_base':self.pr}))
     def test_unexpected_validator_exception_falls_back(self):
@@ -234,6 +276,22 @@ class ReuseTests(unittest.TestCase):
             # Matching archive digest is insufficient when internal evidence drifts.
             p=dest/'hooklab-go-11-1'/'go-receipt.json';v=json.loads(p.read_text());v['run_attempt']='2';a.dump(p,v);package()
             with self.assertRaisesRegex(ValueError,'Go receipt mismatch'):r.verify_payloads(self.root,prior,sorted(r.REUSE),api,inv,'not present')
+    def test_artifact_api_uses_supported_media_type_and_unsigned_storage_request(self):
+        import urllib.error
+        api=r.Api('fixture-secret')
+        raw=b'ZIP bytes'
+        url='https://fixture.blob.core.windows.net/evidence?signature=fixture'
+        redirect=urllib.error.HTTPError('https://api.github.com/fixture',302,'Found',{'Location':url},None)
+        with patch.object(api.opener,'open',side_effect=[redirect,io.BytesIO(raw)]) as op:
+            self.assertEqual(api.artifact(123,len(raw)),raw)
+            provider=op.call_args_list[0].args[0];storage=op.call_args_list[1].args[0]
+            self.assertEqual(provider.get_header('Accept'),'application/vnd.github+json')
+            self.assertEqual(provider.get_header('Authorization'),'Bearer fixture-secret')
+            self.assertEqual(storage.full_url,url)
+            self.assertIsNone(storage.get_header('Authorization'))
+        failure=urllib.error.HTTPError('https://api.github.com/fixture',415,'Unsupported Media Type',{},None)
+        with patch.object(api.opener,'open',side_effect=failure):
+            with self.assertRaisesRegex(r.ProviderError,'^ARTIFACT_DOWNLOAD_HTTP_415$'):api.artifact(123,len(raw))
     def test_repo_api_origin_and_no_auth_redirect(self):
         api=r.Api('fixture');self.assertRaises(ValueError,api._request,'/repos/other/repo/actions/runs/12','application/json');self.assertIsNone(r.NoRedirect().redirect_request(None,None,302,None,None,'https://other.example/'))
 
