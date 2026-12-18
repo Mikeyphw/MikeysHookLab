@@ -184,6 +184,29 @@ public final class UxmM01PerformanceTest {
         }
         return failed;
     }
+    /** Use the owned, stable live navigation item and the same single
+     * witnessed platform DOWN/UP transport qualified by adaptive journeys.
+     * Espresso click can return before a route changes; no retry or repair. */
+    private static void navM01(ActivityScenario<MainActivity> s,int destination){
+        View root=ready(s,r->{
+            var bar=r.<com.google.android.material.navigation.NavigationBarView>findViewById(R.id.hooklab_primary_navigation);
+            View item=bar==null?null:bar.findViewById(destination);
+            android.graphics.Rect bounds=new android.graphics.Rect();
+            return bar!=null&&bar.getSelectedItemId()!=destination&&item!=null
+                &&item.getRootView()==r&&item.isAttachedToWindow()&&item.isShown()
+                &&item.isEnabled()&&item.isClickable()&&item.getGlobalVisibleRect(bounds);
+        });
+        final android.view.Window[] window={null};
+        s.onActivity(a->{if(a.getWindow().getDecorView()==root)window[0]=a.getWindow();});
+        assertNotNull("M01 navigation window changed",window[0]);
+        try{
+            onView(allOf(withId(R.id.hooklab_primary_navigation),androidx.test.espresso.matcher.ViewMatchers.isDisplayed()))
+                .inRoot(withDecorView(is(root))).perform(PrimaryNavigationTap.forCalibration(window[0],root,destination));
+        }catch(RuntimeException|AssertionError failure){
+            throw new TransitionReadiness.Failure(TransitionReadiness.Operation.CALIBRATION_NAVIGATION,
+                java.util.EnumSet.of(TransitionReadiness.Condition.DISPATCH),failure);
+        }
+    }
     private void timed(Map<String,JSONArray> rows,int i,String op,ActivityScenario<MainActivity> s,Action action,Ready predicate)throws Exception{
         timed(rows,i,op,s,action,predicate,null);
     }
@@ -201,7 +224,7 @@ public final class UxmM01PerformanceTest {
     @Test public void m01CandidatePerformance()throws Exception{
         phase="M01_SETUP";
         try{
-            guard();Context ctx=app();SharedPreferences prefs=ctx.getSharedPreferences("appearance",Context.MODE_PRIVATE);
+            guard();PrimaryNavigationReadinessCheck.verify();Context ctx=app();SharedPreferences prefs=ctx.getSharedPreferences("appearance",Context.MODE_PRIVATE);
             Map<String,Object> beforePrefs=snapshot(prefs);PackStore store=new PackStore(new File(ctx.getFilesDir(),"hookpacks").toPath());
             String before=store.state().reviewDigest(),after=null;Map<String,JSONArray> rows=new LinkedHashMap<>();JSONArray searchPhases=new JSONArray();Throwable primary=null;
             try{
@@ -209,9 +232,9 @@ public final class UxmM01PerformanceTest {
                     phase="M01_SETUP";SharedPreferences.Editor edit=prefs.edit();for(String k:CATALOG_KEYS)edit.remove(k);assertTrue(edit.commit());
                     try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
                         phase="M01_"+i+"_HOME_READY";ready(s,r->route(r,201,R.string.app_name),r->initialDestination(r,201,R.string.app_name,false));
-                        phase="M01_"+i+"_MODULES_ACTION";nav(s,202);
+                        phase="M01_"+i+"_MODULES_ACTION";navM01(s,202);
                         phase="M01_"+i+"_MODULES_READY";ready(s,r->catalog(r,"",false,false),r->initialDestination(r,202,R.string.uxm_modules,true));
-                        timed(rows,i,"apps-open",s,()->nav(s,204),r->apps(r,"",false,false,true,true));
+                        timed(rows,i,"apps-open",s,()->navM01(s,204),r->apps(r,"",false,false,true,true));
                         // First observed search is retained separately; seven later trials
                         // retain the complete user tap, keyboard, result and frame path.
                         long[] marks=new long[7];final int trial=i;
@@ -238,8 +261,8 @@ public final class UxmM01PerformanceTest {
                         timed(rows,i,"apps-empty",s,()->onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(EMPTY)),r->apps(r,EMPTY,true,true,false,false));
                         timed(rows,i,"apps-clear",s,()->{onView(withId(R.id.hooklab_catalog_search)).perform(replaceText(""));closeSoftKeyboard();},r->apps(r,"",false,true,true,true));
                         timed(rows,i,"apps-recreate",s,s::recreate,r->apps(r,"",false,true,true,true));
-                        phase="M01_"+i+"_HOME_ACTION";nav(s,201);phase="M01_"+i+"_HOME_READY";ready(s,r->route(r,201,R.string.app_name),r->initialDestination(r,201,R.string.app_name,false));
-                        timed(rows,i,"settings-open",s,()->nav(s,205),r->route(r,205,R.string.settings)&&r.findViewWithTag("r04:action:"+R.string.r03_theme)!=null);
+                        phase="M01_"+i+"_HOME_ACTION";navM01(s,201);phase="M01_"+i+"_HOME_READY";ready(s,r->route(r,201,R.string.app_name),r->initialDestination(r,201,R.string.app_name,false));
+                        timed(rows,i,"settings-open",s,()->navM01(s,205),r->route(r,205,R.string.settings)&&r.findViewWithTag("r04:action:"+R.string.r03_theme)!=null);
                         timed(rows,i,"settings-back",s,()->androidx.test.espresso.Espresso.pressBack(),r->route(r,201,R.string.app_name));
                     }
                 }

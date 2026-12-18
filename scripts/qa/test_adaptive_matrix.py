@@ -140,6 +140,27 @@ class AdaptiveMatrixTests(unittest.TestCase):
   self.assertLess(tap.index('bound.same(sample(nav,minimum))'),tap.index('sequence.run('))
   journey=source.split('phase("OPEN_HOOKS")',1)[1].split('phase("SEARCH_TYPE")',1)[0]
   self.assertEqual(journey.count('tapPrimaryNavigation(s,202)'),1);self.assertIn('awaitCatalogRoot(s);capture(s,"hooks",records)',journey);self.assertIn('RootMatchers.withDecorView',journey);self.assertIn('.perform(scrollTo(),click())',journey);self.assertIn('awaitSearch(s,true,"")',journey)
+ def test_m01_uses_single_witnessed_navigation_transport(self):
+  qa=Path(__file__).resolve().parents[2]/'app/src/androidTest/java/com/mikeyphw/hooklab/qa'
+  m01=(qa/'UxmM01PerformanceTest.java').read_text()
+  tap=(qa/'PrimaryNavigationTap.java').read_text()
+  bridge=m01.split('private static void navM01(',1)[1].split('private void timed(',1)[0]
+  for marker in ('bar.getSelectedItemId()!=destination','item.getRootView()==r','item.isAttachedToWindow()','a.getWindow().getDecorView()==root','inRoot(withDecorView(is(root)))','PrimaryNavigationTap.forCalibration(window[0],root,destination)','TransitionReadiness.Operation.CALIBRATION_NAVIGATION'):
+   self.assertIn(marker,bridge)
+  self.assertEqual(bridge.count('.perform('),1)
+  for dest in (201,202,204,205):
+   self.assertEqual(m01.count(f'navM01(s,{dest})'),1)
+  self.assertNotIn('nav(s,',m01)
+  self.assertIn('PrimaryNavigationReadinessCheck.verify()',m01)
+  self.assertIn('ready(s,r->catalog(r,"",false,false),r->initialDestination(r,202,R.string.uxm_modules,true))',m01)
+  self.assertIn('frame(s,predicate,TransitionReadiness.Operation.M01_DESTINATION)',m01)
+  self.assertIn('for(int i=1;i<=8;i++)',m01)
+  self.assertIn('if(folder==null)return;',tap)
+  self.assertIn('ui.loopMainThreadForAtLeast(calibration?16:200)',tap)
+  self.assertEqual(tap.count('sequence.run('),1)
+  self.assertIn('touch.valid(InputDevice.SOURCE_TOUCHSCREEN,longPressTimeout,TAP_DURATION_MS)',tap)
+  for forbidden in ('.performClick(','.setSelectedItemId(','.requestFocus(','.setText('):
+   self.assertNotIn(forbidden,bridge)
  def test_navigation_touch_failure_evidence_is_strict_and_source_bound(self):
   from unittest.mock import patch
   row={'schema':'hooklab.uxr04.navigation-touch.v2','source':'a'*40,'test':'adaptiveJourney','phase':'OPEN_HOOKS','destination':202,'before_selected':201,'after_selected':201,'stable_samples':3,'attempted':True,'returned':True,'down':1,'up':1,'cancel':0,'down_inside':True,'up_inside':True,'down_handled':True,'up_handled':True,'other':0,'status':'SUCCESS','cleanup_attempted':False,'cleanup_accepted':False,'long_press_timeout_ms':500,'scheduled_duration_ms':24,'event_duration_ms':24,'dispatch_duration_ms':24,'down_event_ms':1000,'up_event_ms':1024,'down_time_ms':1000,'up_down_time_ms':1000,'down_dispatch_ms':1001,'up_dispatch_ms':1025,'down_source':4098,'up_source':4098,'down_device':0,'up_device':0,'down_pointer':0,'up_pointer':0,'down_finger':True,'up_finger':True,'order_valid':True,'target':{'x':100,'y':50,'left':70,'top':20,'right':130,'bottom':80}}

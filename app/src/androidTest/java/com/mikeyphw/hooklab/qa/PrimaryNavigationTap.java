@@ -52,6 +52,11 @@ final class PrimaryNavigationTap implements ViewAction {
     PrimaryNavigationTap(Window window,View root,int destination,File folder,String phase) {
         this.window=window;this.root=root;this.destination=destination;this.folder=folder;this.phase=phase;
     }
+    /** M01 uses the same witnessed input transport, but is not an adaptive
+     * journey and must not write an adaptive-specific evidence file. */
+    static PrimaryNavigationTap forCalibration(Window window,View root,int destination) {
+        return new PrimaryNavigationTap(window,root,destination,null,null);
+    }
     @Override public Matcher<View> getConstraints(){
         return allOf(isAssignableFrom(NavigationBarView.class),isDisplayed(),isEnabled());
     }
@@ -82,6 +87,7 @@ final class PrimaryNavigationTap implements ViewAction {
     }
     private int selected(NavigationBarView nav){int value=nav.getSelectedItemId();return PrimaryNavigationReadiness.primary(value)?value:0;}
     private void record(){
+        if(folder==null)return; // Calibration uses its own phase checkpoint.
         try {
             JSONObject json=new JSONObject().put("schema","hooklab.uxr04.navigation-touch.v2")
                 .put("source",InstrumentationRegistry.getArguments().getString("uxr04_source",""))
@@ -119,10 +125,16 @@ final class PrimaryNavigationTap implements ViewAction {
             // All repeats below are observations before the only physical tap.
             // A new item, root, geometry, or selected route invalidates stability.
             PrimaryNavigationReadiness.Sample stable=null;
-            for(int i=0;i<50;i++){
-                ui.loopMainThreadUntilIdle();stable=readiness.observe(sample(nav,minimum),minimum);
+            // Keep the existing adaptive cadence. For timing acquisition,
+            // sample at frame cadence to avoid adding artificial 200 ms waits.
+            boolean calibration=folder==null;
+            long observationDeadline=SystemClock.uptimeMillis()+10_000;
+            for(int i=0;i<(calibration?625:50);i++){
+                if(calibration&&SystemClock.uptimeMillis()>=observationDeadline)break;
+                if(!calibration)ui.loopMainThreadUntilIdle();
+                stable=readiness.observe(sample(nav,minimum),minimum);
                 if(stable!=null)break;
-                ui.loopMainThreadForAtLeast(200);
+                ui.loopMainThreadForAtLeast(calibration?16:200);
             }
             if(stable==null)throw new AssertionError("stable live navigation item missing");
             final PrimaryNavigationReadiness.Sample bound=stable;
