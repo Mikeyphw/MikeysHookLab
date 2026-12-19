@@ -37,7 +37,7 @@ class SdkDistributionTests(unittest.TestCase):
         call('git','-C',cls.host,'config','user.name','SDK fixture')
         call('git','-C',cls.host,'config','user.email','fixture@example.invalid')
         call('git','-C',cls.host,'remote','add','origin','https://github.com/'+sdk.REPO+'.git')
-        paths=[Path(sdk.VERSION_FILE)]
+        paths=[Path(sdk.VERSION_FILE),Path(sdk.UI_SOURCE)]
         for prefix in (sdk.SDK_PREFIX,sdk.RUNTIME_PREFIX,sdk.RESOURCES):
             paths.extend(p.relative_to(sdk.ROOT) for p in (sdk.ROOT/prefix).rglob('*') if p.is_file())
         for path in paths:
@@ -57,7 +57,8 @@ class SdkDistributionTests(unittest.TestCase):
         raw,manifest=sdk.build_bytes(self.host,self.commit,self.tree)
         self.assertEqual(raw,self.raw)
         self.assertEqual(sdk.lock_for(raw,manifest),self.lock)
-        self.assertEqual(set(self.members),sdk.MEMBERS)
+        self.assertEqual(set(self.members),sdk.member_inventory(self.version))
+        self.assertEqual(self.members[sdk.UI_MEMBER],(sdk.ROOT/sdk.UI_SOURCE).read_bytes())
         self.assertEqual(manifest['java_release'],17)
         self.assertEqual(manifest['sdk_version'],1)
         self.assertEqual(manifest['api'],102)
@@ -108,6 +109,18 @@ class SdkDistributionTests(unittest.TestCase):
                     with self.assertWarns(UserWarning),zipfile.ZipFile(stream,'a') as z:z.writestr(sdk.MANIFEST,data[sdk.MANIFEST])
                     raw=stream.getvalue()
                 with self.assertRaises(ValueError):sdk.verify_bytes(raw,dict(self.lock,archive_size=len(raw),archive_sha256=sdk.digest(raw)))
+
+    def test_ui_api_is_source_bound_and_required(self):
+        data=dict(self.members)
+        for replacement in (None,b'tampered interface'):
+            altered=dict(data)
+            if replacement is None:altered.pop(sdk.UI_MEMBER)
+            else:altered[sdk.UI_MEMBER]=replacement
+            manifest=sdk.strict(data[sdk.MANIFEST])
+            manifest['files']={n:{'sha256':sdk.digest(b),'size':len(b)} for n,b in altered.items() if n!=sdk.MANIFEST}
+            altered[sdk.MANIFEST]=sdk.canonical(manifest)
+            raw=sdk.zip_bytes(altered)
+            with self.assertRaises(ValueError):sdk.verify_bytes(raw,sdk.lock_for(raw,manifest))
 
     def test_wrong_jar_namespace_refused(self):
         data=dict(self.members);classes=sdk.jar_classes(data[sdk.JARS[0]],'com/mikeyphw/hooklab/sdk/')
