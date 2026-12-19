@@ -143,8 +143,8 @@ public final class RepositoryActivity extends AppCompatActivity {
     private GithubRepository testingClient(){if(!DistributionIndex.MODULES.equals(selected))return client();if(activeClient!=null)activeClient.close();activeClient=new GithubRepository(DistributionIndex.OFFICIAL,null);return activeClient;}
     private void access(boolean actions){final GithubRepository api=client();work(()->{try(GithubRepository a=api){a.testAccess(actions);return true;}},ok->status.setText(R.string.mod04_access_ok));}
     private static final class Listing {final PackStore.Catalog catalog;final GithubRepository.Cached index;final String warning;final Map<String,Long> versions;Listing(PackStore.Catalog c,GithubRepository.Cached i,String w,Map<String,Long> v){catalog=c;index=i;warning=w;versions=v;}}
-    private void load(boolean online){if(!visible||busy)return;final GithubRepository api=client();work(()->{try(GithubRepository a=api){PackStore.Catalog c=store.catalog();Map<String,Long> v=hostVersions();byte[] key=c.state.key();if(key==null||!"personal".equals(c.state.channel()))return new Listing(c,null,"PERSONAL_PUBLISHER_REQUIRED",v);try{if(!online)return new Listing(c,cache.read(a.repository(),key),null,v);try{return new Listing(c,a.refresh(cache,key,now()),null,v);}catch(GithubRepository.Refused e){return new Listing(c,cache.read(a.repository(),key),e.getMessage(),v);}}catch(Exception invalid){return new Listing(c,null,"VERIFICATION_REFUSED",v);}}},listing->{catalog=listing.catalog;index=listing.index;versions=listing.versions;listingWarning=listing.warning;render();});}
-    private Map<String,Long> hostVersions(){Map<String,Long> versions=new TreeMap<>();for(HookSdk.HookDescriptor h:PackPolicy.hooks().values())try{versions.put(h.packageName,getPackageManager().getPackageInfo(h.packageName,0).getLongVersionCode());}catch(PackageManager.NameNotFoundException ignored){}return versions;}
+    private void load(boolean online){if(!visible||busy)return;final GithubRepository api=client();work(()->{try(GithubRepository a=api){PackStore.Catalog c=store.catalog();Map<String,Long> v=hostVersions();byte[] key=c.state.key();if(key==null||!"personal".equals(c.state.channel()))return new Listing(c,null,"PERSONAL_PUBLISHER_REQUIRED",v);try{if(!online)return new Listing(c,cache.readReviewed(a.repository(),key),null,v);try{return new Listing(c,a.refresh(cache,key,now()),null,v);}catch(GithubRepository.Refused e){return new Listing(c,cache.readReviewed(a.repository(),key),e.getMessage(),v);}}catch(Exception invalid){return new Listing(c,null,"VERIFICATION_REFUSED",v);}}},listing->{catalog=listing.catalog;index=listing.index;versions=listing.versions;listingWarning=listing.warning;render();});}
+    private Map<String,Long> hostVersions(){Map<String,Long> versions=new TreeMap<>();for(HookSdk.HookDescriptor h:PackPolicy.hooks().values())try{versions.put(h.packageName,getPackageManager().getPackageInfo(h.packageName,0).getLongVersionCode());}catch(PackageManager.NameNotFoundException|SecurityException ignored){}return versions;}
     private void clearRows(){for(int i=buttons.size()-1;i>=0;i--)if(buttons.get(i).getParent()==rows)buttons.remove(i);rows.removeAllViews();}
     private void render(){clearRows();if(catalog==null||testing)return;String filter=search.getText().toString();List<DistributionIndex.Entry> updates=new ArrayList<>();int shown=0;
         if(listingWarning!=null)status.setText(getString(R.string.mod04_refused,listingWarning));else if(index==null)status.setText(R.string.mod04_no_index);else status.setText(getString(index.online&&index.index.fresh(now())?R.string.mod04_online:R.string.mod04_offline,index.index.repository,index.index.revision,index.index.signer));
@@ -157,14 +157,81 @@ public final class RepositoryActivity extends AppCompatActivity {
             if(candidate!=null)text(rows,getString(R.string.uxm04_available,candidate.version));
             if(installed!=null)button(rows,pin==null?R.string.mod04_pin:R.string.mod04_unpin,()->pin(module,pin==null));
             if(index!=null){List<DistributionIndex.Entry> entries=new ArrayList<>();for(DistributionIndex.Entry e:index.index.entries)if(e.module.equals(module))entries.add(e);
+                if(installed!=null&&index.index.revoked.contains(installed.archiveSha256))text(rows,getString(R.string.sep08_installed_revoked));
+                if(entries.stream().anyMatch(e->!index.index.revoked.contains(e.sha256)&&!e.hostReviewed()))text(rows,getString(R.string.sep08_host_update));
                 if(!entries.isEmpty())button(rows,R.string.uxm04_version_history,()->versionHistory(module,entries));
                 if(candidate!=null&&index.online&&index.index.fresh(now()))button(rows,getString(R.string.mod04_review_one,module+" "+candidate.version),()->prepare(List.of(candidate)));}}
+        if(index!=null&&!updatesOnly){
+            Map<String,List<DistributionIndex.Entry>> future=new TreeMap<>();
+            for(DistributionIndex.Entry e:index.index.entries)if(!PackPolicy.MODULES.contains(e.module))future.computeIfAbsent(e.module,k->new ArrayList<>()).add(e);
+            for(Map.Entry<String,List<DistributionIndex.Entry>> item:future.entrySet()){
+                if(!RepositoryPresentation.matches(item.getKey(),filter,false,false))continue;
+                shown++;text(rows,getString(R.string.sep08_unreviewed,item.getKey()));
+                button(rows,R.string.uxm04_version_history,()->versionHistory(item.getKey(),item.getValue()));
+            }
+        }
         if(shown==0)text(rows,getString(updatesOnly?R.string.uxm04_no_updates:R.string.uxm04_no_results));
         if(!updates.isEmpty()&&index!=null&&index.online&&index.index.fresh(now()))button(rows,R.string.mod04_update_all,()->prepare(updates));
     }
-    private void versionHistory(String module,List<DistributionIndex.Entry> entries){if(index==null)return;StringBuilder message=new StringBuilder();for(DistributionIndex.Entry e:entries){if(message.length()>0)message.append("\n\n");message.append(getString(R.string.mod04_details,e.version,e.sha256,e.source,e.tree,e.run,e.attempt,e.changelog,index.index.revoked.contains(e.sha256)?getString(R.string.mod04_revoked):getString(e.compatible(versions)?R.string.mod03_compatible:R.string.mod03_incompatible)));}showReview(new MaterialAlertDialogBuilder(this).setTitle(getString(R.string.uxm04_version_history)+" · "+module).setMessage(message).setPositiveButton(android.R.string.ok,null));}
+    private String targetReview(DistributionIndex.Entry entry,Map<String,Long> installed){
+        StringBuilder message=new StringBuilder(getString(entry.hostReviewed()?R.string.sep08_reviewed:R.string.sep08_host_update));
+        for(DistributionIndex.Entry.Target t:entry.targets()){
+            Long version=entry.hostReviewed()?installed.get(t.packageName):null;
+            message.append('\n').append(getString(R.string.sep08_target,t.id,t.packageName,t.minVersion,t.maxVersion,
+                    version==null?getString(R.string.sep08_unknown):Long.toString(version)));
+        }
+        return message.append('\n').append(getString(R.string.sep08_scope)).toString();
+    }
+    private String indexReview(DistributionIndex value){
+        return getString(R.string.sep08_identity,value.repository,value.revision,value.signer,value.digest);
+    }
+    private void versionHistory(String module,List<DistributionIndex.Entry> entries){
+        if(index==null)return;StringBuilder message=new StringBuilder(indexReview(index.index));
+        for(DistributionIndex.Entry e:entries){
+            message.append("\n\n").append(getString(R.string.mod04_details,e.version,e.sha256,e.source,e.tree,e.run,e.attempt,e.changelog,index.index.revoked.contains(e.sha256)?getString(R.string.mod04_revoked):getString(e.compatible(versions)?R.string.mod03_compatible:R.string.mod03_incompatible)));
+            message.append('\n').append(targetReview(e,versions));
+        }
+        showReview(new MaterialAlertDialogBuilder(this).setTitle(getString(R.string.uxm04_version_history)+" · "+module).setMessage(message).setPositiveButton(android.R.string.ok,null));
+    }
     private void pin(String module,boolean pin){final PackStore.Catalog current=catalog;final long ticket=epoch;showReview(new MaterialAlertDialogBuilder(this).setTitle(pin?R.string.mod04_pin:R.string.mod04_unpin).setMessage(module).setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok,(d,w)->work(()->{synchronized(this){if(epoch!=ticket||!visible)throw new IllegalArgumentException("review ended");store.pin(module,pin,current.state.reviewDigest());}return true;},ok->load(false))));}
-    private void prepare(List<DistributionIndex.Entry> candidates){if(index==null||catalog==null||!index.online)return;final GithubRepository.Cached reviewed=index;final PackStore.Catalog c=catalog;final GithubRepository api=client();work(()->{try(GithubRepository a=api){Map<String,Long> versions=hostVersions();byte[] key=c.state.key();GithubRepository.Cached latest=a.refresh(cache,key,now());if(!latest.index.digest.equals(reviewed.index.digest))throw new IllegalArgumentException("index changed");Map<String,byte[]> packs=new TreeMap<>();for(DistributionIndex.Entry e:candidates){if(!e.compatible(versions))throw new IllegalArgumentException("host version changed");DistributionIndex.Entry current=latest.index.entries.stream().filter(x->x.sha256.equals(e.sha256)).findFirst().orElseThrow();packs.put(e.sha256,a.stable(latest,current,key,now()));}return packs;}},packs->{StringBuilder message=new StringBuilder(getString(R.string.mod04_commit_caution));for(DistributionIndex.Entry e:candidates)message.append('\n').append(e.module).append(' ').append(e.version).append('\n').append(e.sha256);reviewInstall(c,packs,message.toString(),()->{for(DistributionIndex.Entry e:candidates)if(!e.compatible(hostVersions()))throw new IllegalArgumentException("host version changed");GithubRepository.Cached current=cache.read(reviewed.index.repository,c.state.key());if(current==null||!current.index.digest.equals(reviewed.index.digest)||!current.index.fresh(now()))throw new IllegalArgumentException("index review changed");});});}
+    private void prepare(List<DistributionIndex.Entry> candidates){
+        if(index==null||catalog==null||!index.online)return;
+        final GithubRepository.Cached reviewed=index;final PackStore.Catalog c=catalog;
+        final GithubRepository api=client();
+        work(()->{try(GithubRepository a=api){
+            Map<String,Long> versions=hostVersions();byte[] key=c.state.key();
+            GithubRepository.Cached latest=a.refresh(cache,key,now());
+            if(!latest.index.digest.equals(reviewed.index.digest))throw new IllegalArgumentException("index changed");
+            Map<String,byte[]> packs=new TreeMap<>();
+            for(DistributionIndex.Entry e:candidates){
+                if(!e.compatible(versions))throw new IllegalArgumentException("host version changed");
+                DistributionIndex.Entry current=latest.index.entries.stream().filter(x->x.sha256.equals(e.sha256)).findFirst().orElseThrow();
+                packs.put(e.sha256,a.stable(latest,current,key,now()));
+            }
+            return packs;
+        }},packs->{
+            StringBuilder message=new StringBuilder(getString(R.string.mod04_commit_caution)).append("\n\n").append(indexReview(reviewed.index));
+            for(DistributionIndex.Entry e:candidates)message.append("\n\n").append(e.module).append(' ').append(e.version).append('\n').append(e.sha256).append('\n').append(targetReview(e,versions));
+            final long ticket=epoch;
+            showReview(new MaterialAlertDialogBuilder(this).setTitle(R.string.mod04_commit_title).setMessage(message.toString()).setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok,(d,w)->{
+                if(!selected.equals(reviewed.index.repository))return;
+                final GithubRepository confirmed=client();
+                work(()->{try(GithubRepository a=confirmed){
+                    GithubRepository.Cached latest=a.refresh(cache,c.state.key(),now());
+                    if(!latest.index.digest.equals(reviewed.index.digest))throw new IllegalArgumentException("index review changed");
+                    synchronized(this){
+                        if(epoch!=ticket||!visible)throw new IllegalArgumentException("review ended");
+                        cache.commitReviewed(reviewed.index,c.state.key(),now(),()->{
+                            Map<String,Long> installed=hostVersions();
+                            for(DistributionIndex.Entry e:candidates)if(!e.compatible(installed))throw new IllegalArgumentException("host version changed");
+                            store.installBatch(packs,c.state.reviewDigest());
+                        });
+                    }
+                    return true;
+                }},ok->{load(false);showReview(new MaterialAlertDialogBuilder(this).setMessage(R.string.mod04_installed).setPositiveButton(android.R.string.ok,null));});
+            }));
+        });
+    }
     private interface Verify {void run()throws Exception;}
     private void reviewInstall(PackStore.Catalog c,Map<String,byte[]> packs,String message,Verify verify){final long ticket=epoch;showReview(new MaterialAlertDialogBuilder(this).setTitle(R.string.mod04_commit_title).setMessage(message).setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok,(d,w)->work(()->{verify.run();synchronized(this){if(epoch!=ticket||!visible)throw new IllegalArgumentException("review ended");store.installBatch(packs,c.state.reviewDigest());}return true;},ok->{load(false);showReview(new MaterialAlertDialogBuilder(this).setMessage(R.string.mod04_installed).setPositiveButton(android.R.string.ok,null));})));}
     private boolean compatible(HookPack.Verified p){Map<String,Long> v=hostVersions();Map<?,?> manifest=DistributionIndex.parse(p.manifest());for(Object item:DistributionIndex.list(manifest,"hooks",32)){Map<?,?> h=DistributionIndex.object(item);Long installed=v.get(DistributionIndex.text(h,"package"));if(installed==null||installed<DistributionIndex.number(h,"min_version")||installed>DistributionIndex.number(h,"max_version"))return false;}return true;}

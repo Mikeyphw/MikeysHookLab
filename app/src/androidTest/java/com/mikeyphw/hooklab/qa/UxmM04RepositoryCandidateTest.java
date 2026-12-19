@@ -250,6 +250,14 @@ public final class UxmM04RepositoryCandidateTest {
             measure("pin-confirm",()->dialog(android.R.string.ok),withText(APP.getString(R.string.mod04_module,"chatgpt","1.2.0","1.2.0")),true);
             assertEquals("1.2.0",store.state().pins().get("chatgpt"));tap(R.string.mod04_unpin);
             measure("unpin-confirm",()->dialog(android.R.string.ok),withText(row),true);unchanged(store,before);
+            // Catalog review is read-only, outside the recorded performance samples.
+            phase="SEP08_SIGNED_CATALOG_REVIEW";
+            tap(R.string.uxm04_version_history);
+            onView(withText(allOf(containsString(fingerprint),containsString("com.openai.chatgpt"),
+                    containsString(APP.getString(R.string.sep08_scope)))))
+                    .inRoot(androidx.test.espresso.matcher.RootMatchers.isDialog()).check(matches(isDisplayed()));
+            dialog(android.R.string.ok);unchanged(store,before);
+
         }
     }
     private void workspace(PackStore store,String before,String old,String next,String fingerprint)throws Exception{

@@ -44,4 +44,12 @@
     <string name="mod04_commit_caution">These exact verified archives will be installed in one local transaction. Existing scope and enablement remain unchanged. Review and publish the framework generation separately, then restart affected target apps.</string>
     <string name="mod04_installed">Verified archives installed locally. Publication and target restart are pending.</string>
     <string name="mod04_test_identity">Testing run %1$d attempt %2$d · workflow %3$d · artifact %4$d\nSource %5$s\nTree %6$s\n%7$s</string>
+    <string name="sep08_unreviewed">%1$s · Host catalog update required</string>
+    <string name="sep08_reviewed">Targets match this APK’s reviewed catalog.</string>
+    <string name="sep08_installed_revoked">Installed archive is revoked in this signed catalog. Review its selection and replacement in Modules.</string>
+    <string name="sep08_host_update">Not admitted by this APK. A reviewed host update is required before installation.</string>
+    <string name="sep08_target">%1$s\n%2$s · supported versions %3$d–%4$d · detected %5$s</string>
+    <string name="sep08_unknown">unknown or not visible</string>
+    <string name="sep08_scope">Android package visibility is determined by this APK. LSPosed scope and activation must be reviewed separately; neither is granted by the catalog.</string>
+    <string name="sep08_identity">Repository %1$s\nRevision %2$d\nPublisher SHA-256 %3$s\nCatalog SHA-256 %4$s</string>
 </resources>

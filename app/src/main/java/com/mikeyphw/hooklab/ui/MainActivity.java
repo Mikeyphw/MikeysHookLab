@@ -394,7 +394,8 @@ public final class MainActivity extends AppCompatActivity {
                 com.mikeyphw.hooklab.runtime.pack.PackStore.Catalog local=store.catalog();
                 byte[] key=local.state.key();
                 if(key!=null&&"personal".equals(local.state.channel())){
-                    com.mikeyphw.hooklab.packs.distribution.GithubRepository.Cached cached=new com.mikeyphw.hooklab.packs.distribution.GithubRepository.Cache(environment.catalogRoot().resolve("repository-cache")).read(com.mikeyphw.hooklab.runtime.distribution.DistributionIndex.OFFICIAL,key);
+                    String repository=com.mikeyphw.hooklab.runtime.distribution.DistributionIndex.repository(getSharedPreferences("distribution_choices",MODE_PRIVATE).getString("reviewed_repository",com.mikeyphw.hooklab.runtime.distribution.DistributionIndex.OFFICIAL));
+                    com.mikeyphw.hooklab.packs.distribution.GithubRepository.Cached cached=new com.mikeyphw.hooklab.packs.distribution.GithubRepository.Cache(environment.catalogRoot().resolve("repository-cache")).readReviewed(repository,key);
                     java.util.Map<String,Long> versions=environment.catalogVersions(unifiedCatalog.apps().keySet());
                     result=CatalogUpdates.project(unifiedCatalog,local,cached==null?null:cached.index,environment.catalogEpochSeconds(),versions);if(cached!=null)expires=cached.index.expiresAt;
                 }
