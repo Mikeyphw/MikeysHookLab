@@ -275,3 +275,32 @@ expired and superseded review refusal, revoked/unknown target controls, and
 exact host manifest/scope parity. Hosted Android compile, visual and
 integration gates and actual protected publication/device acceptance are
 separate evidence. CI24 remains explicit manual-full.
+
+## SEP05A — independently consumable manager UI ABI
+
+The ChatGPT migration requires the manager-side `ModuleUiProvider` ABI in
+addition to the Java runtime SDK. SDK distribution 1.1.0 adds the exact
+host interface as the bounded, checksummed `ui-api/ModuleUiProvider.java`
+archive member. Its source path and bytes are included in the independently
+reviewed SDK input inventory. Retain its historical fully qualified class
+name, method descriptors and default methods; the host APK remains the
+sole runtime implementation of that interface.
+
+The UI ABI uses Android platform types. Compile the exported interface
+against the same pinned Android SDK and the verified SDK JAR in the
+consumer, then compile the module-owned provider against those compile-only
+inputs. Neither the interface classes, SDK/testkit nor Android platform
+classes may enter the UI DEX. This avoids fabricated Android stubs in the
+SDK release and preserves reproducible Java-only SDK publication. The
+revised verifier supports historical v1.0.x archives with their original
+strict inventory, and requires the UI ABI member for v1.1.0 and later.
+SDK ABI 1 and hook API 102 are unchanged.
+
+Publish SDK 1.1.0 only after a successful exact-main manual full CI24 run
+and the existing protected SDK release workflow. The independently reviewed
+immutable SDK lock and actual release bytes are a prerequisite to external
+ChatGPT runtime/UI DEX qualification and SHA-bound host source cutover.
+Until then the currently supported host projection and UI remain active;
+this prerequisite does not claim SEP05 source transfer or hosted/device
+qualification. Configuration schema 2 and all operator review, consent,
+scope and Termux execution boundaries remain unchanged.

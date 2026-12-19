@@ -14,6 +14,7 @@ from pathlib import Path
 from module_sources import ROOT, ROSTER, manifest, project, settings_schema, ui_modules
 from qualification import canonical, git, require, strict_json
 import merlin_external
+import sdk_distribution
 
 TEST='com.mikeyphw.hooklab.qa.Mod02PackArtTest#verifiedMigratedDex'
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -98,7 +99,7 @@ def build(out,personal,ui_fixture):
             if module in ui_modules():
                 ui_src=ROOT/'modules'/module/'ui';api=home/'ui-api';api.mkdir();ui_classes=home/'ui-classes';ui_classes.mkdir();ui_dex=home/'ui-dex';ui_dex.mkdir()
                 api_jar=home/'ui-api.jar';ui_jar=home/'ui.jar'
-                run('javac','--release','17','-encoding','UTF-8','-classpath',f'{android}:{sdkjar}','-d',api,ROOT/'app/src/main/java/com/mikeyphw/hooklab/packs/ModuleUiProvider.java')
+                run('javac','--release','17','-encoding','UTF-8','-classpath',f'{android}:{sdkjar}','-d',api,ROOT/sdk_distribution.UI_SOURCE)
                 run('jar','--create','--file',api_jar,'-C',api,'.')
                 run('javac','--release','17','-encoding','UTF-8','-classpath',f'{android}:{sdkjar}:{api_jar}','-d',ui_classes,ui_src/'Provider.java')
                 run('jar','--create','--file',ui_jar,'-C',ui_classes,'.')

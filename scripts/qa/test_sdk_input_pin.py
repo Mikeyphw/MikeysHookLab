@@ -12,7 +12,7 @@ class SdkInputPinTests(unittest.TestCase):
             def git(*args):return subprocess.check_output(['git','-C',str(root),*args]).decode().strip()
             git('init','-q','-b','main')
             git('remote','add','origin','https://github.com/'+sdk.REPO+'.git')
-            paths=[sdk.ROOT/sdk.VERSION_FILE]
+            paths=[sdk.ROOT/sdk.VERSION_FILE,sdk.ROOT/sdk.UI_SOURCE]
             for prefix in (sdk.SDK_PREFIX,sdk.RUNTIME_PREFIX,sdk.RESOURCES):
                 paths.extend(p for p in (sdk.ROOT/prefix).rglob('*') if p.is_file())
             for source in paths:
@@ -23,6 +23,7 @@ class SdkInputPinTests(unittest.TestCase):
             head,tree=commit('Reviewed pin')
             _,version,hashes=sdk.inputs(root,head,tree)
             self.assertEqual(version['inputs_sha256'],sdk.digest(sdk.canonical(hashes)))
+            self.assertEqual(hashes[sdk.UI_SOURCE],sdk.digest((root/sdk.UI_SOURCE).read_bytes()))
             self.assertEqual((version['sdk_version'],version['api']),(1,102))
             # Prior immutable SDK inputs must not be silently relabelled as 1.0.0.
             # Consumer locks intentionally continue to bind their reviewed v1.0.0 artifacts.
