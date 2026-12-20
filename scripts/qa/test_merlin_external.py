@@ -3,6 +3,8 @@ import base64
 import copy
 import json
 import pathlib
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -83,7 +85,7 @@ class ExternalMerlinTests(unittest.TestCase):
             calls.append(args)
             if args[0]=='d8':(pathlib.Path(args[args.index('--output')+1])/'classes.dex').write_bytes(qualified)
         with tempfile.TemporaryDirectory() as directory, patch.object(m,'load_lock',return_value=lock), \
-                 patch.object(m,'read_sources',return_value=self.files),patch.object(m,'sdk_bytes',return_value=b'compile-only SDK'), \
+                 patch.object(m,'read_reviewed_sources',return_value=self.files),patch.object(m,'sdk_bytes',return_value=b'compile-only SDK'), \
                  patch.object(m.subprocess,'run',side_effect=fake_run):
             home=pathlib.Path(directory);dex=m.build(home,'android.jar','d8')
             m.verify_dex(dex,lock)
@@ -94,6 +96,90 @@ class ExternalMerlinTests(unittest.TestCase):
             self.assertTrue(all(str(home/'external-source') in p for p in calls[0] if p.endswith('.java')))
             dex.write_bytes(b'z'*len(qualified))
             with self.assertRaisesRegex(ValueError,'qualified DEX mismatch'):m.verify_dex(dex,lock)
+
+    def test_real_git_objects_keep_exact_tree_inventory_and_blob_validation(self):
+        repo=self.routes['']
+        with tempfile.TemporaryDirectory() as temp:
+            root=pathlib.Path(temp)
+            def git(*args):
+                return subprocess.check_output(['git','-C',str(root),*args],stderr=subprocess.DEVNULL).decode().strip()
+            git('init','-q')
+            for path,raw in self.files.items():
+                dst=root/path;dst.parent.mkdir(parents=True,exist_ok=True);dst.write_bytes(raw)
+            def commit():
+                git('add','-A');git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture')
+                head=git('rev-parse','HEAD');(root/'.git/FETCH_HEAD').write_text(head+'\n')
+                return dict(self.lock,commit=head,tree=git('rev-parse','HEAD^{tree}'))
+            lock=commit()
+            self.assertEqual(m.read_sources(m.GitObjects(root,repo,lock),lock),self.files)
+            self.assertEqual(m.validate_inputs(self.files,self.lock)['version'],'1.0.0')
+            with self.assertRaisesRegex(ValueError,'commit/tree'):
+                m.GitObjects(root,repo,dict(lock,tree='0'*40))
+            changed=dict(lock,files=dict(lock['files']));changed['files'][m.MANIFEST]='0'*64
+            with self.assertRaisesRegex(ValueError,'blob bytes'):
+                m.read_sources(m.GitObjects(root,repo,lock),changed)
+            extra=root/m.SRC/'Unexpected.java';extra.write_text('not admitted')
+            changed=commit()
+            with self.assertRaisesRegex(ValueError,'inventory changed'):
+                m.read_sources(m.GitObjects(root,repo,changed),changed)
+            extra.unlink()
+            target=root/m.MANIFEST;target.unlink();target.symlink_to(root/m.SDK_LOCK)
+            changed=commit()
+            with self.assertRaisesRegex(ValueError,'nonregular'):
+                m.read_sources(m.GitObjects(root,repo,changed),changed)
+
+    def test_transport_uses_only_exact_https_git_objects_and_no_credentials(self):
+        # Mock only transport; actual local Git-object traversal tested above.
+        called=[]
+        def fake(directory,*args,**kwargs):
+            called.append(args);return b''
+        with patch.object(m,'object_git',side_effect=fake),patch.object(m,'GitObjects',return_value=self),patch.dict(os.environ,{'HOOKLAB_MODULES_READ_TOKEN':'not-in-child','GH_TOKEN':'not-in-child','GIT_CONFIG_COUNT':'1','GIT_CONFIG_KEY_0':'http.extraHeader','GIT_CONFIG_VALUE_0':'untrusted'}):
+            self.assertEqual(m.read_reviewed_sources(self.lock,'merlin',self.routes['']),self.files)
+            self.assertEqual(called,[('init','--bare','--template='),('fetch','--depth=1','--no-tags','--no-recurse-submodules','https://github.com/'+m.REPO+'.git',self.lock['commit'])])
+            env=m.git_environment()
+            for key in ('HOOKLAB_MODULES_READ_TOKEN','GH_TOKEN','GIT_CONFIG_KEY_0','GIT_CONFIG_VALUE_0'):self.assertNotIn(key,env)
+            self.assertEqual(env['GIT_CONFIG_COUNT'],'0')
+            self.assertEqual(env['GIT_ALLOW_PROTOCOL'],'https')
+            with self.assertRaisesRegex(ValueError,'repository identity'):
+                m.read_reviewed_sources(self.lock,'merlin',dict(self.routes[''],id=0))
+            with self.assertRaisesRegex(ValueError,'commit/tree identity'):
+                m.read_reviewed_sources(dict(self.lock,commit='main'),'merlin',self.routes[''])
+
+    def test_identity_only_auth_and_failure_before_compiler(self):
+        from mod02_hosted_packs import build
+        class Response:
+            status=200
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def read(self,*args):return json.dumps(self.routes['']).encode()
+        response=Response();response.routes=self.routes
+        api=m.ReadApi('fixture-token')
+        with patch.object(api.opener,'open',return_value=response) as send:
+            self.assertEqual(m.repository_identity(api),self.routes[''])
+            request=send.call_args.args[0]
+            self.assertEqual(request.get_header('Authorization'),'Bearer fixture-token')
+            with self.assertRaisesRegex(ValueError,'credential permitted'):
+                api.json(self.commit)
+            self.assertEqual(send.call_count,1)
+        with patch.dict(os.environ,{'HOOKLAB_MODULES_READ_TOKEN':'fixture-token'}),patch('mod02_hosted_packs.identity',return_value={}),patch.object(m,'ReadApi') as read,patch.object(m,'repository_identity',side_effect=ValueError('identity refused')),patch('mod02_hosted_packs.run') as compiler:
+            with self.assertRaisesRegex(ValueError,'identity refused'):build(None,None,None)
+            read.assert_called_once_with('fixture-token')
+            self.assertNotIn('HOOKLAB_MODULES_READ_TOKEN',os.environ)
+            compiler.assert_not_called()
+
+    def test_scoped_token_denial_allows_one_strict_public_identity_request(self):
+        api=m.ReadApi('fixture-token')
+        with patch.object(api,'json',side_effect=m.ModulesHttpError(403)) as auth,patch.object(m,'ReadApi') as fallback:
+            fallback.return_value.json.return_value=self.routes['']
+            self.assertEqual(m.repository_identity(api),self.routes[''])
+            auth.assert_called_once_with('')
+            fallback.assert_called_once_with()
+            fallback.return_value.json.assert_called_once_with('')
+            fallback.return_value.json.return_value=dict(self.routes[''],id=0)
+            with self.assertRaisesRegex(ValueError,'repository identity'):m.repository_identity(api)
+        with patch.object(api,'json',return_value=dict(self.routes[''],id=0)),patch.object(m,'ReadApi') as fallback:
+            with self.assertRaisesRegex(ValueError,'repository identity'):m.repository_identity(api)
+            fallback.assert_not_called()
 
     def test_public_api_does_not_follow_redirects_or_take_arbitrary_routes(self):
         api=m.ReadApi()

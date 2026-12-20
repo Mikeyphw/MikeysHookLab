@@ -52,11 +52,14 @@ jobs:
           cache: false
       - name: Build exact-source signed packs and independent verifier
         if: contains(inputs.tests, 'packs')
+        env:
+          HOOKLAB_MODULES_READ_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
           root="$RUNNER_TEMP/pack-qualification"
           mkdir -p "$root"
           python3 -B scripts/qa/mod02_hosted_packs.py build --out "$root/signed" --personal "$root/personal" --ui-fixture "$root/private"
+          unset HOOKLAB_MODULES_READ_TOKEN
           go -C tools/hooklabctl build -o "$root/hooklabctl" ./cmd/hooklabctl
       - name: Real Activity functional fixtures
         id: functional

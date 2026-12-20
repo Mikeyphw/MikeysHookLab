@@ -72,7 +72,13 @@ def verify_artifacts(out,personal,evidence,ident,cli):
     return signed
 
 def build(out,personal,ui_fixture):
-    ident=identity();require(not out.exists(),'fresh output required');out.mkdir(parents=True)
+    # Consume the read-only workflow token before any compiler, Git or signing
+    # subprocess is started. It is used for the single repository identity call.
+    token=os.environ.pop('HOOKLAB_MODULES_READ_TOKEN',None)
+    ident=identity()
+    repo=merlin_external.repository_identity(merlin_external.ReadApi(token))
+    del token
+    require(not out.exists(),'fresh output required');out.mkdir(parents=True)
     require(personal is not None and not personal.exists() and personal.resolve()!=out.resolve(),'fresh personal signing output required');personal.mkdir(parents=True)
     require(ui_fixture is not None and not ui_fixture.exists() and ui_fixture.resolve() not in (out.resolve(),personal.resolve()),'fresh private UI fixture required');ui_fixture.mkdir(mode=0o700,parents=True)
     sdk=Path(os.environ['ANDROID_HOME']);android=sdk/'platforms/android-37.0/android.jar';d8=sdk/'build-tools/36.0.0/d8';require(android.is_file() and d8.is_file(),'exact hosted SDK absent')
@@ -90,7 +96,7 @@ def build(out,personal,ui_fixture):
             mf=home/'manifest.json';mf.write_bytes(canonical(manifest(module)))
             provenance=home/'provenance.json';provenance.write_bytes(canonical({'schema':'hooklab.pack.provenance.v1',**ident,'settings_schema':settings_schema(module),'channel':'test'}))
             if module in merlin_external.EXTERNAL_MODULES:
-                external=merlin_external.build(home,android,d8,module=module)
+                external=merlin_external.build(home,android,d8,module=module,repo=repo)
                 (dexdir/'classes.dex').write_bytes(external.read_bytes())
             else:
                 for name,content in project(module).items():(src/name).write_text(content)

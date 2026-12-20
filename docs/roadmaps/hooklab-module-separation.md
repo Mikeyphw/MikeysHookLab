@@ -329,3 +329,14 @@ Acceptance requires host signed pack, Java/Go verification, real ART
 and manager UI tests, in addition to the already observed independent
 Modules build. Device acceptance and production signing/publication
 remain distinct from source cutover.
+
+SEP05-HF01: the published host candidate's native signed-pack acquisition
+failed with a public Modules API HTTP 403 before DEX generation. Use one
+repository identity request per hosted build (read-only workflow token scoped
+to that request; one credential-free identity retry only on access denial),
+followed by isolated HTTPS Git object fetches at the locked
+commits. Verify exact commit and tree, regular-file inventory, blob object
+hashes and reviewed SHA-256 digests as before. No remote checkout, remote build
+script, compiler credential inheritance, moving-branch fallback or changed
+qualified DEX digest is permitted. The timing and final qualification gates
+still require successful native evidence.

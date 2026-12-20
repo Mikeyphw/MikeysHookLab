@@ -12,6 +12,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -116,25 +117,116 @@ class PublicReleaseRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req,fp,code,msg,headers,newurl)
 
 
+class ModulesHttpError(ValueError):
+    def __init__(self,status):
+        self.status=status
+        super().__init__('Modules API HTTP '+str(status))
+
+
 class ReadApi:
-    def __init__(self):
+    def __init__(self,token=None):
         self.opener=urllib.request.build_opener(NoRedirect())
+        self.token=token
 
     def json(self,route):
         require(re.fullmatch(r'(?:|/git/commits/[a-f0-9]{40}|/git/trees/[a-f0-9]{40}\?recursive=1|/git/blobs/[a-f0-9]{40})',route) is not None,
                 'external source API route refused')
         request=urllib.request.Request('https://api.github.com/repos/'+REPO+route,headers={
             'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'HookLab-Merlin-source'})
+        if self.token:
+            require(route=='','credential permitted only for public repository identity')
+            request.add_header('Authorization','Bearer '+self.token)
         try:
             with self.opener.open(request,timeout=30) as response:
                 raw=response.read(2*1024*1024+1)
                 require(response.status==200 and len(raw)<=2*1024*1024,'Modules API response refused')
         except urllib.error.HTTPError as exc:
             code=exc.code;exc.close()
-            raise ValueError('Modules API HTTP '+str(code)) from None
+            raise ModulesHttpError(code) from None
         except (OSError,urllib.error.URLError):
             raise ValueError('Modules API transport refused') from None
         return sdk.strict(raw)
+
+
+def repository_identity(api):
+    try:repo=api.json('')
+    except ModulesHttpError as exc:
+        # A repository-scoped workflow token may not be authorized for a
+        # different public repository. Permit one credential-free identity
+        # request, never a different repository or an identity-check bypass.
+        if not getattr(api,'token',None) or exc.status not in (401,403,404):raise
+        print('MODULES_IDENTITY_AUTH_UNAVAILABLE; retrying public identity once',flush=True)
+        repo=ReadApi().json('')
+    require(repo.get('id')==REPO_ID and repo.get('full_name')==REPO and repo.get('private') is False,'external repository identity')
+    return repo
+
+
+def git_environment(directory=None):
+    # No inherited Git credential helpers, config injection, checkout filters,
+    # secret-bearing workflow env or redirect to a different repository origin.
+    env={k:os.environ[k] for k in ('PATH','LANG','LC_ALL','HTTPS_PROXY','HTTP_PROXY','NO_PROXY','https_proxy','http_proxy','no_proxy','SSL_CERT_FILE','SSL_CERT_DIR','GIT_SSL_CAINFO') if k in os.environ}
+    if directory is not None:env['HOME']=str(directory)
+    env.update(GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL=os.devnull,GIT_CONFIG_COUNT='0',
+               GIT_TERMINAL_PROMPT='0',GIT_ASKPASS='/bin/false',GIT_NO_REPLACE_OBJECTS='1',
+               GIT_ALLOW_PROTOCOL='https',GIT_LFS_SKIP_SMUDGE='1')
+    return env
+
+
+def object_git(directory,*args,limit=2*1024*1024):
+    command=['git','-C',str(directory),'-c','http.followRedirects=false','-c','credential.helper=',
+             '-c','fetch.fsckObjects=true','-c','transfer.fsckObjects=true','-c','core.hooksPath='+os.devnull,*args]
+    try:
+        result=subprocess.run(command,env=git_environment(directory),stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL,timeout=90,check=True)
+    except (OSError,subprocess.SubprocessError):
+        raise ValueError('external Git object acquisition refused: '+args[0]) from None
+    require(len(result.stdout)<=limit,'external Git object response too large')
+    return result.stdout
+
+
+class GitObjects:
+    """Read only exact commit/tree/blob objects from an isolated Git database."""
+    def __init__(self,directory,repo,lock):
+        self.directory=directory;self.repo=repo;self.lock=lock
+        self.commit=object_git(directory,'rev-parse','--verify','FETCH_HEAD^{commit}',limit=128).decode('ascii').strip()
+        self.tree=object_git(directory,'rev-parse','--verify',self.commit+'^{tree}',limit=128).decode('ascii').strip()
+        require(self.commit==lock['commit'] and self.tree==lock['tree'],'external commit/tree mismatch')
+
+    def json(self,route):
+        if route=='':return self.repo
+        if route=='/git/commits/'+self.commit:return {'sha':self.commit,'tree':{'sha':self.tree}}
+        if route=='/git/trees/'+self.tree+'?recursive=1':
+            raw=object_git(self.directory,'ls-tree','-r','-l','-z','--full-tree',self.tree)
+            require(not raw or raw.endswith(b'\0'),'external Git tree framing')
+            rows=[]
+            for line in raw.split(b'\0')[:-1]:
+                header,path=line.split(b'\t',1)
+                mode,kind,blob,size=header.decode('ascii').split()
+                rows.append(dict(path=path.decode('utf-8'),mode=mode,type=kind,sha=blob,size=int(size) if size!='-' else 0))
+            return {'sha':self.tree,'truncated':False,'tree':rows}
+        match=re.fullmatch(r'/git/blobs/([a-f0-9]{40})',route)
+        require(match is not None,'external Git object route refused')
+        blob=match.group(1)
+        kind=object_git(self.directory,'cat-file','-t',blob,limit=32)
+        size=int(object_git(self.directory,'cat-file','-s',blob,limit=32))
+        require(kind==b'blob\n' and 0<size<=512*1024,'external nonregular or oversized file')
+        raw=object_git(self.directory,'cat-file','blob',blob,limit=size)
+        return {'sha':blob,'encoding':'base64','size':size,'content':base64.b64encode(raw).decode('ascii')}
+
+
+def read_reviewed_sources(lock,module,repo=None):
+    # One repository identity query for the complete host build, then one
+    # shallow exact-commit fetch per module. Never fetch a moving branch or
+    # execute/checkout any remote files. Blob SHA-1 and reviewed SHA-256 checks
+    # remain in read_sources, shared with the original REST fixture tests.
+    if repo is None:repo=repository_identity(ReadApi())
+    require(repo.get('id')==REPO_ID and repo.get('full_name')==REPO and repo.get('private') is False,'external repository identity')
+    require(hash_ok(lock['commit'],40) and hash_ok(lock['tree'],40),'external commit/tree identity')
+    with tempfile.TemporaryDirectory(prefix='hooklab-modules-objects-') as temp:
+        directory=Path(temp)
+        object_git(directory,'init','--bare','--template=')
+        object_git(directory,'fetch','--depth=1','--no-tags','--no-recurse-submodules','https://github.com/'+REPO+'.git',lock['commit'])
+        return read_sources(GitObjects(directory,repo,lock),lock,module)
 
 
 def read_sources(api,lock,module='merlin'):
@@ -213,11 +305,11 @@ def verify_ui_resources(path,lock):
     require(path.is_file() and not path.is_symlink() and digest(path.read_bytes())==lock['receipt']['files']['ui-resources.json'],'external ChatGPT qualified UI resources mismatch')
 
 
-def build(home,android,d8,root=ROOT,module='merlin'):
+def build(home,android,d8,root=ROOT,module='merlin',repo=None):
     """Reproduce the already qualified external DEX; no host source fallback."""
     _,source_prefix,_,_=module_paths(module)
     lock=load_lock(root,module)
-    files=read_sources(ReadApi(),lock,module)
+    files=read_reviewed_sources(lock,module,repo)
     reviewed=validate_inputs(files,lock,root,module)
     binary=sdk_members(reviewed) if module=='chatgpt' else None
     if binary is not None:require(binary[sdk.UI_MEMBER]==(root/sdk.UI_SOURCE).read_bytes(),'host UI ABI differs from reviewed SDK')

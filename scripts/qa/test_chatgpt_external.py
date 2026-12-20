@@ -50,7 +50,7 @@ class ChatGptExternalTests(unittest.TestCase):
                 (out/'classes.dex').write_bytes(self.ui if out.name=='external-ui-dex' else self.runtime)
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
-            with patch.object(m,'load_lock',return_value=self.lock),patch.object(m,'ReadApi',return_value=self),patch.object(m,'sdk_members',return_value=binary),patch.object(m.subprocess,'run',side_effect=fake_run):
+            with patch.object(m,'load_lock',return_value=self.lock),patch.object(m,'read_reviewed_sources',return_value=self.files),patch.object(m,'sdk_members',return_value=binary),patch.object(m.subprocess,'run',side_effect=fake_run):
                 self.assertEqual(m.build(root,'android.jar','fixture-d8',module='chatgpt').read_bytes(),self.runtime)
                 self.assertEqual((root/'external-ui-dex/classes.dex').read_bytes(),self.ui)
                 d8=[args for args in calls if args[0]=='fixture-d8']
