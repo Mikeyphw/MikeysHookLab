@@ -62,6 +62,11 @@ def verify_artifacts(out,personal,evidence,ident,cli):
     merlin_external.verify_dex(paths['merlin/classes.dex'])
     merlin_external.verify_mirror(merlin_external.load_lock(module='obtainx'),module='obtainx')
     merlin_external.verify_dex(paths['obtainx/classes.dex'],module='obtainx')
+    if 'chatgpt' in merlin_external.EXTERNAL_MODULES:
+        lock=merlin_external.load_lock(module='chatgpt');merlin_external.verify_mirror(lock,module='chatgpt')
+        merlin_external.verify_dex(paths['chatgpt/classes.dex'],lock,'chatgpt')
+        merlin_external.verify_dex(paths['chatgpt/ui.dex'],lock,'chatgpt','ui')
+        merlin_external.verify_ui_resources(paths['chatgpt/ui-resources.json'],lock)
     require(evidence.is_file() and not evidence.is_symlink(),'ART receipt missing')
     require(strict_json(evidence.read_bytes())=={'schema':'hooklab.mod02.art.v1',**ident,'status':'ART_LOAD_PASS_NOT_VECTOR_ACCEPTANCE','test':TEST,'pack_receipt_sha256':sha(out/'receipt.json')},'ART receipt mismatch')
     return signed
@@ -96,7 +101,10 @@ def build(out,personal,ui_fixture):
             print(f'MOD02_HOSTED_DEX_READY module={module} sha256={sha(dexdir/"classes.dex")} bytes={(dexdir/"classes.dex").stat().st_size}',flush=True)
             ui_args=[]
             personal_module=personal/module;personal_module.mkdir()
-            if module in ui_modules():
+            if module=='chatgpt' and module in merlin_external.EXTERNAL_MODULES:
+                (personal_module/'ui.dex').write_bytes((home/'external-ui-dex/classes.dex').read_bytes());(personal_module/'ui-resources.json').write_bytes((home/'external-source/modules/chatgpt/ui/resources.json').read_bytes())
+                ui_args=['--ui-dex',personal_module/'ui.dex','--ui-resources',personal_module/'ui-resources.json']
+            elif module in ui_modules():
                 ui_src=ROOT/'modules'/module/'ui';api=home/'ui-api';api.mkdir();ui_classes=home/'ui-classes';ui_classes.mkdir();ui_dex=home/'ui-dex';ui_dex.mkdir()
                 api_jar=home/'ui-api.jar';ui_jar=home/'ui.jar'
                 run('javac','--release','17','-encoding','UTF-8','-classpath',f'{android}:{sdkjar}','-d',api,ROOT/sdk_distribution.UI_SOURCE)

@@ -60,7 +60,7 @@ def input_digests(root=ROOT):
             merlin_external.verify_mirror(merlin_external.load_lock(root,m),root,m)
             for name in (merlin_external.module_paths(m)[0],'scripts/qa/merlin_external.py','scripts/qa/sdk_distribution.py'):
                 own[name]=digest((root/name).read_bytes())
-        if m in ui_modules(root):
+        if m in ui_modules(root) and m not in merlin_external.EXTERNAL_MODULES:
             for p in sorted((root/'modules'/m/'ui').glob('*')):
                 require(p.is_file() and not p.is_symlink(),'unsafe UI source');own[str(p.relative_to(root))]=digest(p.read_bytes())
         result[m]=digest(q.canonical({'shared':common,'module':own,'manifest':manifest(m,version='0.0.0',root=root),'settings_schema':settings_schema(m,root),'d8':'36.0.0','android':'37.0','java_release':17,'min_api':29}))
