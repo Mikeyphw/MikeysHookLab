@@ -37,6 +37,8 @@ jobs:
           sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools'
           test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
       - name: Verify exact release source and signing-source contracts
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -44,6 +46,7 @@ jobs:
           test "$GITHUB_REPOSITORY" = 'Mikeyphw/MikeysHookLab'
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 -B scripts/check_contract.py
+          python3 -B scripts/qa/mcc_external.py --remote
           python3 -B scripts/check_signing_contract.py
       - name: Test, lint, assemble release and verify stable certificate
         shell: bash

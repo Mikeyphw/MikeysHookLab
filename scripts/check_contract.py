@@ -193,13 +193,17 @@ for name in ('MccIds','MccDiamondUi','MccDiamondPlacement','MccRefillCommand',
              'MccRefillWorker','MccControlActivity'):
     check((mcc/(name+'.java')).is_file(), 'MCC manual adapter '+name)
 button=read(mcc.relative_to(r)/'MccDiamondUi.java')
+presentation=read('app/src/main/java/com/mikeyphw/hooklab/modules/mcc/MccDiamondPresentation.java')
+broker=read(mcc.relative_to(r)/'MccNavigationBroker.java')
 control=read(mcc.relative_to(r)/'MccControlActivity.java')
 worker=read(mcc.relative_to(r)/'MccRefillWorker.java')
 command=read(mcc.relative_to(r)/'MccRefillCommand.java')
-check('setOnClickListener(v -> openControl(activity))' in button
-      and 'MccDiamondPlacement.position(' in button
-      and 'onWindowFocusChanged' in button and 'isFlutter(activity)' in button
-      and 'ActivityOptions.makeBasic()' in button,
+check('setOnClickListener(v -> openControl.run())' in presentation
+      and 'MccDiamondPlacement.position(' in presentation
+      and 'onWindowFocusChanged' in button and 'isFlutter(activity)' in presentation
+      and 'MccNavigationBroker.openControl(activity)' in button
+      and 'ActivityOptions.makeBasic()' in broker
+      and 'startActivity(' not in presentation and 'MccRefillWorker' not in presentation,
       'Flutter Activity button visible and solely user initiated')
 check('MccRefillWorker.setNine(' in control
       and 'MccRefillWorker.inspect(' in control
@@ -229,6 +233,7 @@ check(all(term in scanner_source for term in (
       'am force-stop --user',
       'MCC_STORAGE_READY')),
       'strict bounded MCC-only balance discovery and verified manual write')
+subprocess.run(['python3','-B',str(r/'scripts/qa/mcc_external.py')],check=True)
 # Run executable root-free negative/positive fixtures in hosted CI BEFORE Gradle.
 subprocess.run(['python3','-B',str(r/'scripts/check_mcc_r01.py')],check=True)
 subprocess.run(['python3','-B',str(r/'scripts/check_hl_diag_r02.py')],check=True)

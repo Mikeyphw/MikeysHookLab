@@ -340,3 +340,29 @@ hashes and reviewed SHA-256 digests as before. No remote checkout, remote build
 script, compiler credential inheritance, moving-branch fallback or changed
 qualified DEX digest is permitted. The timing and final qualification gates
 still require successful native evidence.
+
+## SEP06 — MCC target presentation and host broker
+
+MCC remains a host-linked integration, not a remotely installable pack.
+The independently reviewed module owns only the presentation and positioning
+of the existing manual button. The host owns scope and opt-in, lifecycle
+hook registration, the fixed navigation broker, visible confirmation,
+single-flight operation state and all storage/root authority. The module
+receives a parameterless navigation callback and cannot submit privileged
+operation parameters through that boundary. No legacy VIP, automatic refill
+or banner integration is enabled.
+
+The exact presentation source projection is verified before host compilation
+and against the independent repository's locked commit/tree and Git blobs in
+hosted source and stable release checks. The independent source is compiled
+against Android SDK 37.0, not packaged as an installable MCC DEX. Source-only
+projection verification is distinct from the hosted exact remote identity
+check. No independent build script is executed in the host.
+
+Independent Modules PR #4 passed run 50695970452 and merged at
+`07d4c949e056ad54bc681b0930ef47e35338e0f1` (tree
+`5cd3cc2d32a0eee191429862868b80f7c6147ae0`). The exact merged source
+passed postmerge run 50696375289 and its reviewed Git source bytes match
+the host's pinned projection. Hosted host Android, manual confirmation/refusal
+instrumentation and physical-device acceptance remain distinct qualification
+requirements.

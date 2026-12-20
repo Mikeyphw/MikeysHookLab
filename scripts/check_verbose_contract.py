@@ -46,7 +46,8 @@ must(all(root.find("./string[@name='%s']"%n) is not None for n in
      ('verbose_lsposed_heading','verbose_lsposed_logs','verbose_lsposed_description','verbose_lsposed_saved')),
      'translatable UI resources exist')
 for name, tokens in {
-  'mcc/MccDiamondUi.java':['MCC_BUTTON_ATTACHED','MCC_CONTROL_OPEN','MCC_HOOK_INSTALLED'],
+  'mcc/MccDiamondUi.java':['MCC_BUTTON_ATTACHED','MCC_HOOK_INSTALLED'],
+  'mcc/MccNavigationBroker.java':['MCC_CONTROL_OPEN','MCC_CONTROL_OPEN_REFUSED'],
   'obtainx/NeoStoreHook.java':['NEO_PAGE_READY','NEO_TAP_REFUSED','NEO_PREVIEW_REQUESTED'],
   'obtainx/DroidifyHook.java':['DROID_TOOLBAR_ADDED','DROID_SOURCE_REFUSED','DROID_HOOK_INSTALLED'],
 }.items():

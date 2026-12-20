@@ -236,6 +236,10 @@ jobs:
           print("HOSTED_VISUAL_TIMING_ADMISSION_REPLAY_PASS",proof["prior_run"],proof["prior_commit"],len(proof["artifacts"]))' "$replay"
       - name: Validate source contract
         run: python3 -B scripts/check_contract.py
+      - name: Verify reviewed independent MCC presentation source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/qa/mcc_external.py --remote
       - name: Audit final UI accessibility, routing and privacy
         run: python3 -B scripts/check_ui08_qa.py
       - name: Static regression and frozen reference integrity (no browser/emulator)
