@@ -304,3 +304,39 @@ Until then the currently supported host projection and UI remain active;
 this prerequisite does not claim SEP05 source transfer or hosted/device
 qualification. Configuration schema 2 and all operator review, consent,
 scope and Termux execution boundaries remain unchanged.
+
+## SEP05 — external ChatGPT runtime and manager UI source
+
+The independent Modules source at commit
+`23675d32e5350cf3bd15e6459b1bdde5ee1524ca` (tree
+`4c6bb6cfb0fa52afc53b1281e958dfba92ca51ac`) passed both its PR and
+postmerge hosted builds with SDK 1.1.0. The host binds the reviewed
+postmerge run 50680677383, attempt 1, artifact 17388187325, and verifies
+the exact source inventory, immutable SDK, runtime DEX, UI DEX and
+UI resources in `config/chatgpt-external-source.json`.
+
+The hosted signing pipeline now obtains ChatGPT runtime and UI inputs
+from that reviewed external source only. Historical host runtime and
+UI sources remain checked compatibility mirrors, not pack build
+fallbacks. The existing built-in runtime remains selectable under the
+existing per-hook policy; configuration schema 2, host signing,
+profile review, scope and Termux consent remain host-owned. The SDK
+and manager UI ABI are compile-only dependencies and never enter the
+module DEX. A mismatched SDK, source, runtime/UI DEX or resource refuses
+the pack build or release verification.
+
+Acceptance requires host signed pack, Java/Go verification, real ART
+and manager UI tests, in addition to the already observed independent
+Modules build. Device acceptance and production signing/publication
+remain distinct from source cutover.
+
+SEP05-HF01: the published host candidate's native signed-pack acquisition
+failed with a public Modules API HTTP 403 before DEX generation. Use one
+repository identity request per hosted build (read-only workflow token scoped
+to that request; one credential-free identity retry only on access denial),
+followed by isolated HTTPS Git object fetches at the locked
+commits. Verify exact commit and tree, regular-file inventory, blob object
+hashes and reviewed SHA-256 digests as before. No remote checkout, remote build
+script, compiler credential inheritance, moving-branch fallback or changed
+qualified DEX digest is permitted. The timing and final qualification gates
+still require successful native evidence.

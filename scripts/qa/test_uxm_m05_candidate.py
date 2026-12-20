@@ -18,6 +18,27 @@ import uxm_m05_legacy as legacy
 from qualification import git
 
 
+class NativeSourceTokenDeltaTests(unittest.TestCase):
+    def test_only_reviewed_native_token_delta_is_admitted(self):
+        from reviewed_ci_migration import assert_native_token_delta, SEP05_HF01_NATIVE_PREIMAGE
+        path='.github/workflows/hooklab-native-ui.yml'
+        before=git(c.ROOT,'show',SEP05_HF01_NATIVE_PREIMAGE+':'+path,raw=True)
+        current=(c.ROOT/path).read_bytes()
+        assert_native_token_delta(self,before,current)
+        for changed in (
+            before,
+            current.replace(b'HOOKLAB_MODULES_READ_TOKEN',b'GH_TOKEN'),
+            current.replace(b'contents: read',b'contents: write'),
+            current.replace(b'if-no-files-found: error',b'if-no-files-found: warn',1),
+            current.replace(b'        run: python3 -B scripts/qa/mod02_hosted_packs.py build',b'        if: false\n        run: python3 -B scripts/qa/mod02_hosted_packs.py build'),
+        ):
+            self.assertNotEqual(current,changed)
+            with self.assertRaises(AssertionError):
+                assert_native_token_delta(self,before,changed)
+        with self.assertRaises(AssertionError):
+            assert_native_token_delta(self,before+b'\n',current)
+
+
 class CandidateM05Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

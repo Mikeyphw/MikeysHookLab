@@ -43,7 +43,7 @@ class ExternalObtainXTests(unittest.TestCase):
         self.assertEqual(m.read_sources(self,self.lock,'obtainx'),self.files)
         self.assertEqual(m.validate_inputs(self.files,self.lock,module='obtainx')['version'],'1.0.0')
         with self.assertRaises(ValueError):m.read_sources(self,self.lock,'merlin')
-        with self.assertRaises(ValueError):m.module_paths('chatgpt')
+        with self.assertRaises(ValueError):m.module_paths('unreviewed')
     def test_historical_mirror_and_manifest_refusals(self):
         lock=copy.deepcopy(self.lock);lock['historical_mirror'].pop(next(iter(lock['historical_mirror'])))
         with self.assertRaises(ValueError):m.verify_mirror(lock,module='obtainx')

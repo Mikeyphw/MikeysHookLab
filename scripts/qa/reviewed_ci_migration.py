@@ -22,6 +22,29 @@ QRE35_VISUAL_PREIMAGE="89041aac8def0380f58790027c64d4005c64bb9f"
 QRE35_VISUAL_PREIMAGE_PIN="5bd38914ebd53488228c0e29424adfe7693ae6ddd3cc38e696ef10f9245b28fd"
 QRE35_VISUAL_DELTA_PIN="b52bcfcdccdcea72a6cb320b2dc2c374991dbb970cd1ae2a7be17a0893d4ef5b"
 
+SEP05_HF01_NATIVE_PREIMAGE="6353592d770f7ac2762edda45880f752f66fb577"
+SEP05_HF01_NATIVE_PREIMAGE_PIN="63c6337e262e284854d0126ad2a85afce776dd9636cc773ef90f2d0e1860aa5f"
+SEP05_HF01_NATIVE_DELTA_PIN="7ee1ff2b9574ab4b92b56c709b14099480178626ae43c8c147b8d626592b5dc4"
+
+
+def assert_native_token_delta(test, before, current):
+    """Admit only the reviewed step-scoped acquisition token addition."""
+    name='hooklab-native-ui.yml'
+    test.assertEqual(hashlib.sha256(before).hexdigest(),SEP05_HF01_NATIVE_PREIMAGE_PIN)
+    fixture=json.loads((ROOT/'scripts/qa/fixtures'/('sep05-hf01-'+name+'.json')).read_text())
+    test.assertEqual(set(fixture),{'schema','workflow','unified_diff'})
+    test.assertEqual(fixture['schema'],'hooklab.reviewed-workflow-delta.v1')
+    test.assertEqual(fixture['workflow'],name)
+    patch=fixture['unified_diff'].encode()
+    test.assertEqual(hashlib.sha256(patch).hexdigest(),SEP05_HF01_NATIVE_DELTA_PIN)
+    actual=''.join(difflib.unified_diff(before.decode().splitlines(True),current.decode().splitlines(True),fromfile='before',tofile='after')).encode()
+    test.assertEqual(actual,patch)
+    # Independent semantic guard: no other steps, permissions or gates change.
+    marker=b'      - name: Build independently signed migration test packs (hosted D8 only)\n'
+    test.assertEqual(before.count(marker),1)
+    test.assertEqual(current,before.replace(marker,marker+b'        env:\n          HOOKLAB_MODULES_READ_TOKEN: ${{ github.token }}\n'))
+
+
 def assert_reviewed_workflow(test, name, historical=None):
     path='.github/workflows/'+name
     old=subprocess.check_output(['git','show',PREIMAGE+':'+path],cwd=ROOT)
@@ -32,7 +55,9 @@ def assert_reviewed_workflow(test, name, historical=None):
     if name=='android.yml':
         intermediate=subprocess.check_output(['git','show',QRE35_PREIMAGE+':'+path],cwd=ROOT)
         test.assertEqual(hashlib.sha256(intermediate).hexdigest(),QRE35_PREIMAGE_PIN)
-    else:intermediate=current
+    else:
+        intermediate=subprocess.check_output(['git','show',SEP05_HF01_NATIVE_PREIMAGE+':'+path],cwd=ROOT)
+        test.assertEqual(hashlib.sha256(intermediate).hexdigest(),SEP05_HF01_NATIVE_PREIMAGE_PIN)
     fixture=json.loads((ROOT/'scripts/qa/fixtures'/('ci-recovery-'+name+'.json')).read_text())
     test.assertEqual(set(fixture),{'schema','workflow','unified_diff'})
     test.assertEqual(fixture['schema'],'hooklab.reviewed-workflow-delta.v1')
@@ -70,4 +95,6 @@ def assert_reviewed_workflow(test, name, historical=None):
         test.assertEqual(hashlib.sha256(patch).hexdigest(),QRE35_VISUAL_DELTA_PIN)
         actual=''.join(difflib.unified_diff(prior.decode().splitlines(True),current.decode().splitlines(True),fromfile='before',tofile='after')).encode()
         test.assertEqual(actual,patch)
+    else:
+        assert_native_token_delta(test,intermediate,current)
     return old

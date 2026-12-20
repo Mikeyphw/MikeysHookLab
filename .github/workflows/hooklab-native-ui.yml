@@ -110,6 +110,8 @@ jobs:
           go-version-file: tools/hooklabctl/go.mod
           cache: false
       - name: Build independently signed migration test packs (hosted D8 only)
+        env:
+          HOOKLAB_MODULES_READ_TOKEN: ${{ github.token }}
         run: python3 -B scripts/qa/mod02_hosted_packs.py build --out "$RUNNER_TEMP/mod02-packs" --personal "$RUNNER_TEMP/mod02-personal" --ui-fixture "$RUNNER_TEMP/mod03-private-fixture"
       - uses: actions/upload-artifact@v7.0.2
         with:

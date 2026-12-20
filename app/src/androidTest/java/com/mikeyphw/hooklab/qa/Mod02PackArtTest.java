@@ -83,6 +83,34 @@ public final class Mod02PackArtTest {
                 assertEquals("disabled",isolated.state().snapshot().choice(neo));
                 assertEquals("disabled",isolated.state().snapshot().choice(droid));
             }
+            if("chatgpt".equals(module)){
+                assertTrue("ChatGPT custom UI input missing",pack.hasUi());
+                assertEquals("com.mikeyphw.hooklab.moduleui.chatgpt.Provider",pack.uiEntrypoint());
+                assertEquals(2L,PackDefinitions.current().definition(module).currentSettings());
+                PackStore isolated=new PackStore(java.nio.file.Files.createTempDirectory(dir.toPath(),"sep05-chatgpt-"));
+                isolated.trust(pub,pack.signer,"test");
+                String copy="chatgpt.codeblock.copy.probe",handoff="chatgpt.codeblock.termux.handoff";
+                assertEquals("builtin",isolated.state().snapshot().choice(copy));
+                assertEquals("builtin",isolated.state().snapshot().choice(handoff));
+                HookPack.Verified candidate=isolated.inspect(new java.io.ByteArrayInputStream(archive));
+                isolated.install(new java.io.ByteArrayInputStream(archive),candidate.archiveSha256);
+                String reviewed=isolated.state().reviewDigest();
+                assertEquals("builtin",isolated.state().snapshot().choice(copy));
+                assertEquals("builtin",isolated.state().snapshot().choice(handoff));
+                try{isolated.selectReviewed(handoff,false,reviewed);fail("ChatGPT selected without scope");}
+                catch(IllegalArgumentException expected){/* fail closed */}
+                assertEquals(reviewed,isolated.state().reviewDigest());
+                isolated.selectReviewed(copy,true,reviewed);
+                assertEquals(candidate.archiveSha256,isolated.state().snapshot().choice(copy));
+                assertEquals("builtin",isolated.state().snapshot().choice(handoff));
+                try{isolated.selectReviewed(handoff,true,reviewed);fail("stale ChatGPT review accepted");}
+                catch(IllegalArgumentException expected){/* fail closed */}
+                isolated.selectReviewed(handoff,true,isolated.state().reviewDigest());
+                assertEquals(candidate.archiveSha256,isolated.state().snapshot().choice(handoff));
+                isolated.removeReviewed(module,isolated.state().reviewDigest());
+                assertEquals("disabled",isolated.state().snapshot().choice(copy));
+                assertEquals("disabled",isolated.state().snapshot().choice(handoff));
+            }
             archive[archive.length/2]^=1;
             try{HookPack.verify(archive,pub);fail("tampered archive accepted");}catch(IllegalArgumentException|java.security.GeneralSecurityException expected){/* fail closed */}
         }

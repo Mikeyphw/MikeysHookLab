@@ -131,9 +131,12 @@ class PackInterop(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'external Merlin qualified DEX mismatch'):
                 verify_artifacts(signed,personal,evidence,ident,cli)
             from unittest import mock
-            with mock.patch('merlin_external.verify_dex') as mocked_external_dex:
+            import merlin_external
+            lock=merlin_external.load_lock(module='chatgpt')
+            with mock.patch('merlin_external.verify_dex') as mocked_external_dex, mock.patch('merlin_external.verify_ui_resources',wraps=merlin_external.verify_ui_resources) as ui_resources:
                 verify_artifacts(signed,personal,evidence,ident,cli)
-                self.assertEqual(mocked_external_dex.call_args_list,[mock.call(personal/'merlin/classes.dex'),mock.call(personal/'obtainx/classes.dex',module='obtainx')])
+                self.assertEqual(mocked_external_dex.call_args_list,[mock.call(personal/'merlin/classes.dex'),mock.call(personal/'obtainx/classes.dex',module='obtainx'),mock.call(personal/'chatgpt/classes.dex',lock,'chatgpt'),mock.call(personal/'chatgpt/ui.dex',lock,'chatgpt','ui')])
+                ui_resources.assert_called_once_with(personal/'chatgpt/ui-resources.json',lock)
             with self.assertRaises(ValueError):verify_artifacts(signed,personal,evidence,{**ident,'run_attempt':3},cli)
             dexfile=personal/'chatgpt/classes.dex';dexfile.write_bytes(dexfile.read_bytes()+b'!')
             # Even a recomputed unsigned receipt cannot authorize different DEX bytes.
