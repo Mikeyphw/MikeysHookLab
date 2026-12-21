@@ -305,6 +305,20 @@ public final class NativeBaselineTest {
             onView(androidx.test.espresso.matcher.ViewMatchers.withText(android.R.string.cancel)).perform(click());
             assertEquals(com.mikeyphw.hooklab.mcc.MccManualOperation.Stage.IDLE,com.mikeyphw.hooklab.mcc.MccManualOperation.shared().snapshot().stage);
         }
+        // SEP06: even an explicit target-side route carrying unexpected extras
+        // must not start a privileged operation or grant implicit confirmation.
+        android.content.Intent mccRoute=new android.content.Intent(instrumentation.getTargetContext(),
+                com.mikeyphw.hooklab.mcc.MccControlActivity.class)
+                .setAction(com.mikeyphw.hooklab.mcc.MccRefillCommand.ACTION_FROM_TARGET)
+                .putExtra(com.mikeyphw.hooklab.mcc.MccRefillCommand.EXTRA_AUTO,true)
+                .putExtra("amount",123);
+        try(ActivityScenario<com.mikeyphw.hooklab.mcc.MccControlActivity> manual=ActivityScenario.launch(mccRoute)){
+            manual.onActivity(a->{
+                var state=com.mikeyphw.hooklab.mcc.MccManualOperation.shared().snapshot();
+                assertEquals(com.mikeyphw.hooklab.mcc.MccManualOperation.Stage.IDLE,state.stage);
+                assertEquals(0L,state.generation);
+            });
+        }
         // R05 settings-only route: preserve the real bridge without granting permission or executing anything.
         stage="SETTINGS_LAUNCH";
         android.content.Intent settings=new android.content.Intent(instrumentation.getTargetContext(),

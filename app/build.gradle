@@ -107,6 +107,13 @@ dependencies {
     androidTestImplementation 'androidx.test.espresso:espresso-accessibility:3.6.1'
 }
 
+// MCC is a host-linked, pinned source projection, not a signed runtime pack.
+def mccSourceVerification = tasks.register('verifyMccPresentationSource', Exec) {
+    workingDir rootProject.projectDir
+    commandLine 'python3', '-B', 'scripts/qa/mcc_external.py'
+}
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn mccSourceVerification }
+
 // Independent debug-only DEX fixture. SDK remains in the parent APK, never in the payload.
 // Use the AGP generated-source API, not AndroidSourceSet.srcDir(Provider).
 // The task's output DirectoryProperty supplies the dependency to every debug

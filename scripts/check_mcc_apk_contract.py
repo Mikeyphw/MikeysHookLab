@@ -273,6 +273,8 @@ def source_contract(root: Path) -> list[str]:
     catalog = read('app/src/main/java/com/mikeyphw/hooklab/core/TweakCatalog.java')
     ids = read('app/src/main/java/com/mikeyphw/hooklab/mcc/MccIds.java')
     ui = read('app/src/main/java/com/mikeyphw/hooklab/mcc/MccDiamondUi.java')
+    presentation = read('app/src/main/java/com/mikeyphw/hooklab/modules/mcc/MccDiamondPresentation.java')
+    broker = read('app/src/main/java/com/mikeyphw/hooklab/mcc/MccNavigationBroker.java')
     control = read('app/src/main/java/com/mikeyphw/hooklab/mcc/MccControlActivity.java')
     worker = read('app/src/main/java/com/mikeyphw/hooklab/mcc/MccRefillWorker.java')
     unit = read('app/src/test/java/com/mikeyphw/hooklab/mcc/MccCatalogTest.java')
@@ -290,14 +292,17 @@ def source_contract(root: Path) -> list[str]:
           'MCC_ONLY_REVIEWED_MANUAL_INSTALLER')
     check('Activity.class.getDeclaredMethod("onResume")' in ui
           and 'Activity.class.getDeclaredMethod("onWindowFocusChanged", boolean.class)' in ui
-          and '"io.flutter.embedding.android.FlutterFragmentActivity".equals(name)' in ui
-          and '"io.flutter.embedding.android.FlutterView".equals(next.getClass().getName())' in ui,
+          and '"io.flutter.embedding.android.FlutterFragmentActivity".equals(name)' in presentation
+          and '"io.flutter.embedding.android.FlutterView".equals(next.getClass().getName())' in presentation,
           'MCC_ACTIVITY_AND_FLUTTER_HOOK_POINTS')
     check('chain.proceed()' in ui
           and 'XposedInterface.ExceptionMode.PROTECTIVE' in ui
           and 'INSTALLED.compareAndSet(false,true)' in ui,
           'MCC_HOOK_FAIL_CLOSED_AND_IDEMPOTENT')
-    check('setOnClickListener(v -> openControl(activity))' in ui
+    check('setOnClickListener(v -> openControl.run())' in presentation
+          and 'MccNavigationBroker.openControl(activity)' in ui
+          and 'startActivity(' not in presentation
+          and 'MccRefillWorker' not in broker
           and 'setPositiveButton("Set to 9"' in control
           and 'MccRefillWorker.setNine(' in control,
           'MCC_REQUIRES_MANUAL_CONFIRMATION')

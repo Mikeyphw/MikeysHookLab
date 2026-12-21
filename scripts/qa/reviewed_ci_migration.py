@@ -27,6 +27,21 @@ SEP05_HF01_NATIVE_PREIMAGE_PIN="63c6337e262e284854d0126ad2a85afce776dd9636cc773e
 SEP05_HF01_NATIVE_DELTA_PIN="7ee1ff2b9574ab4b92b56c709b14099480178626ae43c8c147b8d626592b5dc4"
 
 
+SEP06_ANDROID_PREIMAGE="f1b0752f0b9dd0f421ba874a16637254f1efd9cb"
+SEP06_ANDROID_PREIMAGE_PIN="5876ded215614b1c9eaf8b01fe26aa0a4232d62d6987ea3c4320551bf9584dd5"
+
+
+def assert_mcc_source_delta(test, before, current):
+    """Admit precisely the independent MCC source check; preserve all other gates."""
+    test.assertEqual(hashlib.sha256(before).hexdigest(),SEP06_ANDROID_PREIMAGE_PIN)
+    marker=b'      - name: Validate source contract\n        run: python3 -B scripts/check_contract.py\n'
+    addition=(b'      - name: Verify reviewed independent MCC presentation source\n'
+              b'        env:\n          GH_TOKEN: ${{ github.token }}\n'
+              b'        run: python3 -B scripts/qa/mcc_external.py --remote\n')
+    test.assertEqual(before.count(marker),1)
+    test.assertEqual(current,before.replace(marker,marker+addition))
+
+
 def assert_native_token_delta(test, before, current):
     """Admit only the reviewed step-scoped acquisition token addition."""
     name='hooklab-native-ui.yml'
@@ -93,8 +108,10 @@ def assert_reviewed_workflow(test, name, historical=None):
         test.assertEqual(visual['workflow'],name)
         patch=visual['unified_diff'].encode()
         test.assertEqual(hashlib.sha256(patch).hexdigest(),QRE35_VISUAL_DELTA_PIN)
-        actual=''.join(difflib.unified_diff(prior.decode().splitlines(True),current.decode().splitlines(True),fromfile='before',tofile='after')).encode()
+        before_mcc=subprocess.check_output(['git','show',SEP06_ANDROID_PREIMAGE+':'+path],cwd=ROOT)
+        actual=''.join(difflib.unified_diff(prior.decode().splitlines(True),before_mcc.decode().splitlines(True),fromfile='before',tofile='after')).encode()
         test.assertEqual(actual,patch)
+        assert_mcc_source_delta(test,before_mcc,current)
     else:
         assert_native_token_delta(test,intermediate,current)
     return old
