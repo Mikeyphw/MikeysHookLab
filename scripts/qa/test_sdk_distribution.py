@@ -226,6 +226,14 @@ class ReleaseEvidenceTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root=Path(tmp.name)/'source';self.root.mkdir()
         call('git','init','-q',self.root)
+        # Full manual qualification derives its real policy and includes Go.
+        # Keep the source fixture small while exposing the same planner inputs.
+        policy=self.root/publisher.release.q.POLICY
+        policy.parent.mkdir(parents=True)
+        policy.write_bytes((sdk.ROOT/publisher.release.q.POLICY).read_bytes())
+        go=self.root/'tools/hooklabctl/go.mod'
+        go.parent.mkdir(parents=True)
+        go.write_text('module fixture\n')
         for i in range(24):
             path=self.root/f'app/src/test/java/example/T{i:02}Test.java'
             path.parent.mkdir(parents=True,exist_ok=True)
@@ -304,15 +312,16 @@ class ReleaseEvidenceTests(unittest.TestCase):
 
 
     def test_module_publisher_producer_binding(self):
-        # Exercise the actual module admission and ZIP handling up to the native
-        # verifier. Java/DEX and plan replay are separate hosted prerequisites.
+        # Keep the real CI24 evidence from setUp; this test crosses the
+        # production plan, provider, archive, aggregate and XML boundaries.
+        # Only native signature/DEX checks and compiler execution are mocked.
         module=publisher.release
-        self.dest=Path(self.root.parent)/'module-evidence'
-        plan={'requested_base':'','gates':{k:{'required':k!='functional'} for k in module.q.GATES},
-              'adaptive_cases':sorted(module.q.CASES)}
-        receipt={'overall':'PASS_TARGETED_HOSTED'}
+        plan=module.q.plan(self.root,self.commit,'','workflow_dispatch',100,1)
+        jobs={k:'success' if v['required'] else 'skipped' for k,v in plan['gates'].items()}
+        receipt=module.q.aggregate(plan,plan,jobs)
         folders={
-            'hooklab-qualification-100-1':{'plan.json':sdk.canonical(plan),'receipt.json':sdk.canonical(receipt)},
+            'hooklab-qualification-100-1':{'plan.json':sdk.canonical(plan),'receipt.json':sdk.canonical(receipt),
+                                         **{name:b'{}' for name in module.tr.VISUAL_RECEIPTS}},
             'hooklab-mod02-art-100-1':{'mod02-art.json':b'{}'},
             'hooklab-mod02-test-packs-100-1':{'receipt.json':b'{}','publisher-test.der':b'fixture',
                                               **{m+'.hookpack':b'fixture' for m in module.ROSTER}},
@@ -322,21 +331,62 @@ class ReleaseEvidenceTests(unittest.TestCase):
         for folder,entries in folders.items():
             for name,raw in entries.items():
                 path=self.dest/folder/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(raw)
-        self.package()
-        self.api.extra_jobs=['visual / Real Activity native visual candidate gate']
-        for change in (None,'wrong-producer-time','inventory-race'):
+        priority,remaining=module.q.split_adaptive_cases(plan['adaptive_cases'])
+        self.api.extra_jobs=[
+            'design / Frozen browser reference and semantic gate',
+            'visual / Real Activity native visual candidate gate',
+            'visual / Workspace calibration on isolated API36 emulator',
+            'visual / Exact visual calibration partition aggregate',
+            'visual / Exact predecessor and candidate Settings timing comparison',
+            'adaptive / Extended UI / exact matrix aggregate',
+            'adaptive_priority / Extended UI / exact matrix aggregate',
+            *('adaptive / Adaptive UI / '+case for case in remaining),
+            *('adaptive_priority / Adaptive UI / '+case for case in priority),
+            'functional','ci24 / Standalone dependency preparation',
+            'adaptive / Extended UI / exact shared APK build',
+            'adaptive_priority / Extended UI / exact shared APK build']
+        self.api.skipped_jobs={'functional','ci24 / Standalone dependency preparation',
+                               'adaptive / Extended UI / exact shared APK build',
+                               'adaptive_priority / Extended UI / exact shared APK build'}
+        xml=next(self.dest.glob('*/junit/*.xml'));original=xml.read_bytes()
+        visual=self.dest/'hooklab-qualification-100-1'/'uxm-workspace-calibration-receipt.json'
+        refusals={
+            'wrong-producer-time':'artifact producer identity or interval mismatch',
+            'inventory-race':'module qualification changed during verification',
+            'missing-shard-artifact':'missing prior artifacts',
+            'missing-shard':'artifact producer identity or interval mismatch',
+            'skipped-shard':'artifact producer identity or interval mismatch',
+            'invalid-shard-xml':'JUnit evidence drift',
+            'missing-visual-receipt':'missing or partial evidence member roster',
+            'event':'fresh exact main qualification required',
+            'repo':'fresh exact main qualification required',
+            'job-attempt':'artifact producer identity or interval mismatch'}
+        for change in (None,*refusals):
             with self.subTest(change=change),tempfile.TemporaryDirectory() as work:
-                self.package();self.api.change=None;self.api.artifact_reads=0
+                self.api.change=None;self.api.artifact_reads=0;self.api.read_count=0
+                self.api.skipped_jobs.discard('ci24 / JVM / shard 24/24')
+                if change=='skipped-shard':self.api.skipped_jobs.add('ci24 / JVM / shard 24/24')
+                # Repackage tampered but correctly provider-hashed inputs: an
+                # archive's SHA-256 alone must not establish qualification.
+                xml.write_bytes(original+b' ' if change=='invalid-shard-xml' else original)
+                if change=='missing-visual-receipt':visual.unlink()
+                else:visual.write_bytes(b'{}')
+                self.package()
                 if change=='wrong-producer-time':
                     next(a for a in self.api.artifacts if 'mod02-art' in a['name'])['created_at']='2025-01-01T00:00:00Z'
-                elif change=='inventory-race':self.api.change=change
-                with mock.patch.object(module.q,'plan',return_value=plan),mock.patch.object(module.tr,'provider_jobs',return_value={}),mock.patch.object(module.q,'aggregate',return_value=receipt),mock.patch.object(module,'verify_artifacts') as verify,mock.patch.object(module,'run'):
+                elif change=='missing-shard-artifact':
+                    self.api.artifacts=[a for a in self.api.artifacts if a['name']!='hooklab-ci24-100-1-shard-24']
+                elif change in ('inventory-race','missing-shard','event','repo','job-attempt'):
+                    self.api.change=change
+                with mock.patch.object(module,'verify_artifacts') as verify,mock.patch.object(module,'run'):
                     if change:
-                        with self.assertRaises(ValueError):module.verified_run(self.api,100,self.root,Path(work),Path('fixture'))
-                        if change=='wrong-producer-time':verify.assert_not_called()
+                        with self.assertRaisesRegex(ValueError,refusals[change]):module.verified_run(self.api,100,self.root,Path(work),Path('fixture'))
+                        if change=='inventory-race':verify.assert_called_once()
+                        else:verify.assert_not_called()
                     else:
                         result=module.verified_run(self.api,100,self.root,Path(work),Path('fixture'))
                         self.assertEqual(result[0]['source_sha'],self.commit)
+                        self.assertEqual(result[2].read_bytes(),sdk.canonical(receipt))
                         verify.assert_called_once()
 
 
@@ -358,7 +408,7 @@ class FakeApi:
     def __init__(self,commit,tree):
         self.commit=commit;self.tree=tree;self.rows=[];self.contents={};self.tags={};self.writes=0
         self.change=None;self.read_count=0;self.interrupt_upload=False
-        self.artifacts=[];self.blobs={};self.artifact_reads=0;self.extra_jobs=[]
+        self.artifacts=[];self.blobs={};self.artifact_reads=0;self.extra_jobs=[];self.skipped_jobs=set()
         self.repo={'id':publisher.REPOSITORY_ID,'full_name':sdk.REPO}
 
     def json(self,path):
@@ -372,7 +422,7 @@ class FakeApi:
             if self.change=='run-race' and self.read_count>1:run['run_attempt']=2
             return copy.deepcopy(run)
         if path==prefix+'/actions/runs/100/attempts/1/jobs?per_page=100':
-            jobs=[{'name':n,'id':i+1,'run_id':100,'run_attempt':1,'head_sha':self.commit,'status':'completed','conclusion':'success',
+            jobs=[{'name':n,'id':i+1,'run_id':100,'run_attempt':1,'head_sha':self.commit,'status':'completed','conclusion':'skipped' if n in self.skipped_jobs else 'success',
                    'started_at':'2026-01-01T00:00:00Z','completed_at':'2026-01-01T01:00:00Z'} for i,n in enumerate(sorted(publisher.REQUIRED|set(self.extra_jobs)))]
             if self.change=='missing-shard':jobs=[j for j in jobs if j['name']!='ci24 / JVM / shard 24/24']
             if self.change=='job-attempt':
