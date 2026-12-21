@@ -1,5 +1,8 @@
 """Fast SEP07 release boundary/continuity checks; no provider mutation."""
 import copy
+import io
+import tempfile
+import zipfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -45,5 +48,49 @@ class TransferBoundaryTests(unittest.TestCase):
             r.sign_and_publish(NoCalls(),{},None,None,None,None,None,None,None,legacy=NoCalls(),destination='main')
         with self.assertRaises(ValueError):
             r.sign_and_publish(NoCalls(),{},None,None,None,None,None,None,None,destination='a'*40)
+
+
+
+class QualificationArchiveTests(unittest.TestCase):
+    def bundle(self, names, overrides=None):
+        raw=io.BytesIO()
+        with zipfile.ZipFile(raw,'w') as z:
+            for name in sorted(names):
+                z.writestr(name,(overrides or {}).get(name,b'{"checked":true}\n'))
+        return raw.getvalue()
+
+    def test_full_visual_roster_and_exact_aggregate_bytes(self):
+        required={'plan.json','receipt.json'}|r.tr.VISUAL_RECEIPTS
+        receipt=b'{ "checked": true }\n'
+        for names in (required,required|r.tr.ADAPTER_RECEIPTS):
+            with tempfile.TemporaryDirectory() as home:
+                dest=Path(home)/'qual'
+                plan,aggregate=r.qualification_members(self.bundle(names,{'receipt.json':receipt}),dest)
+                self.assertEqual(plan,{'checked':True})
+                self.assertEqual(aggregate,{'checked':True})
+                self.assertEqual((dest/'receipt.json').read_bytes(),receipt)
+                self.assertEqual({p.name for p in dest.iterdir()},{'plan.json','receipt.json'})
+
+    def test_incomplete_or_unexpected_rosters_refuse(self):
+        required={'plan.json','receipt.json'}|r.tr.VISUAL_RECEIPTS
+        for names in ({'plan.json','receipt.json'},
+                      required-{'uxm-workspace-calibration-receipt.json'},
+                      required|{'unexpected.json'},required|{'../escape.json'},
+                      required|{next(iter(r.tr.ADAPTER_RECEIPTS))}):
+            with tempfile.TemporaryDirectory() as home:
+                dest=Path(home)/'qual'
+                with self.assertRaises(ValueError):
+                    r.qualification_members(self.bundle(names),dest)
+                self.assertFalse(dest.exists())
+
+    def test_malformed_visual_and_oversized_signed_metadata_refuse(self):
+        required={'plan.json','receipt.json'}|r.tr.VISUAL_RECEIPTS
+        for overrides in ({'uxm-receipt.json':b'{"x":1,"x":2}'},
+                          {'receipt.json':b'{"x":"'+b'a'*r.MAX_JSON+b'"}'}):
+            with tempfile.TemporaryDirectory() as home:
+                dest=Path(home)/'qual'
+                with self.assertRaises(ValueError):
+                    r.qualification_members(self.bundle(required,overrides),dest)
+                self.assertFalse(dest.exists())
 
 if __name__=='__main__':unittest.main()

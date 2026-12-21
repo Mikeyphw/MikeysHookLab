@@ -130,26 +130,50 @@ def zip_members(raw,expected,dest):
             path=dest/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(z.read(x))
         require(seen==set(expected),'artifact inventory mismatch')
 
+def qualification_members(raw, dest):
+    """Accept the exact current full qualification producer inventory.
+
+    The visual and optional adapter receipts accompany the signed aggregate;
+    they are not pack metadata. Validate the full archive before extracting
+    only the original plan and aggregate bytes.
+    """
+    wanted={'plan.json','receipt.json'}|tr.VISUAL_RECEIPTS
+    evidence=tr.read_json_zip(raw,wanted,tr.ADAPTER_RECEIPTS)
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        require(z.getinfo('receipt.json').file_size<=MAX_JSON,'qualification exceeds signed metadata bound')
+        dest.mkdir()
+        for name in ('plan.json','receipt.json'):
+            (dest/name).write_bytes(z.read(name))
+    return evidence['plan.json'],evidence['receipt.json']
+
+
 def verified_run(api,rid,root,work,cli):
     """Require a fresh successful main run with every exact gate and real ART inputs."""
     head=q.git(root,'rev-parse','HEAD');tree=q.git(root,'rev-parse','HEAD^{tree}');prefix='/repos/'+q.REPO
     runinfo=api.json(f'{prefix}/actions/runs/{rid}');attempt=runinfo.get('run_attempt');repo=runinfo.get('repository') or {};repoid=repo.get('id')
-    require(type(rid) is int and rid>0 and tr.integer(attempt) and tr.integer(repoid) and runinfo.get('id')==rid and runinfo.get('workflow_id')==tr.WORKFLOW_ID and runinfo.get('path','').split('@')[0]==tr.WORKFLOW and runinfo.get('head_sha')==head and runinfo.get('head_branch')=='main' and runinfo.get('event') in ('push','workflow_dispatch') and runinfo.get('status')=='completed' and runinfo.get('conclusion')=='success' and repo.get('full_name')==q.REPO and (runinfo.get('head_repository') or {}).get('id')==repoid,'fresh exact main qualification required')
+    require(type(rid) is int and rid>0 and tr.integer(attempt) and repoid==1466229536 and runinfo.get('id')==rid and runinfo.get('workflow_id')==tr.WORKFLOW_ID and runinfo.get('path','').split('@')[0]==tr.WORKFLOW and runinfo.get('head_sha')==head and runinfo.get('head_branch')=='main' and runinfo.get('event')=='workflow_dispatch' and runinfo.get('status')=='completed' and runinfo.get('conclusion')=='success' and repo.get('full_name')==q.REPO and (runinfo.get('head_repository') or {}).get('id')==repoid,'fresh exact main qualification required')
     require(api.json(prefix+'/git/ref/heads/main')['object']['sha']==head,'main advanced')
     suffix=f'{rid}-{attempt}'
-    producers={f'hooklab-qualification-{suffix}':'HookLab / targeted qualification'}
+    print('MODULE_RELEASE_VERIFY_RUN_BOUND',flush=True)
+    ci24_producers={f'hooklab-ci24-{suffix}-shard-{i}':f'ci24 / JVM / shard {i}/24' for i in range(1,25)}
+    ci24_producers.update({f'hooklab-ci24-{suffix}-summary':'ci24 / Summarize all 24 shards (fail closed)',
+                           f'hooklab-dependencies-{suffix}':'Android build, unit tests and lint'})
+    producers={f'hooklab-qualification-{suffix}':'HookLab / targeted qualification',**ci24_producers}
     producers.update({f'hooklab-mod02-{kind}-{suffix}':'visual / Real Activity native visual candidate gate'
                       for kind in ('art','personal-signing-inputs','test-packs')})
     job_path=f'{prefix}/actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100'
     listing=api.json(job_path)
     inv=tr.artifact_inventory(api,rid,attempt,head,repoid,set(producers),producers,listing)
-    qual=f'hooklab-qualification-{suffix}';raw=tr.archive(api,inv[qual]);qual_dir=work/'qualification';zip_members(raw,{'plan.json','receipt.json'},qual_dir)
-    plan=q.strict_json((qual_dir/'plan.json').read_bytes());receipt=q.strict_json((qual_dir/'receipt.json').read_bytes())
+    qual=f'hooklab-qualification-{suffix}';raw=tr.archive(api,inv[qual]);qual_dir=work/'qualification'
+    print('MODULE_RELEASE_VERIFY_ARTIFACTS_BOUND',flush=True)
+    plan,receipt=qualification_members(raw,qual_dir)
     expected=q.plan(root,head,plan['requested_base'] or '',runinfo['event'],rid,attempt);require(expected==plan,'independent plan mismatch')
     require({k for k,v in expected['gates'].items() if v['required']}==set(q.GATES)-{'functional'} and expected['adaptive_cases']==sorted(q.CASES),'full fresh qualification required')
     jobs=tr.provider_jobs(expected,listing,rid,attempt,head)
     require(receipt==q.aggregate(expected,plan,jobs) and receipt['overall']=='PASS_TARGETED_HOSTED','qualification receipt mismatch')
-    require((qual_dir/'receipt.json').stat().st_size<=MAX_JSON,'qualification exceeds signed metadata bound')
+    print('MODULE_RELEASE_VERIFY_AGGREGATE_BOUND',flush=True)
+    tr.verify_payloads(root,expected,['ci24'],api,{n:inv[n] for n in ci24_producers},None)
+    print('MODULE_RELEASE_VERIFY_CI24_BOUND',flush=True)
     ident={'source_sha':head,'source_tree':tree,'run_id':rid,'run_attempt':attempt}
     signed=work/'signed';personal=work/'personal';art=work/'art'
     zip_members(tr.archive(api,inv[f'hooklab-mod02-test-packs-{suffix}']),{'receipt.json','publisher-test.der'}|{m+'.hookpack' for m in ROSTER},signed)
@@ -157,6 +181,7 @@ def verified_run(api,rid,root,work,cli):
     zip_members(tr.archive(api,inv[f'hooklab-mod02-personal-signing-inputs-{suffix}']),personal_names,personal)
     zip_members(tr.archive(api,inv[f'hooklab-mod02-art-{suffix}']),{'mod02-art.json'},art)
     verify_artifacts(signed,personal,art/'mod02-art.json',ident,cli)
+    print('MODULE_RELEASE_VERIFY_PACK_INPUTS_BOUND',flush=True)
     # Re-run independent Java signature/manifest checks on every admitted DEX.
     classes=work/'classes';classes.mkdir();sources=sorted(root.glob('sdk/src/main/java/**/*.java'))+sorted(root.glob('runtime/src/main/java/**/*.java'))+[root/'scripts/qa/Mod02PackChecks.java',root/'scripts/qa/Mod04DistributionChecks.java']
     app=root/'app/src/main/java/com/mikeyphw/hooklab'
